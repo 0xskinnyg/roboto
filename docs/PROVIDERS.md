@@ -1,5 +1,18 @@
 # Providers and roles
 
+## From the command line
+
+```
+roboto models                                   # who runs what, and what is missing
+roboto models set executor codex/gpt-example --effort high
+roboto models set dispatcher opus
+roboto models set all sonnet                    # every role at once
+roboto models reset executor                    # back to the agent file's default
+```
+
+A name like `sonnet`, `opus`, `haiku` or `gpt-...` is enough; otherwise write `codex/<name>` or `claude/<name>`.
+These commands edit `[roles.*]` in `roboto.toml` and nothing else; comments stay. Below is what they write.
+
 Each role (dispatcher, executor, observer) is an agent file in `agents/`. Which provider and model runs it is set there,
 and can be changed per project in `roboto.toml` without editing the file:
 

@@ -51,7 +51,7 @@ from a frozen copy of itself so it never edits the code it is running. Try a cyc
 ## Mix models, and talk to it
 
 Each role can use a different provider and model: Opus to dispatch, a GPT model through Codex to execute
-([docs/PROVIDERS.md](docs/PROVIDERS.md)). Roboto can message you on Discord or through any script, including Hermes,
+([docs/PROVIDERS.md](docs/PROVIDERS.md)): `roboto models set executor codex/<model>`. Roboto can message you on Discord or through any script, including Hermes,
 and take commands back: `!status`, `!ask`, `!pause` ([docs/NOTIFY.md](docs/NOTIFY.md)). From a terminal: `roboto ask "..."`.
 
 ## The goal: leave it on a VPS

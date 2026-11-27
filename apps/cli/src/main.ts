@@ -6,6 +6,7 @@ import type { AgentRunner } from "@roboto/core";
 import { doctor, realExec, type Exec } from "./doctor.js";
 import { pause, resume, runCommand } from "./run.js";
 import { appendInbox } from "./inbox.js";
+import { resetModel, setModel, showModels } from "./models.js";
 import type { ExecFn, Fetch } from "./channels.js";
 import { stepCommand } from "./step.js";
 import { banner, color, crowd, wantsColor } from "./spiders.js";
@@ -102,6 +103,22 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
         process.removeListener("SIGTERM", onSig);
       }
     });
+
+  const models = program.command("models").description("See and change which model runs each role (dispatcher, executor, observer)");
+  models.option("-d, --dir <dir>", "the repository", ".").action((o: { dir: string }) => showModels(o.dir, io.env, out));
+  models
+    .command("set")
+    .description("Change a role's model: roboto models set executor codex/gpt-example --effort high")
+    .argument("<role>", "dispatcher, executor, observer, or all")
+    .argument("<model>", "sonnet, opus, haiku, claude/<name>, codex/<name>, or a gpt-* name")
+    .option("--provider <provider>", "claude or codex, when the name does not say")
+    .option("--effort <level>", "low, medium, high, xhigh or max")
+    .action((role: string, model: string, o: { provider?: string; effort?: string }, cmd: Command) => setModel(cmd.optsWithGlobals().dir as string, role, model, o, io.env, out));
+  models
+    .command("reset")
+    .description("Go back to the agent file's model for a role (or all)")
+    .argument("<role>", "dispatcher, executor, observer, or all")
+    .action((role: string, _o: unknown, cmd: Command) => resetModel(cmd.optsWithGlobals().dir as string, role, io.env, out));
 
   program
     .command("ask")
