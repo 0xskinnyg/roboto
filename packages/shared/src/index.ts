@@ -76,3 +76,5 @@ global_daily_usd = 8.0     # all projects
 [checks]                   # run by the executor and the observer
 commands = []              # e.g. ["pnpm typecheck", "pnpm test"]
 `;
+
+export * from "./agent.js";
