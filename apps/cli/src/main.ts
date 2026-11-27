@@ -1,6 +1,8 @@
 import { Command, CommanderError } from "commander";
 import { UserError, init, status } from "./commands.js";
-import { doctor, failed, realExec, type Exec } from "./doctor.js";
+import type { AgentRunner } from "@roboto/core";
+import { doctor, realExec, type Exec } from "./doctor.js";
+import { stepCommand } from "./step.js";
 import { banner, color, crowd, wantsColor } from "./spiders.js";
 
 export const VERSION = "0.0.1";
@@ -14,6 +16,9 @@ export interface Env {
   exec?: Exec;
   nodeVersion?: string;
   home?: string;
+  /** Replaces the SDK runner (tests). */
+  runner?: AgentRunner;
+  agentsDir?: string;
 }
 
 /** Runs the CLI; returns the exit code. Everything it touches comes in through `io`, so tests can drive it. */
@@ -46,6 +51,28 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
     .description("Show a repository's Roboto config, budget and runs")
     .argument("[dir]", "the repository", ".")
     .action((dir: string) => status(dir, io.now(), out));
+
+  program
+    .command("step")
+    .description("Run one agent on a repository once, and record its events and cost")
+    .argument("[dir]", "the repository", ".")
+    .requiredOption("-p, --prompt <text>", "what to ask the agent")
+    .option("-a, --agent <name>", "which agent: dispatcher, executor or observer", "dispatcher")
+    .option("--fake", "use a scripted fake agent that costs nothing")
+    .action(async (dir: string, o: { prompt: string; agent: string; fake?: boolean }) => {
+      const abort = new AbortController();
+      const onSig = () => abort.abort();
+      process.once("SIGINT", onSig);
+      try {
+        const code = await stepCommand(
+          { dir, agent: o.agent, prompt: o.prompt, fake: Boolean(o.fake), runner: io.runner, agentsDir: io.agentsDir, now: io.now, signal: abort.signal },
+          out,
+        );
+        if (code) process.exitCode = code;
+      } finally {
+        process.removeListener("SIGINT", onSig);
+      }
+    });
 
   program
     .command("doctor")

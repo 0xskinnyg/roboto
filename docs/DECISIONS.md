@@ -24,5 +24,11 @@ requests) with credentials on the box, commits as the identity configured in git
 step an hour around the clock. Safety rails stop irreversible actions and runaway spend; they do not ask
 for permission (SPEC.md sections 1 and 7). `roboto doctor` checks the machine is ready.
 
+## 6. M1 stores events and costs as JSON lines
+`.roboto/events.jsonl` and `.roboto/ledger.jsonl` per project, behind a small store. A single `roboto step`
+needs no database, so the CLI keeps working from a plain download. Postgres and Redis arrive with the daemon
+(M3), when several steps and projects run at once. `roboto init` hides `.roboto/` through
+`.git/info/exclude`, so Roboto's own files never show up in the project's `git status`.
+
 ## Open
 License is undecided (package.json says UNLICENSED), and the name "Roboto" is not yet checked on npm.

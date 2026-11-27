@@ -90,6 +90,16 @@ describe("roboto", () => {
     expect(readFileSync(join(dir, "roboto.toml"), "utf8")).toBe("step_delay_seconds = 60\n");
   });
 
+  it("init keeps .roboto out of git status, once, without touching .gitignore", async () => {
+    const dir = repo();
+    await run(["init", dir], harness().io);
+    await run(["init", dir], harness().io);
+    const exclude = readFileSync(join(dir, ".git", "info", "exclude"), "utf8");
+    expect(exclude.split("\n").filter((l) => l === ".roboto/")).toHaveLength(1);
+    expect(existsSync(join(dir, ".gitignore"))).toBe(false);
+    expect(execFileSync("git", ["status", "--porcelain", "-uall"], { cwd: dir, encoding: "utf8" })).toBe("?? roboto.toml\n");
+  });
+
   it("init refuses a folder that is not a git repository", async () => {
     const dir = mkdtempSync(join(tmpdir(), "roboto-"));
     const h = harness();

@@ -13,8 +13,9 @@ backlog, plans it, builds it in an isolated git worktree, has a separate agent r
 or stops and asks you. Every step has a cost cap. The core loop is the
 [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/typescript.md).
 
-**Status: milestone M0.** The CLI, config and the rules of the pipeline (stop codes, budget, stall) exist
-and are tested. The agents and the pipeline itself arrive in M1 and M2. See [SPEC.md](SPEC.md) for the
+**Status: milestone M1.** The CLI, the config, the pipeline rules (stop codes, budget, stall) and the three
+agents exist. `roboto step` runs one agent through the Claude Agent SDK, records its events and cost, and stops
+at the daily cap. The pipeline that chains the agents (dispatch, execute, review, merge) is M2. See [SPEC.md](SPEC.md) for the
 whole design and the milestones.
 
 ## Try it
@@ -34,6 +35,7 @@ Without installing: `pnpm install && pnpm roboto status <repo>`.
 |---|---|
 | `roboto init [dir]` | Writes `roboto.toml` and a `.roboto/` state folder in a git repository |
 | `roboto doctor [dir]` | Checks the machine can run Roboto on its own: git identity, remote, push access, GitHub and Anthropic credentials. Prints the fix for each failure |
+| `roboto step [dir] -p "..."` | Runs one agent (`-a dispatcher\|executor\|observer`) on the repo once; records events and cost. `--fake` runs a scripted agent that costs nothing |
 | `roboto status [dir]` | Shows the repo's config, today's budget and runs |
 | `roboto spiders` | Meet the spiders |
 | `--no-spiders` | Plain output. `NO_COLOR=1` turns color off |

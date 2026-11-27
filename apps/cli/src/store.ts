@@ -1,0 +1,48 @@
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { dayKey, type StepEvent } from "@roboto/core";
+
+export interface LedgerEntry {
+  at: string;
+  day: string;
+  stepId: string;
+  role: string;
+  outcome: string;
+  costUsd: number;
+}
+
+/** Events and the cost ledger of one project, as JSON lines under `.roboto/`. A database replaces this in a later milestone. */
+export class FileStore {
+  readonly dir: string;
+  constructor(projectDir: string) {
+    this.dir = join(projectDir, ".roboto");
+  }
+
+  private file(name: string): string {
+    mkdirSync(this.dir, { recursive: true });
+    return join(this.dir, name);
+  }
+
+  appendEvent(e: StepEvent): void {
+    appendFileSync(this.file("events.jsonl"), JSON.stringify(e) + "\n");
+  }
+
+  appendLedger(entry: Omit<LedgerEntry, "day">): void {
+    const full: LedgerEntry = { ...entry, day: dayKey(new Date(entry.at)) };
+    appendFileSync(this.file("ledger.jsonl"), JSON.stringify(full) + "\n");
+  }
+
+  ledger(): LedgerEntry[] {
+    const f = join(this.dir, "ledger.jsonl");
+    if (!existsSync(f)) return [];
+    return readFileSync(f, "utf8")
+      .split("\n")
+      .filter((l) => l.trim() !== "")
+      .map((l) => JSON.parse(l) as LedgerEntry);
+  }
+
+  spentOn(day: string): number {
+    const sum = this.ledger().filter((l) => l.day === day).reduce((a, l) => a + l.costUsd, 0);
+    return Math.round(sum * 1e6) / 1e6;
+  }
+}

@@ -313,7 +313,7 @@ Each milestone ends with something runnable and a short demo in the README.
 |---|---|---|
 | M0 | Skeleton | pnpm monorepo, CI green, `roboto --help`, the pipeline rules in `core` (done). Compose and Prisma move to M1 |
 | M0.5 | Doctor | `roboto doctor` checks node, git identity, GitHub access, push access to the remote, and Anthropic auth, with the fix for each |
-| M1 | One step | worker runs one real `query()` from an `agents/*.md` file, streams events to Postgres, records cost; `FakeAgent` in tests |
+| M1 | One step | `roboto step` runs one real `query()` from an `agents/*.md` file, stores events and cost (JSON lines in `.roboto/`), refuses past the daily cap; `FakeAgent` in tests (done; Postgres, Redis and Compose move to M3 with the daemon) |
 | M2 | Pipeline | dispatch, execute, review, merge on a temp repo with `FakeAgent`; stop codes; worktrees |
 | M3 | Rails + budget + daemon | all rails of section 7 with tests; daily caps; `ensure`; throttle via delayed jobs; `roboto daemon` and a systemd unit so it runs on a VPS and survives reboots |
 | M3b | Git and GitHub | `roboto repo create`, push after every merge, optional PRs; credentials only in the worker |
