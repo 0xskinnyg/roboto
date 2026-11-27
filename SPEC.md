@@ -1,6 +1,6 @@
 # Roboto: specification
 
-> Status: draft v0.2, 2026-11-27 (v0.2: autonomous VPS mode, Roboto owns git and GitHub). Owner: Ricardo Souza (@0xSkinnyG).
+> Status: draft v0.3, 2026-11-27 (v0.3: efficiency as a goal, prompt-and-go, one instance per workspace, providers and messaging; v0.2: autonomous VPS mode, Roboto owns git and GitHub). Owner: Ricardo Souza (@0xSkinnyG).
 > This file is the source of truth for what Roboto is and the order it gets built in.
 > Agents working on this repo read it first. Change it in its own commit, never as a side effect.
 
@@ -16,7 +16,7 @@ the core and stack change:
 
 | | devloop | Roboto |
 |---|---|---|
-| Agent loop | `claude -p` subprocess, JSON parsed from stdout | Claude Agent SDK `query()` in-process, typed messages |
+| Agent loop | `claude -p` subprocess, JSON parsed from stdout | Agent SDKs in-process (Claude, and Codex for any role), typed messages |
 | State | files in `.pipeline/` | Postgres (Prisma), files exported for humans |
 | Scheduling | `while` loop + `sleep` | BullMQ queues, delayed and repeatable jobs on Redis |
 | Guards | diff checked after the step | SDK hooks block the tool call before it happens |
@@ -27,11 +27,16 @@ the core and stack change:
 ### Goals, in order
 1. **Works unattended for days on a real project** (first: `autoclip`, then the Job Alerts product)
    without wasting money: hard budget caps, no runaway loops, recoverable after any crash.
-2. **Portfolio piece**: shows production backend skills (queues, Postgres, observability, typed
+2. **Efficient**: finishing a task should cost fewer tokens, and so less money, than doing the same
+   work in an interactive coding assistant or a chat app. This is designed in (see "Efficient by
+   design") and it is only claimed once it is measured (see "Measuring efficiency").
+3. **Prompt and go**: in any workspace, one command with a prompt starts working on it. No project
+   setup, no server to run first (see "Prompt and go").
+4. **Portfolio piece**: shows production backend skills (queues, Postgres, observability, typed
    APIs, tests) plus agent engineering (SDK, hooks, MCP, evaluator loops). Public repo, clean
    README, a recorded demo.
-3. **Product later**: multi-tenant, each customer brings their own Anthropic API key. Nothing in
-   v1 may make that impossible, but v1 is single-user.
+5. **Product later**: multi-tenant, each customer brings their own API key. v1 is single-user, but
+   every design choice must keep many users and many workspaces possible (see "Instances and scale").
 
 ### How it runs: autonomous, on a VPS, with full access
 Roboto is meant to be dropped on a VPS under its own unix user (or in a container) and left alone.
@@ -49,18 +54,78 @@ It has real credentials and uses them without asking:
 - The agents run with `permissionMode: "bypassPermissions"` inside that dedicated user. The
   safety rails in section 7 exist to stop mistakes and runaway spend, not to ask for permission.
 
+### Efficient by design
+Roboto's thesis is that most of what an interactive assistant spends tokens on is not the work.
+These rules make it spend on the work only. Each is enforced in code or in an agent file, not left to
+a prompt's good intentions:
+
+1. **The orchestrator is not a model.** Picking the order, pacing, budgets, retries, git, merging and
+   notifying are ordinary code. Waiting and watching cost no tokens. An idle Roboto spends nothing.
+2. **One task, one fresh context.** Each task starts from a clean session with only that task. Nothing
+   accumulates across tasks, so the cost of task 50 is the cost of task 1. A session is resumed only
+   inside one task's review rounds, where the cached context pays off.
+3. **The cheapest model that does the job, per role.** The dispatcher and observer are read-only and
+   small; only the executor needs the strongest model. Each role has its own model, provider, effort,
+   turn limit and dollar limit (`roboto models`).
+4. **Checks run in code.** Tests, types and lint run as plain commands. Only a failure's tail goes back
+   to an agent. No model is asked "did the tests pass".
+5. **Small steps.** A task is sized to fit one reviewed commit. Small diffs mean short reviews and few
+   rounds.
+6. **Hard limits everywhere.** A cap per step, per day and across the machine; a stall stops the loop
+   instead of spending on a task that does not move.
+7. **Know what it cost.** Every step records its model, provider, tokens and dollars, and whether the
+   dollars are estimated.
+
+### Measuring efficiency
+A claim of "uses less" is only made with numbers Roboto produced:
+- **Metrics**: tokens and dollars per merged task, review rounds per task, and the share of spend on
+  each role. The ledger records them; `roboto report` prints them.
+- **Benchmark**: a fixed set of small tasks on a fixed repository, done by Roboto and by an interactive
+  assistant with the same model and the same acceptance checks. Compare cost to a passing, reviewed
+  change. Publish the tasks, the method and the raw ledgers so anyone can rerun it.
+- **Claims policy**: marketing text states the thesis and the design rules above. It states a number
+  only after a benchmark run produced it, and names the run. Until then it says "designed to".
+
+### Prompt and go
+`roboto "add dark mode to the settings page"`, run inside any workspace, does the whole thing:
+1. If the workspace has no `roboto.toml`, it writes one from what it can detect (git, the default
+   branch, and test/typecheck/build commands from `package.json`, `pyproject.toml` or `Makefile`).
+2. It turns the prompt into a task through the inbox, like `roboto ask`.
+3. It starts this workspace's orchestrator, or attaches to it if one is already running, and streams
+   what happens. Ctrl-C detaches; `roboto stop` stops it.
+No daemon, database or account is needed for this path. Everything it needs is in the workspace's
+`.roboto/` folder and the user's own credentials.
+
+### Instances and scale
+The unit is the **instance**: one orchestrator for one workspace (one git repository, one branch of
+work at a time).
+- Running Roboto in a different workspace starts a different instance. Instances share nothing but the
+  machine and, optionally, a machine-wide spending cap in `~/.roboto/`.
+- A workspace has at most one live instance. A lock in `.roboto/` (process id and a heartbeat) makes a
+  second start attach instead of competing; a stale lock from a crash is taken over.
+- Several users on one machine each run their own instances under their own unix user, with their own
+  keys and budgets.
+- Scaling is by adding instances, not by making one instance parallel. An instance is a plain process,
+  so a supervisor (`roboto serve`, systemd, a container scheduler) can run hundreds.
+- The seams that keep this open: `packages/core` is pure and takes every outside thing as a port
+  (agent runner, git, checks, backlog, store, notifier, clock). Moving from files to Postgres, or from
+  a process to a container worker, replaces an adapter and leaves the core alone.
+- Not built yet, and said so: the machine-wide cap, the registry (`roboto ps`), the supervisor, and
+  per-tenant keys. Today an instance is a CLI process with a file store.
+
 ### Non-goals for v1
 - Parallel executors on the same repo. Code is poorly parallelizable; one task at a time per
-  project, many projects at once is fine.
+  workspace. Many workspaces at once is the intended way to scale.
 - A general agent framework. Roboto runs one workflow (plan, build, review, merge) well.
 - Hosting user code. It runs on the owner's machine or one VPS.
-- Its own model routing. Models come from the SDK; Roboto picks one per role.
+- Its own model API or router. Roboto does not proxy or pool models; each role names a provider
+  (Claude or Codex) and a model, and the provider's SDK does the calling.
 
 ## 2. Stack
 
 - **Runtime:** Node.js 22 LTS, TypeScript (strict), pnpm workspaces.
 - **Agent loop:** `@anthropic-ai/claude-agent-sdk` (`query()`, `AgentDefinition`, hooks,
-  `createSdkMcpServer`, `tool()`).
+  `createSdkMcpServer`, `tool()`), and `@openai/codex-sdk` for roles set to the `codex` provider.
 - **API:** Hono, with zod schemas and generated OpenAPI.
 - **Queue:** BullMQ on Redis.
 - **DB:** PostgreSQL with Prisma.
@@ -106,8 +171,10 @@ Postgres or the SDK.
 
 ## 4. Concepts
 
+- **Workspace**: a folder with a git repository. Each workspace has at most one **instance**: the
+  orchestrator process working on it.
 - **Project**: a git repository Roboto develops. Has its own config, backlog, budget and
-  branch rules.
+  branch rules. A project and its workspace are the same thing in v1.
 - **Task**: one backlog item. `id` (like `W3`), title, body, acceptance criteria, `status`
   (`open | in_progress | review | blocked | human | done`), `priority`, `deps`.
   `human` = needs the owner (devloop's `[!]`).
@@ -258,7 +325,8 @@ readable and diffable. `roboto import` reads a devloop `backlog.md`.
 - **REST (Hono)**, under `/api/v1`: projects, tasks, runs, steps, events (paged), inbox,
   `POST /projects/:id/{start,pause,resume,stop}`, budget. OpenAPI at `/api/v1/openapi.json`.
 - **WebSocket** `/api/v1/stream?project=`: live events.
-- **CLI** `roboto`: `init <repo>`, `start|pause|resume|stop`, `status`, `logs -f`, `ask "..."`,
+- **CLI** `roboto`: `roboto "<prompt>"` (prompt and go), `init`, `run`, `pause|resume|stop`, `status`,
+  `models [set|reset]`, `ask "..."`, `doctor`, `logs -f`, `report`, `ps` (instances on this machine),
   `task add|list|show`, `budget`, `import <backlog.md>`, `export`.
 - **MCP server** (`packages/mcp`): two uses. (a) In-process for the agents: backlog tools that
   validate every change. (b) Standalone for the owner's own Claude/Hermes: `status`, `ask`,
@@ -294,6 +362,9 @@ commands = ["pnpm typecheck", "pnpm test"]
 - pino JSON logs with `projectId`, `runId`, `stepId`.
 - `/healthz` and `/metrics` (Prometheus: steps by outcome, cost by day, queue depth, step duration).
 - Daily report (event + optional Discord message): merged tasks, cost, stops.
+- Efficiency numbers come from the ledger: per step `provider`, `model`, tokens in and out (cached
+  separately), dollars, and `estimated` when the dollars are computed from `[pricing]` and not
+  reported by the provider. `roboto report` aggregates them per merged task and per role.
 
 ## 13. Testing
 
@@ -316,12 +387,17 @@ Each milestone ends with something runnable and a short demo in the README.
 | M1 | One step | `roboto step` runs one real `query()` from an `agents/*.md` file, stores events and cost (JSON lines in `.roboto/`), refuses past the daily cap; `FakeAgent` in tests (done; Postgres, Redis and Compose move to M3 with the daemon) |
 | M2 | Pipeline | dispatch, execute, review, merge on a temp repo with `FakeAgent`; stop codes; worktrees |
 | M3 | Rails + budget + daemon | all rails of section 7 with tests; daily caps; `ensure`; throttle via delayed jobs; `roboto daemon` and a systemd unit so it runs on a VPS and survives reboots |
+| M2b | Providers and talk | per-role provider and model (Claude, Codex), `roboto models`, cost estimates for token-only providers; Discord and exec notifications, Discord commands, `roboto ask` (done) |
+| M3a | Efficiency and instances | tokens in the ledger, `roboto report` (cost per merged task), one-instance-per-workspace lock, `roboto ps`, step time limit |
+| M3a2 | Prompt and go | `roboto "<prompt>"` in a bare workspace: detect config, enqueue, start or attach, stream |
 | M3b | Git and GitHub | `roboto repo create`, push after every merge, optional PRs; credentials only in the worker |
 | M4 | Control | REST API + OpenAPI, CLI, inbox/`ask`, import of devloop backlog |
 | M5 | Cockpit | live run view, backlog, budget, pause/resume |
 | M6 | Dogfood | Roboto develops `autoclip` for 7 days unattended; report of cost and merges in README |
+| M6b | Benchmark | the efficiency benchmark of "Measuring efficiency": method, tasks, raw ledgers and results in `docs/BENCHMARK.md`; README numbers come only from here |
 | M7 | MCP | standalone MCP server (status, ask, pause, report) usable from Claude and Hermes |
 | M8 | Product prep | auth, tenants, per-tenant API key (encrypted), per-tenant budgets |
+| M9 | Scale | `roboto serve` supervises many instances; machine-wide and per-tenant caps; Postgres store adapter; container workers |
 
 Devloop keeps running `autoclip` until M6 passes, then it is retired.
 
@@ -336,6 +412,10 @@ Devloop keeps running `autoclip` until M6 passes, then it is retired.
 - Do not change `SPEC.md`, `agents/` or `docs/DECISIONS.md` unless the task says so.
 
 ## 16. Open questions
+
+0. **Prompt-and-go defaults.** How much Roboto may guess when there is no `roboto.toml`: which
+   branch to work on, whether to push, which checks to run when none can be detected. Proposal:
+   never push on an auto-created config; if no checks are detected, ask once.
 
 1. **Auth for the SDK.** v1 uses the owner's `ANTHROPIC_API_KEY`. For the product, each customer
    brings their own key; check Anthropic's current terms on offering claude.ai sign-in in
