@@ -33,9 +33,18 @@ Without installing: `pnpm install && pnpm roboto status <repo>`.
 | Command | What it does |
 |---|---|
 | `roboto init [dir]` | Writes `roboto.toml` and a `.roboto/` state folder in a git repository |
+| `roboto doctor [dir]` | Checks the machine can run Roboto on its own: git identity, remote, push access, GitHub and Anthropic credentials. Prints the fix for each failure |
 | `roboto status [dir]` | Shows the repo's config, today's budget and runs |
 | `roboto spiders` | Meet the spiders |
 | `--no-spiders` | Plain output. `NO_COLOR=1` turns color off |
+
+## The goal: leave it on a VPS
+
+Roboto is built to run unattended on a VPS, under its own user, with real credentials: it creates the
+repository, commits as the identity configured in git, pushes after every merge, and takes a step about
+every hour, around the clock, inside a daily budget. Run `roboto doctor` on the box first; it tells you
+exactly what is missing. The daemon that does the work is milestone M3 (see [SPEC.md](SPEC.md)); today
+the CLI, the config and the rules exist.
 
 ## Develop
 
