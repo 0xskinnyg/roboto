@@ -1,6 +1,6 @@
 # Roboto: specification
 
-> Status: draft v0.1, 2026-11-27. Owner: Ricardo Souza (@0xSkinnyG).
+> Status: draft v0.2, 2026-11-27 (v0.2: autonomous VPS mode, Roboto owns git and GitHub). Owner: Ricardo Souza (@0xSkinnyG).
 > This file is the source of truth for what Roboto is and the order it gets built in.
 > Agents working on this repo read it first. Change it in its own commit, never as a side effect.
 
@@ -32,6 +32,22 @@ the core and stack change:
    README, a recorded demo.
 3. **Product later**: multi-tenant, each customer brings their own Anthropic API key. Nothing in
    v1 may make that impossible, but v1 is single-user.
+
+### How it runs: autonomous, on a VPS, with full access
+Roboto is meant to be dropped on a VPS under its own unix user (or in a container) and left alone.
+It has real credentials and uses them without asking:
+
+- It **owns git and GitHub**: it creates repositories, creates branches, commits, pushes, and
+  opens pull requests itself. A person never has to "set up the repo" for it. `roboto doctor`
+  checks the credentials; `roboto repo create <owner/name>` makes the repository when it is missing.
+- It commits **as the identity configured in git on that machine** (`git config user.name` and
+  `user.email`). Roboto never hardcodes or invents an author, and never writes Claude into commit
+  messages. `roboto doctor` fails if no identity is set.
+- It works **nonstop**: about one commit an hour per project by default (`step_delay_seconds =
+  3600`), 24 hours a day, restarting itself after recoverable stops. Pace and money are set by
+  config, not by a human being present.
+- The agents run with `permissionMode: "bypassPermissions"` inside that dedicated user. The
+  safety rails in section 7 exist to stop mistakes and runaway spend, not to ask for permission.
 
 ### Non-goals for v1
 - Parallel executors on the same repo. Code is poorly parallelizable; one task at a time per
@@ -181,7 +197,11 @@ target repo's `CLAUDE.md` and settings apply, `systemPrompt: { type: "preset", p
 "claude_code", append: <role body> }`, and an `AbortController` the worker holds so pause and
 stop cut a step short.
 
-## 7. Guards (enforced before the action)
+## 7. Safety rails (enforced before the action)
+
+Roboto is trusted to act. These rails are about mistakes and cost, not about asking permission:
+a push to the project's own remote is normal and allowed. What is blocked is what cannot be
+undone or what escapes the project.
 
 Implemented as SDK hooks plus `disallowedTools`. Each has a unit test in `packages/core` and an
 integration test with `FakeAgent`. Documented in `docs/GUARDS.md`.
@@ -191,13 +211,16 @@ integration test with `FakeAgent`. Documented in `docs/GUARDS.md`.
 2. **No shared state edits**: no role may write the backlog, `SPEC.md`, `agents/`, or `.roboto/`.
    Backlog changes go through Roboto's MCP tools (`backlog_split`, `task_mark_human`), which
    validate them.
-3. **Dangerous shell**: `disallowedTools` scoped rules (`git push`, `git reset --hard`,
-   `rm -rf`, package publish) plus a `PreToolUse` check on `Bash` for the same patterns.
+3. **Irreversible shell**: `disallowedTools` scoped rules and a `PreToolUse` check on `Bash` for:
+   force-push or deleting the base branch, `rm -rf` outside the worktree, publishing packages,
+   changing git identity, and reading credential files (`~/.ssh`, `~/.config/gh`). Plain
+   `git push` of a task branch or of the base branch after a merge is allowed.
 4. **Budget**: `maxBudgetUsd` per step; daily caps checked before a step is enqueued; ledger
    written from `total_cost_usd` and `modelUsage` of each result.
 5. **Stall**: counted in core after each run.
-6. **Secrets**: worker passes `env` with an allowlist (spread `process.env` minus known secret
-   names); `.env*` files outside `owns` by default.
+6. **Secrets**: the agents never see Roboto's own credentials. The worker does git and GitHub
+   operations itself (merge, push, repo and PR creation) with its token or deploy key; the
+   agent's `env` is `process.env` minus those secrets, and `.env*` files are outside `owns`.
 
 A blocked call is returned to the agent with the reason (so it can adapt) and recorded as a
 `guard.blocked` event. Two blocks of the same rule in one step stop the run.
@@ -251,7 +274,7 @@ readable and diffable. `roboto import` reads a devloop `backlog.md`.
 ```toml
 base_branch = "main"
 push_after_merge = true
-step_delay_seconds = 900
+step_delay_seconds = 3600
 tick_seconds = 600
 max_review_rounds = 3
 stall_runs = 4
@@ -288,10 +311,12 @@ Each milestone ends with something runnable and a short demo in the README.
 
 | # | Name | Done when |
 |---|---|---|
-| M0 | Skeleton | pnpm monorepo, Compose up, Prisma schema migrated, CI green, `roboto --help` |
+| M0 | Skeleton | pnpm monorepo, CI green, `roboto --help`, the pipeline rules in `core` (done). Compose and Prisma move to M1 |
+| M0.5 | Doctor | `roboto doctor` checks node, git identity, GitHub access, push access to the remote, and Anthropic auth, with the fix for each |
 | M1 | One step | worker runs one real `query()` from an `agents/*.md` file, streams events to Postgres, records cost; `FakeAgent` in tests |
 | M2 | Pipeline | dispatch, execute, review, merge on a temp repo with `FakeAgent`; stop codes; worktrees |
-| M3 | Guards + budget | all guards of section 7 with tests; daily caps; `ensure`; throttle via delayed jobs |
+| M3 | Rails + budget + daemon | all rails of section 7 with tests; daily caps; `ensure`; throttle via delayed jobs; `roboto daemon` and a systemd unit so it runs on a VPS and survives reboots |
+| M3b | Git and GitHub | `roboto repo create`, push after every merge, optional PRs; credentials only in the worker |
 | M4 | Control | REST API + OpenAPI, CLI, inbox/`ask`, import of devloop backlog |
 | M5 | Cockpit | live run view, backlog, budget, pause/resume |
 | M6 | Dogfood | Roboto develops `autoclip` for 7 days unattended; report of cost and merges in README |
@@ -315,8 +340,9 @@ Devloop keeps running `autoclip` until M6 passes, then it is retired.
 1. **Auth for the SDK.** v1 uses the owner's `ANTHROPIC_API_KEY`. For the product, each customer
    brings their own key; check Anthropic's current terms on offering claude.ai sign-in in
    third-party products before planning anything else.
-2. **Where it runs 24/7.** The Mac (cheap, but sleeps) or a small VPS (always on, ~US$5–10/month).
-   Affects M6.
+2. **Which VPS.** Decided: a VPS, not the Mac (it sleeps). Open: provider and size (a ~US$5–10/month
+   box is enough, since the agents' work happens at Anthropic), and whether Roboto runs as a systemd
+   service under its own user or in Docker.
 3. **License.** Public portfolio repo now; if it becomes a product, a source-available license
    (like AgentBus's FSL) or open-core. Decide before the repo goes public.
 4. **Name.** "Roboto" is a working name; check npm and GitHub availability.

@@ -18,5 +18,11 @@ tested without infrastructure.
 `pnpm build` writes `apps/cli/dist/roboto.mjs` with every dependency inside, so a GitHub download needs
 Node 22 and nothing else at run time. `scripts/install.sh` links it as `roboto`.
 
+## 5. Autonomous on a VPS, with full access
+Roboto is trusted to act: it owns git and GitHub (creates repositories, commits, pushes, opens pull
+requests) with credentials on the box, commits as the identity configured in git, and works about one
+step an hour around the clock. Safety rails stop irreversible actions and runaway spend; they do not ask
+for permission (SPEC.md sections 1 and 7). `roboto doctor` checks the machine is ready.
+
 ## Open
 License is undecided (package.json says UNLICENSED), and the name "Roboto" is not yet checked on npm.
