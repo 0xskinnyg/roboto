@@ -1,0 +1,16 @@
+{
+  "name": "@roboto/cli",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "bin": { "roboto": "./dist/roboto.mjs" },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@roboto/core": "workspace:*",
+    "@roboto/shared": "workspace:*",
+    "commander": "^12.1.0"
+  }
+}

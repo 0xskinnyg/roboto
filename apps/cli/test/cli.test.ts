@@ -1,0 +1,120 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { run, type Env } from "../src/main.js";
+import { SPIDER_HANGING, SPIDER_SMALL, banner, crowd, wordmark } from "../src/spiders.js";
+
+function harness(env: NodeJS.ProcessEnv = {}, isTTY = false) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const io: Env = {
+    stdout: { write: (s) => out.push(s), isTTY },
+    stderr: { write: (s) => err.push(s) },
+    env,
+    now: () => new Date("2026-11-27T12:00:00Z"),
+  };
+  return { io, out: () => out.join(""), err: () => err.join("") };
+}
+
+function repo(): string {
+  const dir = mkdtempSync(join(tmpdir(), "roboto-"));
+  execFileSync("git", ["init", "-q", dir]);
+  return dir;
+}
+
+describe("spiders", () => {
+  it("draws the spiders in plain ascii", () => {
+    for (const line of [...SPIDER_SMALL, ...SPIDER_HANGING, ...crowd().split("\n")]) {
+      expect(line).toMatch(/^[\x20-\x7e]*$/);
+    }
+  });
+
+  it("fits an 80 column terminal", () => {
+    for (const line of banner().split("\n")) expect([...line].length).toBeLessThanOrEqual(80);
+    for (const line of crowd(72).split("\n")) expect([...line].length).toBeLessThanOrEqual(80);
+  });
+
+  it("spells ROBOTO in two rows of equal width", () => {
+    const [a, b] = wordmark();
+    expect([...a].length).toBe([...b].length);
+    expect([...a].length).toBe(6 * 3 + 5);
+  });
+});
+
+describe("roboto", () => {
+  it("shows the banner with no arguments", async () => {
+    const h = harness();
+    expect(await run([], h.io)).toBe(0);
+    expect(h.out()).toContain("█▀█");
+    expect(h.out()).toContain("( o.o )");
+    expect(h.out()).toContain("roboto init <repo>");
+  });
+
+  it("drops the art with --no-spiders", async () => {
+    const h = harness();
+    expect(await run(["--no-spiders"], h.io)).toBe(0);
+    expect(h.out()).not.toContain("o.o");
+    expect(h.out()).toContain("roboto 0.0.1");
+  });
+
+  it("colors only on a terminal, and never with NO_COLOR", async () => {
+    const tty = harness({}, true);
+    await run([], tty.io);
+    expect(tty.out()).toContain("\u001b[35m");
+    const piped = harness();
+    await run([], piped.io);
+    expect(piped.out()).not.toContain("\u001b[");
+    const nocolor = harness({ NO_COLOR: "1" }, true);
+    await run([], nocolor.io);
+    expect(nocolor.out()).not.toContain("\u001b[");
+  });
+
+  it("prints its version", async () => {
+    const h = harness();
+    expect(await run(["--version"], h.io)).toBe(0);
+    expect(h.out().trim()).toBe("0.0.1");
+  });
+
+  it("init writes the config once, and keeps an existing one", async () => {
+    const dir = repo();
+    const a = harness();
+    expect(await run(["init", dir], a.io)).toBe(0);
+    expect(existsSync(join(dir, "roboto.toml"))).toBe(true);
+    expect(existsSync(join(dir, ".roboto"))).toBe(true);
+    writeFileSync(join(dir, "roboto.toml"), "step_delay_seconds = 60\n");
+    const b = harness();
+    expect(await run(["init", dir], b.io)).toBe(0);
+    expect(b.out()).toContain("already exists");
+    expect(readFileSync(join(dir, "roboto.toml"), "utf8")).toBe("step_delay_seconds = 60\n");
+  });
+
+  it("init refuses a folder that is not a git repository", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "roboto-"));
+    const h = harness();
+    expect(await run(["init", dir], h.io)).toBe(1);
+    expect(h.err()).toContain("not a git repository");
+    expect(existsSync(join(dir, "roboto.toml"))).toBe(false);
+  });
+
+  it("status reads the config", async () => {
+    const dir = repo();
+    await run(["init", dir], harness().io);
+    const h = harness();
+    expect(await run(["status", dir], h.io)).toBe(0);
+    expect(h.out()).toContain("$0.00 of $5.00 on 2026-11-27 UTC");
+    expect(h.out()).toContain("a step every 900s");
+  });
+
+  it("status explains a missing or broken config instead of crashing", async () => {
+    const dir = repo();
+    const missing = harness();
+    expect(await run(["status", dir], missing.io)).toBe(1);
+    expect(missing.err()).toContain("roboto init");
+    writeFileSync(join(dir, "roboto.toml"), "max_review_rounds = 0\n");
+    const broken = harness();
+    expect(await run(["status", dir], broken.io)).toBe(1);
+    expect(broken.err()).toContain("max_review_rounds");
+  });
+});
