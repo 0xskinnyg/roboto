@@ -1,0 +1,324 @@
+# Roboto: specification
+
+> Status: draft v0.1, 2026-11-27. Owner: Ricardo Souza (@0xSkinnyG).
+> This file is the source of truth for what Roboto is and the order it gets built in.
+> Agents working on this repo read it first. Change it in its own commit, never as a side effect.
+
+## 1. What it is
+
+Roboto is a multi-agent orchestrator that develops software projects on its own, in small
+reviewed steps. Give it a repository and a backlog. It picks the next task, plans it, implements
+it in an isolated git worktree, has a separate agent review the change, and merges it, or stops
+and asks a human. Every agent call, its cost, and its outcome are recorded and visible live.
+
+It is the successor of `devloop` (a Python script driving `claude -p`). The workflow is the same;
+the core and stack change:
+
+| | devloop | Roboto |
+|---|---|---|
+| Agent loop | `claude -p` subprocess, JSON parsed from stdout | Claude Agent SDK `query()` in-process, typed messages |
+| State | files in `.pipeline/` | Postgres (Prisma), files exported for humans |
+| Scheduling | `while` loop + `sleep` | BullMQ queues, delayed and repeatable jobs on Redis |
+| Guards | diff checked after the step | SDK hooks block the tool call before it happens |
+| Control | CLI, files, Discord bot | REST API (Hono), CLI, cockpit, MCP server, Discord later |
+| Visibility | log files | live event stream to a React cockpit |
+| Language | Python | TypeScript end to end |
+
+### Goals, in order
+1. **Works unattended for days on a real project** (first: `autoclip`, then the Job Alerts product)
+   without wasting money: hard budget caps, no runaway loops, recoverable after any crash.
+2. **Portfolio piece**: shows production backend skills (queues, Postgres, observability, typed
+   APIs, tests) plus agent engineering (SDK, hooks, MCP, evaluator loops). Public repo, clean
+   README, a recorded demo.
+3. **Product later**: multi-tenant, each customer brings their own Anthropic API key. Nothing in
+   v1 may make that impossible, but v1 is single-user.
+
+### Non-goals for v1
+- Parallel executors on the same repo. Code is poorly parallelizable; one task at a time per
+  project, many projects at once is fine.
+- A general agent framework. Roboto runs one workflow (plan, build, review, merge) well.
+- Hosting user code. It runs on the owner's machine or one VPS.
+- Its own model routing. Models come from the SDK; Roboto picks one per role.
+
+## 2. Stack
+
+- **Runtime:** Node.js 22 LTS, TypeScript (strict), pnpm workspaces.
+- **Agent loop:** `@anthropic-ai/claude-agent-sdk` (`query()`, `AgentDefinition`, hooks,
+  `createSdkMcpServer`, `tool()`).
+- **API:** Hono, with zod schemas and generated OpenAPI.
+- **Queue:** BullMQ on Redis.
+- **DB:** PostgreSQL with Prisma.
+- **Realtime:** WebSocket (or SSE) from the API to the cockpit.
+- **Cockpit:** React + Vite.
+- **Tests:** Vitest. A fake SDK (`FakeAgent`) so tests never spend money.
+- **Ops:** Docker Compose (api, worker, postgres, redis), structured JSON logs (pino).
+- **CI:** GitHub Actions: typecheck, lint, test, build.
+
+## 3. Repository layout
+
+```
+roboto/
+  SPEC.md                 this file
+  CLAUDE.md               short rules for agents working on this repo (links here)
+  README.md               what it is, demo gif, quickstart
+  docs/
+    ARCHITECTURE.md       components, data flow, sequence diagrams
+    PIPELINE.md           the state machine, step by step, with every stop reason
+    GUARDS.md             each guard: what it blocks, where, and its test
+    DECISIONS.md          ADR log, one entry per decision that is hard to undo
+    MIGRATING_FROM_DEVLOOP.md
+  agents/
+    dispatcher.md         role prompts, frontmatter + body (section 6)
+    executor.md
+    observer.md
+  apps/
+    api/                  Hono: REST, WebSocket, OpenAPI
+    worker/               BullMQ workers; the only process that calls the SDK
+    cockpit/              React UI
+    cli/                  `roboto` command
+  packages/
+    core/                 pipeline state machine, roles, guards, budget; no I/O
+    sdk-runner/           wraps query(): options, hooks, message stream to events
+    db/                   Prisma schema, migrations, repositories
+    mcp/                  Roboto's own MCP server (status, ask, backlog tools)
+    shared/               zod schemas and types shared by api, worker, cockpit, cli
+  docker-compose.yml
+```
+
+`packages/core` holds the rules and has no I/O, so it is tested exhaustively without Redis,
+Postgres or the SDK.
+
+## 4. Concepts
+
+- **Project**: a git repository Roboto develops. Has its own config, backlog, budget and
+  branch rules.
+- **Task**: one backlog item. `id` (like `W3`), title, body, acceptance criteria, `status`
+  (`open | in_progress | review | blocked | human | done`), `priority`, `deps`.
+  `human` = needs the owner (devloop's `[!]`).
+- **Run**: one attempt to finish one task: plan, then build/review rounds, then merge or stop.
+- **Step**: one agent invocation inside a run (`dispatch | execute | review`). One SDK `query()`.
+  Stores `sessionId`, model, turns, cost, result subtype, structured output.
+- **Event**: one SDK message or one Roboto event (step started, guard blocked, merged, ...).
+  Append-only. The cockpit and logs read these.
+- **Inbox message**: an instruction from the owner (`roboto ask "..."`). Merged into the backlog
+  only between steps, never during one (the devloop bug: an edit mid-step tripped the scope guard).
+- **Ledger entry**: cost of one step, per project and per UTC day.
+
+## 5. The pipeline
+
+Sequential workflow with an evaluator loop. One run at a time per project.
+
+```
+            ┌───────────── inbox merged here ─────────────┐
+            ▼                                             │
+ idle ──► dispatch ──► execute ──► review ──┬─ approve ──► merge ──► idle
+            │            ▲                  │
+            │            └──── changes ─────┘ (max N rounds, default 3)
+            │
+            └─► no task ready ──► idle (poll later)
+ any step ──► stop: budget | guard | stall | error | human
+```
+
+1. **Dispatch** (read-only). Reads the backlog, recent runs and repo state. Returns structured
+   output (`outputFormat: json_schema`): the chosen task, a plan, the files it expects to
+   touch, the acceptance checks to run. May split a task or mark it `human`.
+2. **Execute** (writes code). Runs in a git worktree on branch `roboto/<task-id>-<slug>`.
+   Implements the plan, runs the project's checks (typecheck, tests), commits. Returns a
+   structured report: what changed, checks run and their result, open doubts.
+3. **Review** (read-only). Separate agent, fresh session, never sees the executor's reasoning,
+   only the diff, the plan and the report. Runs the checks itself. Returns
+   `approve | changes | block` with reasons. `changes` sends feedback to a new execute step,
+   which resumes the executor's session (`resume: sessionId`).
+4. **Merge**. Code, not an agent: `--no-ff` into the base branch, optional push, task to
+   `done`, worktree removed.
+
+### Stop reasons
+Every stop has a reason code, a human message, and whether `ensure` may restart it:
+
+| Code | When | Auto-restart |
+|---|---|---|
+| `budget_step` | step hit `maxBudgetUsd` (`error_max_budget_usd`) | yes, task retried once |
+| `budget_day` | project or global daily cap reached | no, waits for next UTC day |
+| `max_turns` | `error_max_turns` | yes, once |
+| `guard` | a hook blocked a forbidden action twice in one step | no |
+| `stall` | N runs in a row with no merge, or same task failing N times | no |
+| `review_block` | reviewer returned `block` | no, task to `human` |
+| `sdk_error` | `error_during_execution`, network, auth | yes, with backoff |
+| `crash` | worker died mid-step (stale lock) | yes |
+| `paused` | owner paused | no |
+
+## 6. Agents
+
+Role prompts live in `agents/*.md`: frontmatter for settings, body for the prompt. Loaded at
+startup and validated with zod; a bad file fails startup, not a run.
+
+```markdown
+---
+name: executor
+model: sonnet            # alias or full model id
+effort: medium
+maxTurns: 60
+maxBudgetUsd: 1.50       # per step
+permissionMode: acceptEdits
+tools: [Read, Edit, Write, Glob, Grep, Bash]
+disallowedTools: ["Bash(git push*)", "Bash(rm -rf*)", "WebFetch"]
+owns: ["src/**", "test/**", "package.json"]   # write scope, enforced by a hook
+output: schemas/execute-report.json
+---
+You implement exactly one task from the plan you are given...
+```
+
+Defaults:
+
+| Role | Model | Writes | Budget/step | Max turns |
+|---|---|---|---|---|
+| dispatcher | sonnet | nothing | $0.30 | 20 |
+| executor | sonnet | `owns` globs in the worktree | $1.50 | 60 |
+| observer | sonnet (opus optional) | nothing | $0.50 | 30 |
+
+Each step is one `query()` with `cwd` = the worktree, `settingSources: ["project"]` so the
+target repo's `CLAUDE.md` and settings apply, `systemPrompt: { type: "preset", preset:
+"claude_code", append: <role body> }`, and an `AbortController` the worker holds so pause and
+stop cut a step short.
+
+## 7. Guards (enforced before the action)
+
+Implemented as SDK hooks plus `disallowedTools`. Each has a unit test in `packages/core` and an
+integration test with `FakeAgent`. Documented in `docs/GUARDS.md`.
+
+1. **Write scope**: `PreToolUse` on `Edit|Write|MultiEdit|NotebookEdit` denies paths outside the
+   role's `owns` and outside the worktree. Read-only roles: no write tools at all.
+2. **No shared state edits**: no role may write the backlog, `SPEC.md`, `agents/`, or `.roboto/`.
+   Backlog changes go through Roboto's MCP tools (`backlog_split`, `task_mark_human`), which
+   validate them.
+3. **Dangerous shell**: `disallowedTools` scoped rules (`git push`, `git reset --hard`,
+   `rm -rf`, package publish) plus a `PreToolUse` check on `Bash` for the same patterns.
+4. **Budget**: `maxBudgetUsd` per step; daily caps checked before a step is enqueued; ledger
+   written from `total_cost_usd` and `modelUsage` of each result.
+5. **Stall**: counted in core after each run.
+6. **Secrets**: worker passes `env` with an allowlist (spread `process.env` minus known secret
+   names); `.env*` files outside `owns` by default.
+
+A blocked call is returned to the agent with the reason (so it can adapt) and recorded as a
+`guard.blocked` event. Two blocks of the same rule in one step stop the run.
+
+## 8. Scheduling (BullMQ)
+
+- Queue `steps`: one job per step. Per-project lock (Redis) so a project never runs two steps.
+  Concurrency across projects is configurable (default 1, to save money).
+- **Throttle**: the next step is enqueued with `delay = stepDelaySeconds` (devloop's ~1 commit/hour
+  pacing becomes a config value, not a sleep).
+- **Repeatable `tick`** per project (default every 10 min): if idle and allowed, enqueue dispatch.
+- **Repeatable `ensure`** (every 30 min): restart stops whose code allows it, at most 3/hour.
+- **Day reset**: daily caps are computed from the ledger by UTC day; no job needed.
+- Workers are idempotent: a step job checks the run's state before doing anything, so a retried
+  job after a crash never runs a finished step twice.
+
+## 9. Data model (Prisma, sketch)
+
+```
+Project(id, name, repoPath, baseBranch, push, config Json, status, createdAt)
+Task(id, projectId, key, title, body, acceptance Json, status, priority, deps String[], updatedAt)
+Run(id, projectId, taskId, status, stopCode?, rounds, startedAt, endedAt?)
+Step(id, runId, role, model, sessionId?, status, resultSubtype?, numTurns, costUsd,
+     input Json, output Json?, startedAt, endedAt?)
+Event(id, projectId, runId?, stepId?, seq, type, payload Json, at)     -- append-only
+InboxMessage(id, projectId, text, atEnd Boolean, status, createdAt, mergedAt?)
+LedgerEntry(id, projectId, stepId, day, costUsd, modelUsage Json)
+```
+
+The backlog is in Postgres, but `roboto export` writes `backlog.md` into the repo so it stays
+readable and diffable. `roboto import` reads a devloop `backlog.md`.
+
+## 10. Interfaces
+
+- **REST (Hono)**, under `/api/v1`: projects, tasks, runs, steps, events (paged), inbox,
+  `POST /projects/:id/{start,pause,resume,stop}`, budget. OpenAPI at `/api/v1/openapi.json`.
+- **WebSocket** `/api/v1/stream?project=`: live events.
+- **CLI** `roboto`: `init <repo>`, `start|pause|resume|stop`, `status`, `logs -f`, `ask "..."`,
+  `task add|list|show`, `budget`, `import <backlog.md>`, `export`.
+- **MCP server** (`packages/mcp`): two uses. (a) In-process for the agents: backlog tools that
+  validate every change. (b) Standalone for the owner's own Claude/Hermes: `status`, `ask`,
+  `pause`, `report`, so he can drive Roboto from any MCP client.
+- **Cockpit**: projects list; project page with current step streaming, backlog board, runs
+  table (cost, rounds, outcome), budget gauge, inbox box, pause/resume.
+- **Discord** (later): a thin bot over the REST API, replacing devloop's.
+
+## 11. Configuration
+
+`roboto.toml` in each target repo (or set through the API):
+
+```toml
+base_branch = "main"
+push_after_merge = true
+step_delay_seconds = 900
+tick_seconds = 600
+max_review_rounds = 3
+stall_runs = 4
+
+[budget]
+daily_usd = 5.0          # per project
+global_daily_usd = 8.0   # across projects, in the server's config
+
+[checks]                 # run by executor and observer
+commands = ["pnpm typecheck", "pnpm test"]
+```
+
+## 12. Observability
+
+- Every SDK message becomes an `Event` (tool calls with input truncated, results truncated,
+  assistant text, result).
+- pino JSON logs with `projectId`, `runId`, `stepId`.
+- `/healthz` and `/metrics` (Prometheus: steps by outcome, cost by day, queue depth, step duration).
+- Daily report (event + optional Discord message): merged tasks, cost, stops.
+
+## 13. Testing
+
+- `packages/core`: pure unit tests for the state machine, guards, budget, stall, inbox merge.
+- `FakeAgent`: implements the same interface as the SDK runner, replays scripted message
+  streams (fixtures recorded from real runs). All integration tests use it.
+- Integration: Postgres + Redis in Docker (testcontainers or Compose), a temp git repo, a full
+  run from dispatch to merge with `FakeAgent`.
+- One opt-in smoke test (`ROBOTO_LIVE=1`) that runs a real `query()` with a $0.10 cap.
+- CI never calls the real API.
+
+## 14. Milestones
+
+Each milestone ends with something runnable and a short demo in the README.
+
+| # | Name | Done when |
+|---|---|---|
+| M0 | Skeleton | pnpm monorepo, Compose up, Prisma schema migrated, CI green, `roboto --help` |
+| M1 | One step | worker runs one real `query()` from an `agents/*.md` file, streams events to Postgres, records cost; `FakeAgent` in tests |
+| M2 | Pipeline | dispatch, execute, review, merge on a temp repo with `FakeAgent`; stop codes; worktrees |
+| M3 | Guards + budget | all guards of section 7 with tests; daily caps; `ensure`; throttle via delayed jobs |
+| M4 | Control | REST API + OpenAPI, CLI, inbox/`ask`, import of devloop backlog |
+| M5 | Cockpit | live run view, backlog, budget, pause/resume |
+| M6 | Dogfood | Roboto develops `autoclip` for 7 days unattended; report of cost and merges in README |
+| M7 | MCP | standalone MCP server (status, ask, pause, report) usable from Claude and Hermes |
+| M8 | Product prep | auth, tenants, per-tenant API key (encrypted), per-tenant budgets |
+
+Devloop keeps running `autoclip` until M6 passes, then it is retired.
+
+## 15. Rules for agents building Roboto
+
+(Mirrored short in `CLAUDE.md`.)
+- Read this file and `docs/PIPELINE.md` before changing `packages/core` or `apps/worker`.
+- `packages/core` has no I/O imports. A test proves it.
+- Every guard and stop code has a test. No guard without a test.
+- Never call the real SDK in tests; use `FakeAgent`.
+- Commits: small, one concern, conventional messages, author is the repo's configured identity.
+- Do not change `SPEC.md`, `agents/` or `docs/DECISIONS.md` unless the task says so.
+
+## 16. Open questions
+
+1. **Auth for the SDK.** v1 uses the owner's `ANTHROPIC_API_KEY`. For the product, each customer
+   brings their own key; check Anthropic's current terms on offering claude.ai sign-in in
+   third-party products before planning anything else.
+2. **Where it runs 24/7.** The Mac (cheap, but sleeps) or a small VPS (always on, ~US$5–10/month).
+   Affects M6.
+3. **License.** Public portfolio repo now; if it becomes a product, a source-available license
+   (like AgentBus's FSL) or open-core. Decide before the repo goes public.
+4. **Name.** "Roboto" is a working name; check npm and GitHub availability.
+5. **Job Alerts product.** Its own repo, developed by Roboto after M6, or built first by hand as
+   the RAG + MCP portfolio piece?
