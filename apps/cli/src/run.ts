@@ -17,6 +17,7 @@ import { loadConfig, excludeFromGit, STATE_DIR, type Out } from "./commands.js";
 import { ShellChecks } from "./checks.js";
 import { DemoAgent } from "./demo-agent.js";
 import { GitCli } from "./git.js";
+import { realRunner } from "./runner.js";
 import { loadAgent, bundledAgentsDir, show } from "./step.js";
 import { FileStore } from "./store.js";
 
@@ -75,8 +76,8 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   excludeFromGit(dir);
   const store = new FileStore(dir);
   const agentDirs = [opts.agentsDir ?? join(dir, STATE_DIR, "agents"), bundledAgentsDir()];
-  const specs = { dispatcher: loadAgent("dispatcher", agentDirs), executor: loadAgent("executor", agentDirs), observer: loadAgent("observer", agentDirs) };
-  const runner = opts.runner ?? (opts.fake ? new DemoAgent() : new (await import("@roboto/sdk-runner")).SdkRunner());
+  const specs = { dispatcher: loadAgent("dispatcher", agentDirs, cfg.roles), executor: loadAgent("executor", agentDirs, cfg.roles), observer: loadAgent("observer", agentDirs, cfg.roles) };
+  const runner = opts.runner ?? (opts.fake ? new DemoAgent() : await realRunner(cfg));
   const sleep = opts.sleep ?? realSleep;
 
   const backlogFile = join(dir, cfg.backlog);
@@ -104,7 +105,8 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     backlog,
     spentToday: () => store.spentOn(dayKey(opts.now())),
     recentRuns: () => store.recentRuns(cfg.stall_runs).map((r) => ({ taskKey: r.taskKey, merged: r.merged })),
-    record: ({ role, stepId, result }) => store.appendLedger({ at: opts.now().toISOString(), stepId, role, outcome: result.outcome, costUsd: result.costUsd }),
+    record: ({ role, stepId, result, provider, model }) =>
+      store.appendLedger({ at: opts.now().toISOString(), stepId, role, ...(provider ? { provider } : {}), ...(model ? { model } : {}), outcome: result.outcome, costUsd: result.costUsd, ...(result.estimated ? { estimated: true } : {}) }),
     emit: (e) => {
       store.appendEvent(e);
       show(e, out);

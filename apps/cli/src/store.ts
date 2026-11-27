@@ -7,8 +7,12 @@ export interface LedgerEntry {
   day: string;
   stepId: string;
   role: string;
+  provider?: string;
+  model?: string;
   outcome: string;
   costUsd: number;
+  /** True when the cost is computed from token prices in roboto.toml, not reported by the provider. */
+  estimated?: boolean;
 }
 
 export interface RunEntry {

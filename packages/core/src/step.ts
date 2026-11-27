@@ -17,6 +17,8 @@ export interface StepResult {
   /** The agent's final answer, when it gave one. */
   text: string | null;
   errors: string[];
+  /** True when `costUsd` is worked out from tokens and a price list rather than reported by the provider. */
+  estimated?: boolean;
 }
 
 /** The stop code a failed outcome maps to, or null for a step that succeeded. SPEC.md section 5. */

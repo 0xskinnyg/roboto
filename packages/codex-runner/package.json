@@ -1,0 +1,13 @@
+{
+  "name": "@roboto/codex-runner",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc --noEmit -p tsconfig.json" },
+  "dependencies": {
+    "@openai/codex-sdk": "^0.172.0",
+    "@roboto/core": "workspace:*",
+    "@roboto/shared": "workspace:*"
+  }
+}

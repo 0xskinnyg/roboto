@@ -9,9 +9,9 @@ export default defineConfig({
   clean: true,
   // One file, so the bundle runs alone: dynamic imports are inlined instead of split into chunks.
   splitting: false,
-  // The Agent SDK ships a native binary, so it stays a normal dependency and loads only when an agent runs.
-  external: ["@anthropic-ai/claude-agent-sdk"],
-  noExternal: [/^(?!@anthropic-ai\/claude-agent-sdk).*/],
+  // The Agent and Codex SDKs ship a native binary, so it stays a normal dependency and loads only when an agent runs.
+  external: ["@anthropic-ai/claude-agent-sdk", "@openai/codex-sdk"],
+  noExternal: [/^(?!@anthropic-ai\/claude-agent-sdk|@openai\/codex-sdk).*/],
   outExtension: () => ({ js: ".mjs" }),
   // Dependencies such as commander are CommonJS; the shim lets them `require` node built-ins from an ESM bundle.
   banner: {

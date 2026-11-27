@@ -52,6 +52,8 @@ export interface PipelineConfig {
 export const ALWAYS_PROTECTED = [".git/**", ".roboto/**", "roboto.toml"] as const;
 
 export interface StepRecord {
+  provider?: string;
+  model?: string;
   role: string;
   stepId: string;
   result: StepResult;
@@ -125,7 +127,7 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
       { runner: deps.runner, now: deps.now, newId: deps.newId, emit: (e) => ((stepId = e.stepId), deps.emit(e)) },
     );
     cost += result.costUsd;
-    deps.record({ role, stepId, result });
+    deps.record({ role, stepId, result, provider: spec.provider, model: spec.model });
     return { blocked: false as const, result };
   };
   const failed = (result: StepResult, role: string, task?: string): RunOutcome | null => {

@@ -3,7 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkBudget, dayKey, executeStep, FakeAgent, secondsUntilReset, stepCap, stopCodeFor, STOPS, type AgentRunner, type StepEvent } from "@roboto/core";
-import { AgentFileError, parseAgentFile, type AgentSpec } from "@roboto/shared";
+import { AgentFileError, applyRoleOverride, parseAgentFile, type AgentSpec, type RobotoConfig } from "@roboto/shared";
+import { realRunner } from "./runner.js";
 import { loadConfig, STATE_DIR, UserError, type Out } from "./commands.js";
 import { FileStore } from "./store.js";
 
@@ -13,12 +14,13 @@ export function bundledAgentsDir(): string {
 }
 
 /** An agent file in the project's `.roboto/agents` wins over Roboto's own. */
-export function loadAgent(name: string, dirs: readonly string[]): AgentSpec {
+export function loadAgent(name: string, dirs: readonly string[], roles: RobotoConfig["roles"] = {}): AgentSpec {
   for (const dir of dirs) {
     const file = join(dir, `${name}.md`);
     if (!existsSync(file)) continue;
     try {
-      return parseAgentFile(readFileSync(file, "utf8"), `${name}.md`);
+      const spec = parseAgentFile(readFileSync(file, "utf8"), `${name}.md`);
+      return applyRoleOverride(spec, (roles as Record<string, Parameters<typeof applyRoleOverride>[1]>)[name]);
     } catch (e) {
       if (e instanceof AgentFileError) throw new UserError(e.message);
       throw e;
@@ -63,7 +65,7 @@ export function show(e: StepEvent, out: Out): void {
 export async function stepCommand(opts: StepOptions, out: Out): Promise<number> {
   const dir = resolve(opts.dir);
   const cfg = loadConfig(dir);
-  const spec = loadAgent(opts.agent, [opts.agentsDir ?? join(dir, STATE_DIR, "agents"), bundledAgentsDir()]);
+  const spec = loadAgent(opts.agent, [opts.agentsDir ?? join(dir, STATE_DIR, "agents"), bundledAgentsDir()], cfg.roles);
   const store = new FileStore(dir);
 
   const day = dayKey(opts.now());
@@ -76,7 +78,7 @@ export async function stepCommand(opts: StepOptions, out: Out): Promise<number> 
   let runner = opts.runner;
   if (!runner) {
     if (opts.fake) runner = new FakeAgent();
-    else runner = new (await import("@roboto/sdk-runner")).SdkRunner();
+    else runner = await realRunner(cfg);
   }
 
   let stepId = "";
@@ -94,9 +96,9 @@ export async function stepCommand(opts: StepOptions, out: Out): Promise<number> 
     },
   );
 
-  store.appendLedger({ at: opts.now().toISOString(), stepId, role: spec.name, outcome: result.outcome, costUsd: result.costUsd });
+  store.appendLedger({ at: opts.now().toISOString(), stepId, role: spec.name, provider: spec.provider, model: spec.model, outcome: result.outcome, costUsd: result.costUsd, ...(result.estimated ? { estimated: true } : {}) });
   out.line();
-  out.line(`${result.outcome === "success" ? "✓" : "✗"} ${result.outcome}, ${result.numTurns} turns, $${result.costUsd.toFixed(4)}${result.sessionId ? `, session ${result.sessionId}` : ""}`);
+  out.line(`${result.outcome === "success" ? "✓" : "✗"} ${result.outcome}, ${result.numTurns} turns, $${result.costUsd.toFixed(4)}${result.estimated ? " (estimated)" : ""}${result.sessionId ? `, session ${result.sessionId}` : ""}`);
   const code = stopCodeFor(result.outcome);
   if (code) {
     out.line(`  stop: ${code}. ${STOPS[code].message}${STOPS[code].autoRestart ? " Roboto may retry this on its own." : ""}`);

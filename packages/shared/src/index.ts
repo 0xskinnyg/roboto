@@ -1,5 +1,6 @@
 import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
+import { PROVIDERS, SANDBOXES } from "./agent.js";
 
 export const TASK_STATUSES = ["open", "in_progress", "review", "blocked", "human", "done"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
@@ -48,6 +49,39 @@ export const ConfigSchema = z
         commands: z.array(z.string().min(1)).default([]),
       })
       .default({}),
+    /** Change who runs a role, and with which model, without editing its agent file. */
+    roles: z
+      .record(
+        z.enum(["dispatcher", "executor", "observer"]),
+        z
+          .object({
+            provider: z.enum(PROVIDERS).optional(),
+            model: z.string().min(1).optional(),
+            effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
+            maxTurns: z.number().int().min(1).optional(),
+            maxBudgetUsd: z.number().positive().optional(),
+            sandbox: z.enum(SANDBOXES).optional(),
+          })
+          .strict(),
+      )
+      .default({}),
+    /**
+     * Prices for models whose provider reports tokens but not dollars (Codex). Per million tokens.
+     * Without an entry for a model, each step of it is charged `unpriced_step_usd` as an estimate.
+     */
+    pricing: z
+      .record(
+        z.string(),
+        z
+          .object({
+            input_per_mtok: z.number().nonnegative(),
+            output_per_mtok: z.number().nonnegative(),
+            cached_input_per_mtok: z.number().nonnegative().optional(),
+          })
+          .strict(),
+      )
+      .default({}),
+    unpriced_step_usd: z.number().nonnegative().default(1),
     guard: z
       .object({
         /** Files the executor must not change, as globs. A change that touches one never merges. */
