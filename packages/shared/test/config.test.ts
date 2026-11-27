@@ -5,7 +5,7 @@ describe("roboto.toml", () => {
   it("the default file is valid", () => {
     const cfg = parseConfig(DEFAULT_CONFIG_TOML);
     expect(cfg.base_branch).toBe("main");
-    expect(cfg.step_delay_seconds).toBe(900);
+    expect(cfg.step_delay_seconds).toBe(3600);
     expect(cfg.budget.daily_usd).toBe(5);
     expect(cfg.checks.commands).toEqual([]);
   });
@@ -13,7 +13,7 @@ describe("roboto.toml", () => {
   it("fills in defaults for an empty file", () => {
     const cfg = parseConfig("");
     expect(cfg.max_review_rounds).toBe(3);
-    expect(cfg.push_after_merge).toBe(false);
+    expect(cfg.push_after_merge).toBe(true);
     expect(cfg.budget.global_daily_usd).toBe(8);
   });
 
