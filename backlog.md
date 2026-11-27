@@ -55,3 +55,43 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Create `apps/api` with Hono: `GET /api/v1/status`, `GET /api/v1/events?limit=`, `GET /api/v1/runs`,
   reading the project's `.roboto/` files through the same store code the CLI uses (move `FileStore` to a
   shared package if needed). Test with `app.request`. No auth yet; bind to 127.0.0.1 by default.
+- [ ] S12 Tokens in the ledger
+  Record token usage per step so efficiency can be measured (SPEC.md, "Measuring efficiency"). Add optional
+  `usage` (`inputTokens`, `cachedInputTokens`, `outputTokens`, `reasoningOutputTokens`) to `StepResult` in
+  packages/core/src/step.ts; fill it in packages/sdk-runner (from the SDK result's usage) and
+  packages/codex-runner (already has it); write it in the ledger entries in apps/cli (step.ts and run.ts).
+  Test each runner with its fake, and that a ledger line carries the numbers.
+- [ ] S13 One instance per workspace (after: S1)
+  `roboto run` takes a lock in `.roboto/instance.lock` (process id and a heartbeat time rewritten every
+  30 seconds). A second `roboto run` in the same workspace exits with "already running (pid N)"; a lock whose
+  heartbeat is older than 2 minutes, or whose process is gone, is taken over. Pure lock rules in
+  packages/core (taking `now` in), file handling in apps/cli. Test the rules, and a real second run.
+- [ ] S14 `roboto ps` (after: S13)
+  Each instance adds itself to `~/.roboto/instances/<hash of path>.json` (path, pid, started, heartbeat) and
+  removes itself on exit. `roboto ps` lists the live ones, dropping stale entries, with the workspace, the
+  task being worked on and today's spend. Take the home folder as a parameter so tests never touch the real one.
+- [ ] S15 Prompt and go (after: S13, S18)
+  `roboto "<prompt>"` with no subcommand: if `roboto.toml` is missing, write one from detected settings
+  (default branch; checks from package.json scripts `typecheck`, `test`, `build` with the package manager that
+  has a lockfile, else pyproject or Makefile targets); never enable push on a detected config. With no backlog, the planner of S18 plans from the repository and the prompt; otherwise `ask` the
+  prompt, and start or attach to this workspace's instance, streaming events until Ctrl-C (which detaches).
+  SPEC.md section 16 question 0 has the defaults to follow. Test detection on temp folders.
+- [ ] S16 A machine-wide spending cap (after: S14)
+  `[budget] global_daily_usd` already exists in the config but is not enforced across instances. Sum today's
+  spend of every live and recent instance from `~/.roboto/instances`, and stop a run with `budget_day` when the
+  machine total reaches the cap. Test with two temp workspaces sharing one fake home.
+- [ ] S17 Efficiency benchmark harness (after: S5, S12)
+  `docs/BENCHMARK.md` and `scripts/benchmark.sh`: a fixed list of small tasks on a fixed repository, run with a
+  stated model, and the report of tokens and dollars per passing task. Do not write any result into the README
+  until a real run produced it.
+- [ ] S18 The planner: no backlog, Roboto writes one (after: S12)
+  Add a read-only `planner` agent (agents/planner.md, with a `roles.planner` override allowed in the config
+  schema) and the rules in SPEC.md, "No backlog? Roboto writes one". In packages/core: `parsePlan(text)`
+  validates the planner's answer (a `Goal:` line, then tasks in the backlog format; at most 8 tasks; unique
+  keys that do not collide with the existing backlog; every `after:` names a task in the plan or an existing
+  one; bounded title and body length) and `renderPlan(...)` turns it into backlog text. In the pipeline,
+  when the dispatcher has no ready task and the backlog has no open or human tasks, run the planner once,
+  write and commit the plan (`chore(backlog): plan <keys>`), and continue with the dispatch. A missing
+  backlog file counts as empty. Give the planner the README, file tree, the last check results and recent
+  commits through a pure `planPrompt`. An invalid plan stops the run with a new code `bad_plan`. Test the
+  parser exhaustively, and the loop with the fake agent on a repository with no backlog.

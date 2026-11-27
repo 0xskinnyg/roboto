@@ -49,5 +49,12 @@ Codex reports tokens, not dollars, so its cost is estimated from `[pricing]` and
 cap is checked after the step. Messaging (Discord, any command, Hermes) is a port too, and inbound commands work
 only for listed user ids because an `!ask` becomes work for an agent that can push code.
 
+## 10. No backlog is not a stop: Roboto plans
+With nothing to do, Roboto does not idle waiting for a person. A read-only planner reads the repository, states a
+goal, and writes small tasks that move toward it; code validates the plan (SPEC.md, "No backlog? Roboto writes
+one"). Planning is bounded and only happens when the backlog is empty, so it does not add idle cost. The risk is
+a wrong inferred goal, so the goal is written in the backlog where a person can edit it, and plans are ordinary
+commits.
+
 ## Open
 License is undecided (package.json says UNLICENSED), and the name "Roboto" is not yet checked on npm.

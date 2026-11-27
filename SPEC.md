@@ -90,11 +90,37 @@ A claim of "uses less" is only made with numbers Roboto produced:
 `roboto "add dark mode to the settings page"`, run inside any workspace, does the whole thing:
 1. If the workspace has no `roboto.toml`, it writes one from what it can detect (git, the default
    branch, and test/typecheck/build commands from `package.json`, `pyproject.toml` or `Makefile`).
-2. It turns the prompt into a task through the inbox, like `roboto ask`.
+2. If there is no backlog, it plans one from the repository and the prompt (see "No backlog? Roboto
+   writes one"). Otherwise it turns the prompt into a task through the inbox, like `roboto ask`.
 3. It starts this workspace's orchestrator, or attaches to it if one is already running, and streams
    what happens. Ctrl-C detaches; `roboto stop` stops it.
 No daemon, database or account is needed for this path. Everything it needs is in the workspace's
 `.roboto/` folder and the user's own credentials.
+
+### No backlog? Roboto writes one
+A repository does not need a backlog. When `backlog.md` is missing, empty, or has no open tasks left,
+Roboto plans one itself, from the repository, aiming at a working, finished project:
+1. **Read the context** with a read-only **planner** agent: README and docs, the manifest and layout,
+   the test and check results as they are now, TODO/FIXME markers, open issues when GitHub is reachable,
+   recent commits, and the prompt if the person gave one.
+2. **State the goal** in a few lines at the top of the backlog: what "successful" means for this
+   project, inferred from the context (the prompt wins over the inference). A person can edit it.
+3. **Plan small tasks** in dependency order, each sized for one reviewed commit with a check that proves it
+   (a test that passes, a command that succeeds). The first tasks make the project buildable and
+   tested if it is not: a failing check is the first thing to fix.
+4. **Keep going**: when the open tasks run out, plan again from the new state, against the same goal,
+   until the goal is met or nothing useful is left. Then Roboto reports and idles at no cost.
+Rules that keep this cheap and safe:
+- The planner is read-only and bounded (turns and dollars like any role). Its answer is parsed and
+  validated by code: a task count cap per plan (default 8), unique keys, known dependencies, titles and
+  bodies of bounded length. An invalid plan is a stop, not a guess.
+- It plans only when there is nothing to do, never in the middle of a task, and at most once per run.
+- Tasks that need a decision only a person can make (a product choice, a credential) are written as
+  `[!]` human tasks, not attempted.
+- A plan is committed to the backlog like any other change, so it is reviewable in git history, and a
+  person can reorder, edit or delete tasks at any time. Inbox asks still go on top.
+- It never plans changes to protected paths, and the stall and budget rules apply to planned work as
+  to any other.
 
 ### Instances and scale
 The unit is the **instance**: one orchestrator for one workspace (one git repository, one branch of
@@ -258,6 +284,7 @@ Defaults:
 | dispatcher | sonnet | nothing | $0.30 | 20 |
 | executor | sonnet | `owns` globs in the worktree | $1.50 | 60 |
 | observer | sonnet (opus optional) | nothing | $0.50 | 30 |
+| planner (M3a3) | sonnet (opus optional) | nothing | $0.50 | 30 |
 
 Each step is one `query()` with `cwd` = the worktree, `settingSources: ["project"]` so the
 target repo's `CLAUDE.md` and settings apply, `systemPrompt: { type: "preset", preset:
@@ -390,6 +417,7 @@ Each milestone ends with something runnable and a short demo in the README.
 | M2b | Providers and talk | per-role provider and model (Claude, Codex), `roboto models`, cost estimates for token-only providers; Discord and exec notifications, Discord commands, `roboto ask` (done) |
 | M3a | Efficiency and instances | tokens in the ledger, `roboto report` (cost per merged task), one-instance-per-workspace lock, `roboto ps`, step time limit |
 | M3a2 | Prompt and go | `roboto "<prompt>"` in a bare workspace: detect config, enqueue, start or attach, stream |
+| M3a3 | Self-planning | the planner role writes the goal and a validated backlog from the repo when there is none, and replans when it empties |
 | M3b | Git and GitHub | `roboto repo create`, push after every merge, optional PRs; credentials only in the worker |
 | M4 | Control | REST API + OpenAPI, CLI, inbox/`ask`, import of devloop backlog |
 | M5 | Cockpit | live run view, backlog, budget, pause/resume |
@@ -413,6 +441,9 @@ Devloop keeps running `autoclip` until M6 passes, then it is retired.
 
 ## 16. Open questions
 
+0. **Self-planning limits.** How far Roboto should go unprompted on a repository with no stated goal:
+   inferring "successful" from a README can be wrong. Proposal: the first plan is committed and, on a VPS,
+   announced through notifications (`!tasks`) before the second task starts, so a person can redirect.
 0. **Prompt-and-go defaults.** How much Roboto may guess when there is no `roboto.toml`: which
    branch to work on, whether to push, which checks to run when none can be detected. Proposal:
    never push on an auto-created config; if no checks are detected, ask once.

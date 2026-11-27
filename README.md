@@ -11,9 +11,25 @@
 Roboto develops software projects on its own, in small reviewed steps. It picks the next task from a
 backlog, plans it, builds it in an isolated git worktree, has a separate agent review it, and merges it,
 or stops and asks you. Every step has a cost cap. The core loop is the
-[Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/typescript.md).
+[Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/typescript.md); any role can run on
+OpenAI Codex instead.
 
-**Status: milestone M2.** The CLI, the config, the pipeline rules (stop codes, budget, stall) and the three
+## The idea: efficient, and prompt-and-go
+
+**Efficient, by design.** The orchestrator is plain code, so waiting, pacing, budgets, git, checks and merging
+cost no tokens. Every task starts from a fresh, small context. Each role gets the cheapest model that can do
+it, tests run as commands and only failures go back to an agent, and every step has a hard cap. The aim is to
+spend less per finished, reviewed change than an interactive assistant does. **This is a design goal, not yet a
+measured result.** Roboto records tokens and cost for every step, and the claim will carry numbers only from a
+published benchmark with its method and raw data ([SPEC.md](SPEC.md), "Measuring efficiency").
+
+**Prompt and go** *(planned, M3a2)*. Run `roboto "add dark mode"` in any folder with a git repository and it
+sets itself up, queues the task and starts working. Each workspace gets its own orchestrator, so many projects,
+or many users on a machine, are many independent instances. If there is no backlog, Roboto reads the repository, writes a goal and a plan of small tasks, and builds toward
+it, planning again when the tasks run out *(planned, M3a3)*. Today you run `roboto init`, `roboto ask` and
+`roboto run`, with a `backlog.md` you write.
+
+**Status: milestones M0 to M2, plus providers and messaging.** The CLI, the config, the pipeline rules (stop codes, budget, stall) and the three
 agents exist. `roboto step` runs one agent through the Claude Agent SDK, records its events and cost, and stops
 at the daily cap. `roboto run` chains them into the pipeline: dispatch, execute, check, review, merge, push. See [SPEC.md](SPEC.md) for the
 whole design and the milestones.
@@ -38,6 +54,8 @@ Without installing: `pnpm install && pnpm roboto status <repo>`.
 | `roboto step [dir] -p "..."` | Runs one agent (`-a dispatcher\|executor\|observer`) on the repo once; records events and cost. `--fake` runs a scripted agent that costs nothing |
 | `roboto status [dir]` | Shows the repo's config, today's budget and runs |
 | `roboto run [dir]` | Develops the repo from its `backlog.md`, one reviewed task at a time: worktree, checks, review, merge, push. `--once` does one run, `--fake` uses a demo agent |
+| `roboto models [set\|reset]` | See and change each role's provider and model, e.g. `roboto models set executor codex/<model>` |
+| `roboto ask "..."` | Adds a task at the top of the backlog before the next run (also `!ask` from Discord) |
 | `roboto pause` / `resume` | Hold the loop between runs, or continue |
 | `roboto spiders` | Meet the spiders |
 | `--no-spiders` | Plain output. `NO_COLOR=1` turns color off |
