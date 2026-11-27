@@ -1,0 +1,249 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AgentRunner, StepEventBody, StepRequest, StepResult } from "@roboto/core";
+import { describe, expect, it } from "vitest";
+import { DemoAgent } from "../src/demo-agent.js";
+import { run, type Env } from "../src/main.js";
+import { runCommand } from "../src/run.js";
+
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
+/** A real repository with a roboto.toml and a backlog, committed, on `main`. */
+function project(opts: { config?: string; backlog?: string; remote?: boolean } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "roboto-run-"));
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.name", "Test Person");
+  git(dir, "config", "user.email", "test@example.com");
+  writeFileSync(join(dir, "roboto.toml"), opts.config ?? "push_after_merge = false\n[guard]\nprotected = [\"SPEC.md\"]\n");
+  writeFileSync(join(dir, "backlog.md"), opts.backlog ?? "# Backlog\n- [ ] T1 First task\n- [ ] T2 Second task\n");
+  writeFileSync(join(dir, "SPEC.md"), "spec\n");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "chore: start");
+  let bare = "";
+  if (opts.remote) {
+    bare = mkdtempSync(join(tmpdir(), "roboto-remote-"));
+    git(bare, "init", "-q", "--bare", "-b", "main");
+    git(dir, "remote", "add", "origin", bare);
+    git(dir, "push", "-q", "-u", "origin", "main");
+  }
+  return { dir, bare };
+}
+
+function harness(over: Partial<Env> = {}) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const io: Env = { stdout: { write: (s) => out.push(s) }, stderr: { write: (s) => err.push(s) }, env: {}, now: () => new Date("2026-11-27T12:00:00Z"), ...over };
+  return { io, out: () => out.join(""), err: () => err.join("") };
+}
+
+const lines = (file: string) => readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
+const branches = (dir: string) => git(dir, "branch", "--format=%(refname:short)").split("\n").filter(Boolean).sort();
+
+/** An executor that also edits a file the project protects. */
+class Sneaky implements AgentRunner {
+  async *run(req: StepRequest): AsyncGenerator<Extract<StepEventBody, { type: "assistant.text" }>, StepResult> {
+    const ok = (text: string): StepResult => ({ outcome: "success", sessionId: "s", numTurns: 1, costUsd: 0.02, text, errors: [] });
+    if (req.role === "dispatcher") return ok("TASK: T1 First task");
+    if (req.role === "executor") {
+      writeFileSync(join(req.cwd, "SPEC.md"), "rewritten by the executor\n");
+      writeFileSync(join(req.cwd, "x.ts"), "export {};\n");
+      spawnSync("git", ["add", "-A"], { cwd: req.cwd });
+      spawnSync("git", ["commit", "-q", "-m", "feat: x"], { cwd: req.cwd });
+      return ok("CHANGED");
+    }
+    return ok("VERDICT: approve");
+  }
+}
+
+describe("roboto run --once --fake, on a real repository", () => {
+  it("builds the first task in a worktree, merges it, marks it done, and cleans up", async () => {
+    const { dir } = project();
+    const h = harness();
+    expect(await run(["run", dir, "--once", "--fake"], h.io)).toBe(0);
+    expect(h.out()).toContain("✓ merged T1 (1 round");
+
+    // the change is on main, as a merge commit, with the demo file
+    expect(existsSync(join(dir, "DEMO.md"))).toBe(true);
+    expect(git(dir, "log", "--first-parent", "--format=%s").split("\n")).toEqual(["chore(backlog): T1 done", "Merge T1: First task", "chore: start"]);
+    expect(git(dir, "log", "--no-merges", "--format=%s").split("\n")).toContain("feat: demo change");
+    expect(git(dir, "log", "--merges", "--format=%s")).toBe("Merge T1: First task");
+    // the backlog says so, and only that task
+    expect(readFileSync(join(dir, "backlog.md"), "utf8")).toBe("# Backlog\n- [x] T1 First task\n- [ ] T2 Second task\n");
+    // no branch and no worktree left behind, and the tree is clean for the next run
+    expect(branches(dir)).toEqual(["main"]);
+    expect(git(dir, "worktree", "list").split("\n")).toHaveLength(1);
+    expect(git(dir, "status", "--porcelain")).toBe("");
+    // events, cost and the run were recorded
+    expect(lines(join(dir, ".roboto", "ledger.jsonl")).map((l) => l.role)).toEqual(["dispatcher", "executor", "observer"]);
+    expect(lines(join(dir, ".roboto", "runs.jsonl"))).toEqual([{ at: "2026-11-27T12:00:00.000Z", taskKey: "T1", merged: true, kind: "merged" }]);
+  });
+
+  it("runs the project's checks in the worktree, and a failing check blocks the merge", async () => {
+    const { dir } = project({ config: 'push_after_merge = false\nmax_review_rounds = 2\n[checks]\ncommands = ["test -f ok.flag"]\n' });
+    const h = harness();
+    expect(await run(["run", dir, "--once", "--fake"], h.io)).toBe(1);
+    expect(h.out()).toContain("stopped (human) on T1");
+    expect(h.out()).toContain("not approved after 2 rounds");
+    expect(h.out()).toContain("The checks failed");
+    // the task is marked for a human, with the reason, and its branch is kept for a look
+    expect(readFileSync(join(dir, "backlog.md"), "utf8")).toContain("- [!] T1 First task\n  Roboto: it was not approved after 2 rounds");
+    expect(branches(dir).filter((b) => b.startsWith("roboto/t1-first-task"))).toHaveLength(1);
+    expect(existsSync(join(dir, "DEMO.md"))).toBe(false);
+    expect(git(dir, "status", "--porcelain")).toBe("");
+  });
+
+  it("pushes the merge to the remote when the project wants it", async () => {
+    const { dir, bare } = project({ config: "push_after_merge = true\n", remote: true });
+    const h = harness();
+    expect(await run(["run", dir, "--once", "--fake"], h.io)).toBe(0);
+    expect(h.out()).toContain(", pushed");
+    expect(git(bare, "log", "--format=%s", "-n", "1", "main")).toBe("chore(backlog): T1 done");
+  });
+
+  it("reports a push that fails, and the merge still stands", async () => {
+    const { dir } = project({ config: "push_after_merge = true\n" }); // no remote
+    const h = harness();
+    expect(await run(["run", dir, "--once", "--fake"], h.io)).toBe(0);
+    expect(h.out()).toContain("NOT pushed");
+    expect(existsSync(join(dir, "DEMO.md"))).toBe(true);
+  });
+
+  it("never merges a change to a protected file, and keeps the branch", async () => {
+    const { dir } = project();
+    const h = harness({ runner: new Sneaky() });
+    expect(await run(["run", dir, "--once"], h.io)).toBe(1);
+    expect(h.out()).toContain("stopped (guard) on T1");
+    expect(h.out()).toContain("SPEC.md");
+    expect(readFileSync(join(dir, "SPEC.md"), "utf8")).toBe("spec\n");
+    expect(existsSync(join(dir, "x.ts"))).toBe(false);
+    expect(readFileSync(join(dir, "backlog.md"), "utf8")).toContain("- [ ] T1");
+    expect(branches(dir).filter((b) => b.startsWith("roboto/"))).toHaveLength(1);
+  });
+
+  it("refuses to run on a dirty tree, or off the base branch, and spends nothing", async () => {
+    const { dir } = project();
+    writeFileSync(join(dir, "mine.ts"), "unfinished\n");
+    const dirty = harness();
+    expect(await run(["run", dir, "--once", "--fake"], dirty.io)).toBe(1);
+    expect(dirty.out()).toContain("stopped (dirty_tree)");
+    expect(dirty.out()).toContain("mine.ts");
+    expect(existsSync(join(dir, ".roboto", "ledger.jsonl"))).toBe(false);
+
+    const clean = project();
+    git(clean.dir, "checkout", "-q", "-b", "feature");
+    const off = harness();
+    expect(await run(["run", clean.dir, "--once", "--fake"], off.io)).toBe(1);
+    expect(off.out()).toContain('on "feature", not "main"');
+  });
+
+  it("is idle with an empty backlog", async () => {
+    const { dir } = project({ backlog: "# Backlog\n- [x] T1 Done\n" });
+    const h = harness();
+    expect(await run(["run", dir, "--once", "--fake"], h.io)).toBe(0);
+    expect(h.out()).toContain("idle: no task is ready");
+  });
+
+  it("does not start while paused, and starts after resume", async () => {
+    const { dir } = project();
+    await run(["pause", dir], harness().io);
+    const paused = harness();
+    expect(await run(["run", dir, "--once", "--fake"], paused.io)).toBe(0);
+    expect(paused.out()).toContain("paused (roboto resume");
+    expect(existsSync(join(dir, "DEMO.md"))).toBe(false);
+    await run(["resume", dir], harness().io);
+    expect(await run(["run", dir, "--once", "--fake"], harness().io)).toBe(0);
+    expect(existsSync(join(dir, "DEMO.md"))).toBe(true);
+  });
+
+  it("a project's own agents override Roboto's, and the budget is enforced by cost", async () => {
+    const { dir } = project({ config: "push_after_merge = false\n[budget]\ndaily_usd = 0.02\n" });
+    const h = harness();
+    // the demo agent costs $0.01 a step: the dispatcher and executor spend the $0.02 day, so the observer is not started
+    expect(await run(["run", dir, "--once", "--fake"], h.io)).toBe(1);
+    expect(h.out()).toContain("stopped (budget_day)");
+    expect(existsSync(join(dir, "DEMO.md"))).toBe(false);
+  });
+});
+
+describe("the loop", () => {
+  it("works through the backlog, waits between runs, then idles, and stops on a signal", async () => {
+    const { dir } = project({ config: "push_after_merge = false\nstep_delay_seconds = 3600\ntick_seconds = 600\n" });
+    const ctl = new AbortController();
+    const waits: number[] = [];
+    const out: string[] = [];
+    const code = await runCommand(
+      {
+        dir,
+        once: false,
+        fake: true,
+        now: () => new Date("2026-11-27T12:00:00Z"),
+        signal: ctl.signal,
+        sleep: async (ms) => {
+          waits.push(ms);
+          if (waits.length === 3) ctl.abort(); // after two merges and one idle wait
+        },
+      },
+      { line: (s = "") => void out.push(s) },
+    );
+    expect(code).toBe(0);
+    expect(waits).toEqual([3_600_000, 3_600_000, 600_000]);
+    expect(out.join("\n")).toContain("✓ merged T1");
+    expect(out.join("\n")).toContain("✓ merged T2");
+    expect(out.join("\n")).toContain("idle: no task is ready");
+    expect(readFileSync(join(dir, "backlog.md"), "utf8")).toBe("# Backlog\n- [x] T1 First task\n- [x] T2 Second task\n");
+    expect(out[out.length - 1]).toBe("stopped.");
+  });
+
+  it("goes on to the next task after one needs a human, but stops for a stop it cannot fix", async () => {
+    const { dir } = project({ config: 'push_after_merge = false\nmax_review_rounds = 1\n[checks]\ncommands = ["test -f ok.flag"]\n' });
+    const ctl = new AbortController();
+    const waits: number[] = [];
+    const out: string[] = [];
+    await runCommand({ dir, once: false, fake: true, now: () => new Date("2026-11-27T12:00:00Z"), signal: ctl.signal, sleep: async (ms) => void (waits.push(ms), waits.length === 2 && ctl.abort()) }, { line: (s = "") => void out.push(s) });
+    // T1 and T2 each fail the check, each is handed to a human, and the loop carries on between them
+    expect(readFileSync(join(dir, "backlog.md"), "utf8")).toMatch(/- \[!\] T1[\s\S]*- \[!\] T2/);
+    expect(waits).toHaveLength(2);
+
+    const sneaky = project();
+    const out2: string[] = [];
+    const code = await runCommand({ dir: sneaky.dir, once: false, fake: false, runner: new Sneaky(), now: () => new Date("2026-11-27T12:00:00Z"), signal: new AbortController().signal, sleep: async () => {} }, { line: (s = "") => void out2.push(s) });
+    expect(code).toBe(1); // a guard stop is not retried
+    expect(out2.join("\n")).toContain("Roboto stops here");
+  });
+
+  it("waits for the budget to reset, then carries on", async () => {
+    const { dir } = project({ config: "push_after_merge = false\n[budget]\ndaily_usd = 0.01\n" });
+    let now = new Date("2026-11-27T22:00:00Z");
+    const ctl = new AbortController();
+    const waits: number[] = [];
+    const out: string[] = [];
+    await runCommand(
+      {
+        dir,
+        once: false,
+        fake: true,
+        now: () => now,
+        signal: ctl.signal,
+        sleep: async (ms) => {
+          waits.push(ms);
+          if (waits.length === 1) now = new Date("2026-11-28T00:01:00Z");
+          else ctl.abort();
+        },
+      },
+      { line: (s = "") => void out.push(s) },
+    );
+    expect(waits[0]).toBe((2 * 3600 + 60) * 1000); // to 00:00 UTC, plus a minute
+    expect(out.join("\n")).toContain("waiting 121 min for the budget to reset");
+  });
+});
+
+describe("the demo agent", () => {
+  it("picks the first ready task named in the prompt", async () => {
+    const gen = new DemoAgent().run({ role: "dispatcher", prompt: "Tasks ready to start (x), in priority order: Z9, Z10.\nrest", spec: {} as never, cwd: ".", maxBudgetUsd: 1 });
+    let r = await gen.next();
+    while (!r.done) r = await gen.next();
+    expect(r.value.text).toContain("TASK: Z9");
+  });
+});

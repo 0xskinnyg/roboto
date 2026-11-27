@@ -1,0 +1,89 @@
+import { mkdirSync, existsSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { spawnSync } from "node:child_process";
+import type { GitPort } from "@roboto/core";
+
+export interface GitResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+export function git(args: string[], cwd: string, timeoutMs = 60_000): GitResult {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  return { code: r.status ?? 128, stdout: (r.stdout ?? "").trimEnd(), stderr: (r.stderr ?? "").trimEnd() };
+}
+
+function must(r: GitResult, what: string): GitResult {
+  if (r.code !== 0) throw new Error(`${what}: ${r.stderr || r.stdout || `git exited ${r.code}`}`);
+  return r;
+}
+
+/** GitPort over the git command line. `root` is the base checkout; worktrees live under `worktrees`. */
+export class GitCli implements GitPort {
+  constructor(
+    private readonly root: string,
+    private readonly worktrees: string,
+  ) {}
+
+  async ready(base: string) {
+    const branch = git(["rev-parse", "--abbrev-ref", "HEAD"], this.root);
+    if (branch.code !== 0) return { ok: false as const, reason: `not a git repository with commits (${branch.stderr})` };
+    if (branch.stdout !== base) return { ok: false as const, reason: `the checkout is on "${branch.stdout}", not "${base}". Roboto merges into ${base}.` };
+    const st = git(["status", "--porcelain"], this.root);
+    if (st.stdout !== "") {
+      const files = st.stdout.split("\n").slice(0, 5).map((l) => l.slice(3)).join(", ");
+      return { ok: false as const, reason: `uncommitted changes: ${files}. Commit or stash them, or use a separate clone for Roboto.` };
+    }
+    return { ok: true as const };
+  }
+
+  async createWorktree(branch: string, base: string) {
+    const path = join(this.worktrees, basename(branch));
+    mkdirSync(dirname(path), { recursive: true });
+    must(git(["worktree", "add", "-q", "-b", branch, path, base], this.root), "git worktree add");
+    return path;
+  }
+
+  async removeWorktree(path: string, branch: string, deleteBranch: boolean) {
+    if (existsSync(path)) git(["worktree", "remove", "--force", path], this.root);
+    git(["worktree", "prune"], this.root);
+    if (deleteBranch) git(["branch", "-D", branch], this.root);
+  }
+
+  async commitAll(path: string, message: string) {
+    if (git(["status", "--porcelain"], path).stdout === "") return false;
+    must(git(["add", "-A"], path), "git add");
+    must(git(["commit", "-q", "-m", message], path), "git commit");
+    return true;
+  }
+
+  async changedFiles(path: string, base: string) {
+    const r = must(git(["diff", "--name-only", `${base}...HEAD`], path), "git diff");
+    return r.stdout === "" ? [] : r.stdout.split("\n");
+  }
+
+  async diff(path: string, base: string) {
+    return must(git(["diff", `${base}...HEAD`], path), "git diff").stdout;
+  }
+
+  async merge(branch: string, message: string) {
+    const r = git(["merge", "--no-ff", "-q", "-m", message, branch], this.root);
+    if (r.code !== 0) {
+      git(["merge", "--abort"], this.root);
+      return { ok: false as const, error: r.stderr || r.stdout };
+    }
+    return { ok: true as const, sha: must(git(["rev-parse", "--short", "HEAD"], this.root), "git rev-parse").stdout };
+  }
+
+  async commitFiles(files: string[], message: string) {
+    must(git(["add", "--", ...files], this.root), "git add");
+    if (git(["diff", "--cached", "--quiet"], this.root).code === 0) return; // nothing to commit
+    must(git(["commit", "-q", "-m", message], this.root), "git commit");
+  }
+
+  async push(base: string) {
+    const r = git(["push", "origin", base], this.root, 120_000);
+    return r.code === 0 ? { ok: true as const } : { ok: false as const, error: r.stderr || r.stdout };
+  }
+}

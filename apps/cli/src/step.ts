@@ -40,7 +40,7 @@ export interface StepOptions {
 
 const short = (s: string, n = 110) => (s.length > n ? s.slice(0, n - 1) + "…" : s).replace(/\s+/g, " ");
 
-function show(e: StepEvent, out: Out): void {
+export function show(e: StepEvent, out: Out): void {
   switch (e.type) {
     case "step.started":
       out.line(`▶ ${e.role} (${e.model}, up to $${e.maxBudgetUsd.toFixed(2)})`);

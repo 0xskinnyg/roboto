@@ -2,6 +2,7 @@ import { Command, CommanderError } from "commander";
 import { UserError, init, status } from "./commands.js";
 import type { AgentRunner } from "@roboto/core";
 import { doctor, realExec, type Exec } from "./doctor.js";
+import { pause, resume, runCommand } from "./run.js";
 import { stepCommand } from "./step.js";
 import { banner, color, crowd, wantsColor } from "./spiders.js";
 
@@ -19,6 +20,7 @@ export interface Env {
   /** Replaces the SDK runner (tests). */
   runner?: AgentRunner;
   agentsDir?: string;
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
 
 /** Runs the CLI; returns the exit code. Everything it touches comes in through `io`, so tests can drive it. */
@@ -73,6 +75,29 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
         process.removeListener("SIGINT", onSig);
       }
     });
+
+  program
+    .command("run")
+    .description("Develop the repository from its backlog, one reviewed task at a time, until stopped")
+    .argument("[dir]", "the repository (a dedicated clone, on the base branch, with a clean tree)", ".")
+    .option("--once", "do one run and exit")
+    .option("--fake", "use the demo agent: it edits and commits for real, but nothing is sent to Anthropic")
+    .action(async (dir: string, o: { once?: boolean; fake?: boolean }) => {
+      const abort = new AbortController();
+      const onSig = () => abort.abort();
+      process.once("SIGINT", onSig);
+      process.once("SIGTERM", onSig);
+      try {
+        const code = await runCommand({ dir, once: Boolean(o.once), fake: Boolean(o.fake), now: io.now, sleep: io.sleep, runner: io.runner, agentsDir: io.agentsDir, signal: abort.signal }, out);
+        if (code) process.exitCode = code;
+      } finally {
+        process.removeListener("SIGINT", onSig);
+        process.removeListener("SIGTERM", onSig);
+      }
+    });
+
+  program.command("pause").description("Stop starting new runs").argument("[dir]", "the repository", ".").action((dir: string) => pause(dir, out));
+  program.command("resume").description("Lift a pause").argument("[dir]", "the repository", ".").action((dir: string) => resume(dir, out));
 
   program
     .command("doctor")

@@ -11,6 +11,15 @@ export interface LedgerEntry {
   costUsd: number;
 }
 
+export interface RunEntry {
+  at: string;
+  /** The task, or "" when the run chose none. */
+  taskKey: string;
+  merged: boolean;
+  kind: "idle" | "merged" | "stopped";
+  code?: string;
+}
+
 /** Events and the cost ledger of one project, as JSON lines under `.roboto/`. A database replaces this in a later milestone. */
 export class FileStore {
   readonly dir: string;
@@ -39,6 +48,18 @@ export class FileStore {
       .split("\n")
       .filter((l) => l.trim() !== "")
       .map((l) => JSON.parse(l) as LedgerEntry);
+  }
+
+  appendRun(run: RunEntry): void {
+    appendFileSync(this.file("runs.jsonl"), JSON.stringify(run) + "\n");
+  }
+
+  /** Earlier runs, newest first. */
+  recentRuns(n: number): RunEntry[] {
+    const f = join(this.dir, "runs.jsonl");
+    if (!existsSync(f)) return [];
+    const all = readFileSync(f, "utf8").split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as RunEntry);
+    return all.slice(-n).reverse();
   }
 
   spentOn(day: string): number {
