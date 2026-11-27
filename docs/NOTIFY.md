@@ -1,0 +1,65 @@
+# Talking to Roboto
+
+Roboto tells you what it did, and you can tell it what to do, from Discord, from a script, or from Hermes.
+Nothing here is needed to run Roboto.
+
+## What you get
+
+By default: `merged`, `stopped`, `human` (a task needs you) and `budget` (daily cap reached). Choose with
+`notify.events`. Idle runs are never sent.
+
+## Discord, outbound only
+
+Create a webhook in the channel's settings. Put its URL in the environment, and its *name* in the config:
+
+```toml
+[notify.discord]
+webhook_env = "ROBOTO_DISCORD_WEBHOOK"
+```
+
+Secrets never go in `roboto.toml`. A named variable that is not set is skipped.
+
+## Discord, with commands
+
+Create a bot, invite it to the channel, turn on **Message Content Intent**, and give Roboto its token the same way:
+
+```toml
+[notify.discord]
+bot_token_env = "ROBOTO_DISCORD_TOKEN"
+channel_id = "123456789012345678"
+allowed_user_ids = ["your-discord-user-id"]   # required: empty means commands are off
+poll_seconds = 15
+```
+
+Commands (only from `allowed_user_ids`; everyone else is ignored):
+
+| command | what it does |
+| --- | --- |
+| `!status` | budget, last step, roles |
+| `!tasks` | what is open, and what needs you |
+| `!ask <text>` | adds a task at the top of the backlog before the next run |
+| `!reopen <KEY>` | opens a task again and removes Roboto's old notes under it |
+| `!pause` / `!resume` | stop or continue starting new runs |
+
+Anything you `!ask` becomes work for an agent that can change code and, on a VPS, push it. Keep the list short, and
+do not add people you would not give a shell. What was said in the channel before Roboto started listening is ignored.
+
+## Any program
+
+```toml
+[notify.exec]
+command = "/path/to/script"
+```
+
+The message is on stdin. `ROBOTO_EVENT`, `ROBOTO_TITLE` and `ROBOTO_PROJECT` are set. It must finish in 30 seconds.
+
+## From the terminal
+
+`roboto ask "text"` does what `!ask` does. The inbox is `.roboto/inbox.md`, one request per line; `@reopen KEY` reopens.
+
+## Hermes
+
+`integrations/hermes/` needs no changes to Hermes. Roboto's exec channel queues messages; a Hermes script job prints
+and empties the queue, and Hermes delivers what the script prints. `install.sh` copies the scripts and prints the
+commands to connect them. Hermes can run `status`, `pause`, `resume` and `ask` through the other scripts.
+The `hermes cron` flags in `install.sh` are from its documentation and were not tried against a real install.

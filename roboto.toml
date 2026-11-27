@@ -25,3 +25,15 @@ protected = [
   "scripts/self-dev.sh",
   ".github/workflows/**",
 ]
+
+# Another provider for a role (docs/PROVIDERS.md):
+# [roles.executor]
+# provider = "codex"
+# model = "..."
+# [pricing."..."]
+# input_per_mtok = 2.0
+# output_per_mtok = 10.0
+
+# Tell a person what happened, and take orders from them (docs/NOTIFY.md):
+# [notify.discord]
+# webhook_env = "ROBOTO_DISCORD_WEBHOOK"

@@ -48,6 +48,12 @@ Without installing: `pnpm install && pnpm roboto status <repo>`.
 from a frozen copy of itself so it never edits the code it is running. Try a cycle for free with
 `scripts/self-dev.sh --fake`. How it stays safe, and how you steer it: [docs/SELF_DEVELOPMENT.md](docs/SELF_DEVELOPMENT.md).
 
+## Mix models, and talk to it
+
+Each role can use a different provider and model: Opus to dispatch, a GPT model through Codex to execute
+([docs/PROVIDERS.md](docs/PROVIDERS.md)). Roboto can message you on Discord or through any script, including Hermes,
+and take commands back: `!status`, `!ask`, `!pause` ([docs/NOTIFY.md](docs/NOTIFY.md)). From a terminal: `roboto ask "..."`.
+
 ## The goal: leave it on a VPS
 
 Roboto is built to run unattended on a VPS, under its own user, with real credentials: it creates the
