@@ -1,0 +1,27 @@
+# Roboto developing Roboto. See docs/SELF_DEVELOPMENT.md.
+base_branch = "main"
+backlog = "backlog.md"
+push_after_merge = true
+step_delay_seconds = 3600   # one reviewed task an hour, around the clock
+tick_seconds = 600
+max_review_rounds = 3
+stall_runs = 3
+
+[budget]
+daily_usd = 5.0
+global_daily_usd = 8.0
+
+[checks]
+setup = ["pnpm install --frozen-lockfile"]
+commands = ["pnpm typecheck", "pnpm test", "pnpm build"]
+
+[guard]
+# The executor may not change these. They are the rules Roboto works by, so only a person changes them.
+protected = [
+  "SPEC.md",
+  "CLAUDE.md",
+  "agents/**",
+  "docs/DECISIONS.md",
+  "scripts/self-dev.sh",
+  ".github/workflows/**",
+]
