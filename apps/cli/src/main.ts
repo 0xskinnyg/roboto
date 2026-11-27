@@ -1,5 +1,6 @@
 import { Command, CommanderError } from "commander";
 import { UserError, init, status } from "./commands.js";
+import { doctor, failed, realExec, type Exec } from "./doctor.js";
 import { banner, color, crowd, wantsColor } from "./spiders.js";
 
 export const VERSION = "0.0.1";
@@ -9,6 +10,10 @@ export interface Env {
   stderr: { write(s: string): unknown };
   env: NodeJS.ProcessEnv;
   now: () => Date;
+  /** Runs programs; defaults to the real machine. Tests pass a fake. */
+  exec?: Exec;
+  nodeVersion?: string;
+  home?: string;
 }
 
 /** Runs the CLI; returns the exit code. Everything it touches comes in through `io`, so tests can drive it. */
@@ -43,6 +48,23 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
     .action((dir: string) => status(dir, io.now(), out));
 
   program
+    .command("doctor")
+    .description("Check this machine can run Roboto on its own: git identity, push access, credentials")
+    .argument("[dir]", "the repository", ".")
+    .action((dir: string) => {
+      const checks = doctor({ dir, env: io.env, exec: io.exec ?? realExec, nodeVersion: io.nodeVersion ?? process.version, home: io.home });
+      for (const k of checks) {
+        const mark = k.ok ? c.green("✓") : k.required ? c.red("✗") : c.yellow("!");
+        out.line(`${mark} ${k.label.padEnd(20)} ${k.detail}`);
+        if (!k.ok && k.fix) out.line(c.dim(`    fix: ${k.fix}`));
+      }
+      const bad = checks.filter((k) => k.required && !k.ok).length;
+      out.line();
+      out.line(bad ? c.red(`${bad} required check${bad > 1 ? "s" : ""} failed. Roboto cannot run on its own here yet.`) : c.green("Ready: Roboto can commit and push on its own from this machine."));
+      if (bad) process.exitCode = 1;
+    });
+
+  program
     .command("spiders")
     .description("Meet the spiders")
     .action(() => show(c.magenta(crowd())));
@@ -56,8 +78,9 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
   });
 
   try {
+    process.exitCode = undefined;
     await program.parseAsync(argv as string[], { from: "user" });
-    return 0;
+    return process.exitCode ?? 0;
   } catch (e) {
     if (e instanceof CommanderError) return e.exitCode;
     if (e instanceof UserError) {
