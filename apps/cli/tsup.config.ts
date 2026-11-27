@@ -7,6 +7,8 @@ export default defineConfig({
   target: "node22",
   platform: "node",
   clean: true,
+  // One file, so the bundle runs alone: dynamic imports are inlined instead of split into chunks.
+  splitting: false,
   // The Agent SDK ships a native binary, so it stays a normal dependency and loads only when an agent runs.
   external: ["@anthropic-ai/claude-agent-sdk"],
   noExternal: [/^(?!@anthropic-ai\/claude-agent-sdk).*/],

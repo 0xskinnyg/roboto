@@ -21,5 +21,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
-      - name: the built CLI runs on its own
-        run: node apps/cli/dist/roboto.mjs --version
+      - name: the built CLI runs on its own, copied away from the rest of the build
+        run: |
+          cp apps/cli/dist/roboto.mjs "$RUNNER_TEMP/roboto-alone.mjs"
+          node "$RUNNER_TEMP/roboto-alone.mjs" --version
+          node "$RUNNER_TEMP/roboto-alone.mjs" spiders > /dev/null

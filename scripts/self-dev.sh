@@ -32,7 +32,7 @@ if [ "$refresh" = 1 ] || [ ! -f "$runner/apps/cli/dist/roboto.mjs" ]; then
   (cd "$here" && pnpm install --frozen-lockfile && pnpm build)
   rm -rf "$runner/apps" "$runner/agents"
   mkdir -p "$runner/apps/cli/dist" "$runner/agents"
-  cp "$here/apps/cli/dist/roboto.mjs" "$runner/apps/cli/dist/roboto.mjs"
+  cp -R "$here/apps/cli/dist/." "$runner/apps/cli/dist/"
   cp "$here"/agents/*.md "$runner/agents/"
   sdk="$(node -p "require('$here/apps/cli/package.json').dependencies['@anthropic-ai/claude-agent-sdk']")"
   printf '{"name":"roboto-runner","private":true,"type":"module","dependencies":{"@anthropic-ai/claude-agent-sdk":"%s"}}\n' "$sdk" > "$runner/package.json"
