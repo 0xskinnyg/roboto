@@ -21,13 +21,6 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   run's signal with a timeout, and when the timeout fires, stop the run with a new restartable stop code
   `timeout` (add it to packages/shared and packages/core/src/stop.ts, with its message). Test it with a
   runner that never finishes and a very short timeout (tens of milliseconds, never real minutes).
-- [ ] S4 `roboto ask`: tell Roboto what to do from the terminal
-  `roboto ask "<text>"` appends a line to `.roboto/inbox.md`. Add a pure function `mergeInbox(backlogText,
-  inboxText)` to packages/core that turns each inbox line into a new open task `ASK-<n> <text>` at the top
-  of the backlog (n continues from the highest ASK number already in the backlog) and returns the new
-  backlog and how many tasks were added. The run loop (apps/cli/src/run.ts) merges the inbox before each
-  run, empties it, and commits the backlog as `chore(backlog): add ASK-<n> from the inbox`. Test the pure
-  function thoroughly and the loop with a real temporary repository, like apps/cli/test/run.test.ts.
 - [ ] S5 `roboto report`
   `roboto report [dir] [--day YYYY-MM-DD]` (default: today, UTC) prints what Roboto did that day: tasks
   merged, runs that stopped and why, steps and cost by role, and the total against the daily budget. Put the

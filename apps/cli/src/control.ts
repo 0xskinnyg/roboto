@@ -1,0 +1,133 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { parseBacklog, ready } from "@roboto/core";
+import { DISCORD_API, DiscordBot, discordHeaders, type Fetch } from "./channels.js";
+import { status, STATE_DIR, loadConfig } from "./commands.js";
+import { appendInbox } from "./inbox.js";
+import { pause, resume } from "./pause.js";
+
+export const HELP = [
+  "`!status`  budget, last step, roles",
+  "`!tasks`  what is open and what needs you",
+  "`!ask <text>`  add a task; Roboto takes it before its next run",
+  "`!reopen <KEY>`  open a task again and forget its old notes",
+  "`!pause` / `!resume`  stop or continue starting new runs",
+].join("\n");
+
+export interface ControlDeps {
+  dir: string;
+  now: () => Date;
+}
+
+/** What a command does, as text. Pure over the project folder: no network. */
+export function handleCommand(line: string, d: ControlDeps): string | null {
+  const m = /^!(\w+)\s*([\s\S]*)$/.exec(line.trim());
+  if (!m) return null; // ordinary chat is ignored
+  const arg = m[2]!.trim();
+  switch (m[1]!.toLowerCase()) {
+    case "help":
+      return HELP;
+    case "status": {
+      const lines: string[] = [];
+      status(d.dir, d.now(), { line: (s = "") => void lines.push(s) });
+      return "```\n" + lines.join("\n") + "\n```";
+    }
+    case "tasks": {
+      const cfg = loadConfig(d.dir);
+      const file = join(resolve(d.dir), cfg.backlog);
+      const tasks = parseBacklog(existsSync(file) ? readFileSync(file, "utf8") : "");
+      const next = ready(tasks).slice(0, 8).map((t) => `• ${t.key} ${t.title}`);
+      const human = tasks.filter((t) => t.status === "human").map((t) => `• ${t.key} ${t.title}`);
+      return [`${tasks.filter((t) => t.status === "open").length} open, ${tasks.filter((t) => t.status === "done").length} done, ${human.length} need you`, next.length ? "Next:\n" + next.join("\n") : "Nothing is ready.", human.length ? "Needs you:\n" + human.join("\n") : ""].filter(Boolean).join("\n");
+    }
+    case "pause":
+      pause(d.dir, { line: () => {} });
+      return "Paused. No new run starts until `!resume`.";
+    case "resume":
+      resume(d.dir, { line: () => {} });
+      return "Resumed.";
+    case "ask":
+      if (!arg) return "Say what to do: `!ask <text>`";
+      appendInbox(d.dir, arg);
+      return "Queued. It becomes a task at the top of the backlog before the next run.";
+    case "reopen":
+      if (!/^[\w.-]+$/.test(arg)) return "Name one task: `!reopen S2`";
+      appendInbox(d.dir, `@reopen ${arg}`);
+      return `Queued: ${arg} opens again before the next run.`;
+    default:
+      return `I do not know \`!${m[1]}\`. Try \`!help\`.`;
+  }
+}
+
+export interface DiscordMessage {
+  id: string;
+  content: string;
+  author: { id: string; bot?: boolean };
+}
+
+export interface PollDeps extends ControlDeps {
+  fetch: Fetch;
+  token: string;
+  channelId: string;
+  /** Only these people may command Roboto. */
+  allowed: ReadonlySet<string>;
+  onError: (e: unknown) => void;
+}
+
+const cursorFile = (dir: string) => join(resolve(dir), STATE_DIR, "discord-cursor");
+const newer = (a: string, b: string) => BigInt(a) > BigInt(b);
+
+/** One poll: read what was said since last time, run commands from allowed people, reply. Returns how many commands ran. */
+export async function pollOnce(d: PollDeps): Promise<number> {
+  const get = async (query: string): Promise<DiscordMessage[]> => {
+    const r = await d.fetch(`${DISCORD_API}/channels/${d.channelId}/messages?${query}`, { method: "GET", headers: discordHeaders(d.token) });
+    if (!r.ok) throw new Error(`Discord answered ${r.status} reading the channel`);
+    const body = await r.json();
+    if (!Array.isArray(body)) throw new Error("Discord answered with something other than a list of messages");
+    return body as DiscordMessage[];
+  };
+  const file = cursorFile(d.dir);
+  mkdirSync(dirname(file), { recursive: true });
+
+  if (!existsSync(file)) {
+    // First poll: what was said before Roboto listened is history, not orders.
+    const latest = await get("limit=1");
+    writeFileSync(file, latest[0]?.id ?? "0");
+    return 0;
+  }
+  const cursor = readFileSync(file, "utf8").trim() || "0";
+  const fresh = (await get(`after=${cursor}&limit=50`)).sort((a, b) => (newer(a.id, b.id) ? 1 : -1));
+  const bot = new DiscordBot(d.token, d.channelId, d.fetch);
+  let ran = 0;
+  for (const msg of fresh) {
+    // At most once: the cursor moves before the command runs, so a crash never repeats `!pause` or `!ask`.
+    writeFileSync(file, msg.id);
+    if (msg.author.bot || !d.allowed.has(msg.author.id)) continue;
+    let reply: string | null;
+    try {
+      reply = handleCommand(msg.content, d);
+    } catch (e) {
+      reply = `That failed: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    if (reply === null) continue;
+    ran++;
+    try {
+      await bot.say(reply);
+    } catch (e) {
+      d.onError(e);
+    }
+  }
+  return ran;
+}
+
+/** Polls until stopped. A failed poll is reported and tried again; it never ends the loop. */
+export async function controlLoop(d: PollDeps, pollSeconds: number, signal: AbortSignal, sleep: (ms: number, s: AbortSignal) => Promise<void>): Promise<void> {
+  while (!signal.aborted) {
+    try {
+      await pollOnce(d);
+    } catch (e) {
+      d.onError(e);
+    }
+    await sleep(pollSeconds * 1000, signal);
+  }
+}

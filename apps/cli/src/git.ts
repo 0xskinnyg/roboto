@@ -78,8 +78,9 @@ export class GitCli implements GitPort {
 
   async commitFiles(files: string[], message: string) {
     must(git(["add", "--", ...files], this.root), "git add");
-    if (git(["diff", "--cached", "--quiet"], this.root).code === 0) return; // nothing to commit
-    must(git(["commit", "-q", "-m", message], this.root), "git commit");
+    if (git(["diff", "--cached", "--quiet", "--", ...files], this.root).code === 0) return; // nothing to commit
+    // Only these paths: anything else a person staged stays staged and out of this commit.
+    must(git(["commit", "-q", "-m", message, "--", ...files], this.root), "git commit");
   }
 
   async push(base: string) {

@@ -12,8 +12,15 @@ import {
   type PipelineConfig,
   type PipelineDeps,
   type RunOutcome,
+  mergeInbox,
+  messageFor,
+  shouldSend,
 } from "@roboto/core";
 import { loadConfig, excludeFromGit, STATE_DIR, type Out } from "./commands.js";
+import { buildNotifier, realExec, type ExecFn, type Fetch } from "./channels.js";
+import { controlLoop } from "./control.js";
+import { takeInbox } from "./inbox.js";
+import { PAUSE_FILE } from "./pause.js";
 import { ShellChecks } from "./checks.js";
 import { DemoAgent } from "./demo-agent.js";
 import { GitCli } from "./git.js";
@@ -21,22 +28,7 @@ import { realRunner } from "./runner.js";
 import { loadAgent, bundledAgentsDir, show } from "./step.js";
 import { FileStore } from "./store.js";
 
-export const PAUSE_FILE = "PAUSE";
-
-export function pause(dir: string, out: Out): void {
-  const root = resolve(dir);
-  mkdirSync(join(root, STATE_DIR), { recursive: true });
-  writeFileSync(join(root, STATE_DIR, PAUSE_FILE), `paused ${new Date().toISOString()}\n`);
-  out.line("paused: a running `roboto run` stops starting new runs after the current one. `roboto resume` lifts it.");
-}
-
-export function resume(dir: string, out: Out): void {
-  const file = join(resolve(dir), STATE_DIR, PAUSE_FILE);
-  if (existsSync(file)) {
-    unlinkSync(file);
-    out.line("resumed.");
-  } else out.line("it was not paused.");
-}
+export { PAUSE_FILE, pause, resume } from "./pause.js";
 
 export interface RunOptions {
   dir: string;
@@ -49,6 +41,10 @@ export interface RunOptions {
   runner?: AgentRunner;
   agentsDir?: string;
   signal: AbortSignal;
+  /** For secrets named in roboto.toml. Defaults to the process environment. */
+  env?: NodeJS.ProcessEnv;
+  fetch?: Fetch;
+  notifyExec?: ExecFn;
 }
 
 export const realSleep = (ms: number, signal: AbortSignal) =>
@@ -79,6 +75,11 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   const specs = { dispatcher: loadAgent("dispatcher", agentDirs, cfg.roles), executor: loadAgent("executor", agentDirs, cfg.roles), observer: loadAgent("observer", agentDirs, cfg.roles) };
   const runner = opts.runner ?? (opts.fake ? new DemoAgent() : await realRunner(cfg));
   const sleep = opts.sleep ?? realSleep;
+  const env = opts.env ?? process.env;
+  const doFetch = opts.fetch ?? ((url, init) => fetch(url, init) as ReturnType<Fetch>);
+  const notifyError = (e: unknown) => out.line(`  … could not reach a notification channel: ${e instanceof Error ? e.message : String(e)}`);
+  const notifier = buildNotifier(cfg.notify, { env, fetch: doFetch, exec: opts.notifyExec ?? realExec, onError: notifyError });
+  const project = dir.split("/").filter(Boolean).at(-1) ?? "roboto";
 
   const backlogFile = join(dir, cfg.backlog);
   const backlog: BacklogPort = {
@@ -96,11 +97,12 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     checks: cfg.checks.commands,
     protectedGlobs: cfg.guard.protected,
   };
+  const git = new GitCli(dir, join(dir, STATE_DIR, "worktrees"));
   const deps: PipelineDeps = {
     config,
     specs,
     runner,
-    git: new GitCli(dir, join(dir, STATE_DIR, "worktrees")),
+    git,
     checks: new ShellChecks(),
     backlog,
     spentToday: () => store.spentOn(dayKey(opts.now())),
@@ -120,46 +122,84 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   out.line(`roboto run ${dir}${opts.fake ? " (demo agent: nothing is sent to Anthropic)" : ""}`);
   out.line(`  one step about every ${cfg.step_delay_seconds}s, daily budget $${cfg.budget.daily_usd.toFixed(2)}, ${cfg.push_after_merge ? "pushes after every merge" : "no push"}. Ctrl-C stops after the current step.`);
 
-  const restarts: Date[] = [];
-  for (;;) {
-    if (opts.signal.aborted) {
-      out.line("stopped.");
-      return 0;
-    }
-    if (existsSync(join(dir, STATE_DIR, PAUSE_FILE))) {
-      out.line("paused (roboto resume to continue).");
-      if (opts.once) return 0;
-      await sleep(cfg.tick_seconds * 1000, opts.signal);
-      continue;
-    }
+  /** What a person sent (`roboto ask`, Discord) becomes backlog tasks, committed so the tree stays clean. */
+  const applyInbox = async () => {
+    const text = takeInbox(dir);
+    if (!text.trim()) return;
+    const merged = mergeInbox(backlog.read(), text);
+    for (const key of merged.unknown) out.line(`  inbox: no task ${key} to reopen`);
+    if (!merged.added.length && !merged.reopened.length) return;
+    backlog.write(merged.text);
+    const what = [merged.added.length ? `add ${merged.added.join(", ")} from the inbox` : "", merged.reopened.length ? `reopen ${merged.reopened.join(", ")}` : ""].filter(Boolean).join(" and ");
+    await git.commitFiles([cfg.backlog], `chore(backlog): ${what}`);
+    out.line(`  inbox: ${what}`);
+  };
 
-    const outcome = await runOnce(deps);
-    out.line(describe(outcome));
-    store.appendRun({
-      at: opts.now().toISOString(),
-      taskKey: outcome.kind === "merged" ? outcome.task : outcome.kind === "stopped" ? (outcome.task ?? "") : "",
-      merged: outcome.kind === "merged",
-      kind: outcome.kind,
-      code: outcome.kind === "stopped" ? outcome.code : undefined,
-    });
-    if (opts.once) return outcome.kind === "stopped" ? 1 : 0;
+  // Listening for commands is opt-in twice: a bot and a channel, and a list of people allowed to speak.
+  const listen = new AbortController();
+  const stopListening = () => listen.abort();
+  opts.signal.addEventListener("abort", stopListening, { once: true });
+  const dc = cfg.notify.discord;
+  const token = dc?.bot_token_env ? env[dc.bot_token_env] : undefined;
+  if (dc && token && dc.channel_id && !opts.once) {
+    if (dc.allowed_user_ids.length === 0) out.line("  discord: inbound commands are off (set notify.discord.allowed_user_ids to turn them on).");
+    else {
+      out.line(`  discord: listening in channel ${dc.channel_id} for ${dc.allowed_user_ids.length} allowed user(s).`);
+      void controlLoop({ dir, now: opts.now, fetch: doFetch, token, channelId: dc.channel_id, allowed: new Set(dc.allowed_user_ids), onError: notifyError }, dc.poll_seconds, listen.signal, sleep);
+    }
+  }
+  try {
+    return await loop();
+  } finally {
+    listen.abort();
+    opts.signal.removeEventListener("abort", stopListening);
+  }
 
-    if (outcome.kind === "merged") await sleep(cfg.step_delay_seconds * 1000, opts.signal);
-    else if (outcome.kind === "idle") await sleep(cfg.tick_seconds * 1000, opts.signal);
-    else if (outcome.code === "budget_day") {
-      const wait = secondsUntilReset(opts.now()) + 60;
-      out.line(`  waiting ${Math.round(wait / 60)} min for the budget to reset at 00:00 UTC.`);
-      await sleep(wait * 1000, opts.signal);
-    } else if (outcome.code === "human" && outcome.task) {
-      // The task is marked [!] in the backlog; the next run picks another one.
-      await sleep(cfg.step_delay_seconds * 1000, opts.signal);
-    } else if (STOPS[outcome.code].autoRestart && ensureMayRestart(outcome.code, restarts, opts.now())) {
-      restarts.push(opts.now());
-      out.line(`  ${outcome.code} is recoverable: trying again after the usual wait (restart ${restarts.length}).`);
-      await sleep(cfg.step_delay_seconds * 1000, opts.signal);
-    } else {
-      out.line("  Roboto stops here. Fix the cause, then run `roboto run` again.");
-      return 1;
+  async function loop(): Promise<number> {
+    const restarts: Date[] = [];
+    for (;;) {
+      if (opts.signal.aborted) {
+        out.line("stopped.");
+        return 0;
+      }
+      await applyInbox();
+      if (existsSync(join(dir, STATE_DIR, PAUSE_FILE))) {
+        out.line("paused (roboto resume to continue).");
+        if (opts.once) return 0;
+        await sleep(cfg.tick_seconds * 1000, opts.signal);
+        continue;
+      }
+
+      const outcome = await runOnce(deps);
+      out.line(describe(outcome));
+      const message = messageFor(outcome, project);
+      if (notifier && message && shouldSend(cfg.notify.events, message)) await notifier.send(message);
+      store.appendRun({
+        at: opts.now().toISOString(),
+        taskKey: outcome.kind === "merged" ? outcome.task : outcome.kind === "stopped" ? (outcome.task ?? "") : "",
+        merged: outcome.kind === "merged",
+        kind: outcome.kind,
+        code: outcome.kind === "stopped" ? outcome.code : undefined,
+      });
+      if (opts.once) return outcome.kind === "stopped" ? 1 : 0;
+
+      if (outcome.kind === "merged") await sleep(cfg.step_delay_seconds * 1000, opts.signal);
+      else if (outcome.kind === "idle") await sleep(cfg.tick_seconds * 1000, opts.signal);
+      else if (outcome.code === "budget_day") {
+        const wait = secondsUntilReset(opts.now()) + 60;
+        out.line(`  waiting ${Math.round(wait / 60)} min for the budget to reset at 00:00 UTC.`);
+        await sleep(wait * 1000, opts.signal);
+      } else if (outcome.code === "human" && outcome.task) {
+        // The task is marked [!] in the backlog; the next run picks another one.
+        await sleep(cfg.step_delay_seconds * 1000, opts.signal);
+      } else if (STOPS[outcome.code].autoRestart && ensureMayRestart(outcome.code, restarts, opts.now())) {
+        restarts.push(opts.now());
+        out.line(`  ${outcome.code} is recoverable: trying again after the usual wait (restart ${restarts.length}).`);
+        await sleep(cfg.step_delay_seconds * 1000, opts.signal);
+      } else {
+        out.line("  Roboto stops here. Fix the cause, then run `roboto run` again.");
+        return 1;
+      }
     }
   }
 }

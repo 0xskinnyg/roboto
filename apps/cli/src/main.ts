@@ -5,6 +5,8 @@ import { UserError, init, status } from "./commands.js";
 import type { AgentRunner } from "@roboto/core";
 import { doctor, realExec, type Exec } from "./doctor.js";
 import { pause, resume, runCommand } from "./run.js";
+import { appendInbox } from "./inbox.js";
+import type { ExecFn, Fetch } from "./channels.js";
 import { stepCommand } from "./step.js";
 import { banner, color, crowd, wantsColor } from "./spiders.js";
 
@@ -23,6 +25,9 @@ export interface Env {
   runner?: AgentRunner;
   agentsDir?: string;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** Discord and other HTTP; defaults to the real network. Tests pass a fake. */
+  fetch?: Fetch;
+  notifyExec?: ExecFn;
 }
 
 /** Runs the CLI; returns the exit code. Everything it touches comes in through `io`, so tests can drive it. */
@@ -90,12 +95,22 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
       process.once("SIGINT", onSig);
       process.once("SIGTERM", onSig);
       try {
-        const code = await runCommand({ dir, once: Boolean(o.once), fake: Boolean(o.fake), now: io.now, sleep: io.sleep, runner: io.runner, agentsDir: io.agentsDir, signal: abort.signal }, out);
+        const code = await runCommand({ dir, once: Boolean(o.once), fake: Boolean(o.fake), now: io.now, sleep: io.sleep, runner: io.runner, agentsDir: io.agentsDir, signal: abort.signal, env: io.env, fetch: io.fetch, notifyExec: io.notifyExec }, out);
         if (code) process.exitCode = code;
       } finally {
         process.removeListener("SIGINT", onSig);
         process.removeListener("SIGTERM", onSig);
       }
+    });
+
+  program
+    .command("ask")
+    .description("Tell Roboto what to do: it becomes a task at the top of the backlog before the next run")
+    .argument("<text...>", "what you want done")
+    .option("-d, --dir <dir>", "the repository", ".")
+    .action((text: string[], o: { dir: string }) => {
+      appendInbox(o.dir, text.join(" "));
+      out.line("queued. A running `roboto run` adds it to the backlog before its next run.");
     });
 
   program.command("pause").description("Stop starting new runs").argument("[dir]", "the repository", ".").action((dir: string) => pause(dir, out));

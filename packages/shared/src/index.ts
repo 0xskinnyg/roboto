@@ -82,6 +82,28 @@ export const ConfigSchema = z
       )
       .default({}),
     unpriced_step_usd: z.number().nonnegative().default(1),
+    /** Where Roboto talks to a person, and who may talk back. Secrets are named here, never written here. */
+    notify: z
+      .object({
+        events: z.array(z.enum(["merged", "stopped", "human", "budget"])).default(["merged", "stopped", "human", "budget"]),
+        discord: z
+          .object({
+            /** Name of the environment variable that holds the webhook URL (outbound only). */
+            webhook_env: z.string().min(1).optional(),
+            /** Name of the environment variable that holds a bot token (inbound commands, and replies). */
+            bot_token_env: z.string().min(1).optional(),
+            channel_id: z.string().min(1).optional(),
+            /** Only these Discord user ids may command Roboto. Empty means inbound is off. */
+            allowed_user_ids: z.array(z.string().min(1)).default([]),
+            poll_seconds: z.number().int().min(5).default(15),
+          })
+          .strict()
+          .optional(),
+        /** A command that receives every message on stdin, with ROBOTO_EVENT, ROBOTO_TITLE and ROBOTO_PROJECT set. */
+        exec: z.object({ command: z.string().min(1) }).strict().optional(),
+      })
+      .strict()
+      .default({}),
     guard: z
       .object({
         /** Files the executor must not change, as globs. A change that touches one never merges. */
