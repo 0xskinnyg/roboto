@@ -1,0 +1,79 @@
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { parseAgentFile } from "@roboto/shared";
+import { describe, expect, it } from "vitest";
+import { buildOptions, eventsFrom, resultFrom } from "../src/index.js";
+
+const agent = (front: string) => parseAgentFile(`---\nname: a\nmodel: sonnet\n${front}\n---\nDo the work.`, "a.md");
+const req = (front = "", extra = {}) => ({ role: "a", spec: agent(front), prompt: "go", cwd: "/repo", maxBudgetUsd: 0.25, ...extra });
+const msg = (m: unknown) => m as SDKMessage;
+
+describe("buildOptions", () => {
+  it("passes the role's limits and the step's budget cap to the SDK", () => {
+    const o = buildOptions(req("maxTurns: 12\ntools: [Read]\ndisallowedTools: [Write]\neffort: low"), new AbortController(), { PATH: "/bin" });
+    expect(o).toMatchObject({ cwd: "/repo", model: "sonnet", maxTurns: 12, maxBudgetUsd: 0.25, allowedTools: ["Read"], disallowedTools: ["Write"], effort: "low", settingSources: ["project"] });
+    expect(o.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: "Do the work." });
+    expect(o.env).toEqual({ PATH: "/bin" });
+  });
+
+  it("only a role that asks for bypassPermissions skips permission prompts", () => {
+    expect(buildOptions(req("permissionMode: dontAsk"), new AbortController(), {}).allowDangerouslySkipPermissions).toBeUndefined();
+    const b = buildOptions(req("permissionMode: bypassPermissions"), new AbortController(), {});
+    expect(b.permissionMode).toBe("bypassPermissions");
+    expect(b.allowDangerouslySkipPermissions).toBe(true);
+  });
+
+  it("resumes a session when asked", () => {
+    expect(buildOptions(req("", { resume: "sess-1" }), new AbortController(), {}).resume).toBe("sess-1");
+    expect(buildOptions(req(), new AbortController(), {}).resume).toBeUndefined();
+  });
+});
+
+describe("eventsFrom", () => {
+  it("maps assistant text and tool calls", () => {
+    const evs = eventsFrom(
+      msg({
+        type: "assistant",
+        message: { content: [{ type: "text", text: "Reading." }, { type: "text", text: "  " }, { type: "tool_use", id: "t1", name: "Read", input: { file_path: "a.ts" } }] },
+      }),
+    );
+    expect(evs).toEqual([
+      { type: "assistant.text", text: "Reading." },
+      { type: "tool.call", tool: "Read", input: '{"file_path":"a.ts"}' },
+    ]);
+  });
+
+  it("maps tool results, ok and failed", () => {
+    const evs = eventsFrom(
+      msg({
+        type: "user",
+        message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "42 lines" }, { type: "tool_result", tool_use_id: "t2", content: "denied", is_error: true }] },
+      }),
+    );
+    expect(evs).toEqual([
+      { type: "tool.result", ok: true, output: "42 lines" },
+      { type: "tool.result", ok: false, output: "denied" },
+    ]);
+  });
+
+  it("clips a huge tool output", () => {
+    const evs = eventsFrom(msg({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", content: "y".repeat(5000) }] } }));
+    expect(evs[0]?.type === "tool.result" && evs[0].output.length).toBeLessThan(2100);
+  });
+
+  it("ignores messages it does not show", () => {
+    expect(eventsFrom(msg({ type: "system", subtype: "init" }))).toEqual([]);
+    expect(eventsFrom(msg({ type: "user", message: { content: "plain text" } }))).toEqual([]);
+  });
+});
+
+describe("resultFrom", () => {
+  const base = { type: "result", session_id: "s1", num_turns: 4, total_cost_usd: 0.1234 };
+  it("reads a success", () => {
+    expect(resultFrom(msg({ ...base, subtype: "success", result: "TASK: W1" }) as never)).toEqual({ outcome: "success", sessionId: "s1", numTurns: 4, costUsd: 0.1234, text: "TASK: W1", errors: [] });
+  });
+  it("reads each failure with its cost, because a failed step still spent money", () => {
+    for (const subtype of ["error_max_turns", "error_max_budget_usd", "error_during_execution"] as const) {
+      expect(resultFrom(msg({ ...base, subtype, errors: ["boom"] }) as never)).toEqual({ outcome: subtype, sessionId: "s1", numTurns: 4, costUsd: 0.1234, text: null, errors: ["boom"] });
+    }
+  });
+});

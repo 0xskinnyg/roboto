@@ -1,0 +1,82 @@
+import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { clip, type AgentRunner, type StepEventBody, type StepRequest, type StepResult } from "@roboto/core";
+
+type Body = Exclude<StepEventBody, { type: "step.started" | "step.finished" }>;
+
+/** The SDK `Options` for one step. Pure, so a test can check it without the SDK running. */
+export function buildOptions(req: StepRequest, abort: AbortController, env: NodeJS.ProcessEnv): Options {
+  const { spec } = req;
+  const opts: Options = {
+    cwd: req.cwd,
+    model: spec.model,
+    maxTurns: spec.maxTurns,
+    maxBudgetUsd: req.maxBudgetUsd,
+    permissionMode: spec.permissionMode,
+    allowedTools: spec.tools,
+    disallowedTools: spec.disallowedTools,
+    // The target repository's own CLAUDE.md and settings apply; the role prompt is appended to Claude Code's.
+    settingSources: ["project"],
+    systemPrompt: { type: "preset", preset: "claude_code", append: spec.prompt },
+    abortController: abort,
+    env: { ...env },
+  };
+  if (spec.effort) opts.effort = spec.effort;
+  if (req.resume) opts.resume = req.resume;
+  // bypassPermissions needs this flag in the SDK; only roles that asked for it get it.
+  if (spec.permissionMode === "bypassPermissions") opts.allowDangerouslySkipPermissions = true;
+  return opts;
+}
+
+/** Turns one SDK message into zero or more Roboto events. The final result is handled by `run`. */
+export function eventsFrom(msg: SDKMessage): Body[] {
+  const out: Body[] = [];
+  if (msg.type === "assistant") {
+    for (const block of msg.message.content) {
+      if (block.type === "text" && block.text.trim() !== "") out.push({ type: "assistant.text", text: clip(block.text) });
+      else if (block.type === "tool_use") out.push({ type: "tool.call", tool: block.name, input: clip(JSON.stringify(block.input)) });
+    }
+  } else if (msg.type === "user") {
+    const content = msg.message.content;
+    if (Array.isArray(content)) {
+      for (const block of content) {
+        if (typeof block === "object" && block !== null && "type" in block && block.type === "tool_result") {
+          const b = block as { content?: unknown; is_error?: boolean };
+          const text = typeof b.content === "string" ? b.content : JSON.stringify(b.content ?? "");
+          out.push({ type: "tool.result", ok: !b.is_error, output: clip(text) });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+export function resultFrom(msg: Extract<SDKMessage, { type: "result" }>): StepResult {
+  const base = { sessionId: msg.session_id, numTurns: msg.num_turns, costUsd: msg.total_cost_usd };
+  if (msg.subtype === "success") return { ...base, outcome: "success", text: msg.result, errors: [] };
+  return { ...base, outcome: msg.subtype, text: null, errors: msg.errors };
+}
+
+/** Runs a step as one Claude Agent SDK `query()`. */
+export class SdkRunner implements AgentRunner {
+  constructor(private readonly env: NodeJS.ProcessEnv = process.env) {}
+
+  async *run(req: StepRequest): AsyncGenerator<Body, StepResult> {
+    // Loaded on first use, so commands that never run an agent do not need the SDK.
+    const { query } = await import("@anthropic-ai/claude-agent-sdk");
+    const abort = new AbortController();
+    const onAbort = () => abort.abort();
+    req.signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      for await (const msg of query({ prompt: req.prompt, options: buildOptions(req, abort, this.env) })) {
+        if (msg.type === "result") return resultFrom(msg);
+        yield* eventsFrom(msg);
+      }
+      return { outcome: "error_during_execution", sessionId: null, numTurns: 0, costUsd: 0, text: null, errors: ["the SDK ended without a result"] };
+    } catch (e) {
+      if (abort.signal.aborted) return { outcome: "aborted", sessionId: null, numTurns: 0, costUsd: 0, text: null, errors: [] };
+      throw e;
+    } finally {
+      req.signal?.removeEventListener("abort", onAbort);
+    }
+  }
+}
