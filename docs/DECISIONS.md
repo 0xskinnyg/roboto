@@ -30,5 +30,24 @@ needs no database, so the CLI keeps working from a plain download. Postgres and 
 (M3), when several steps and projects run at once. `roboto init` hides `.roboto/` through
 `.git/info/exclude`, so Roboto's own files never show up in the project's `git status`.
 
+## 7. Efficiency is a design rule, and a claim only once measured
+The orchestrator is code, not a model; each task starts from a fresh context; each role gets the cheapest model
+that does it; checks run as commands; every step is capped and recorded (SPEC.md, "Efficient by design"). Roboto
+says it uses fewer tokens than interactive assistants only with a benchmark Roboto itself produced, published with
+its method and raw ledgers (M6b). Until then the README says "designed to". A number we cannot reproduce would
+undermine the project more than having no number.
+
+## 8. One instance per workspace is the unit of scale
+`roboto` in a workspace starts or attaches to that workspace's orchestrator, guarded by a lock. More workspaces or
+more users mean more instances, not a more parallel instance. The core stays pure behind ports, so file stores and
+processes can later become Postgres and container workers without changing it. Parallel executors inside one repo
+stay a non-goal. Costs of this choice: no shared queue yet, and a machine-wide cap has to be built (M3a, M9).
+
+## 9. Roles can use different providers
+Each role names a provider (`claude`, `codex`) and a model, in the agent file or in `roboto.toml` (`roboto models`).
+Codex reports tokens, not dollars, so its cost is estimated from `[pricing]` and marked `estimated`; its per-step
+cap is checked after the step. Messaging (Discord, any command, Hermes) is a port too, and inbound commands work
+only for listed user ids because an `!ask` becomes work for an agent that can push code.
+
 ## Open
 License is undecided (package.json says UNLICENSED), and the name "Roboto" is not yet checked on npm.
