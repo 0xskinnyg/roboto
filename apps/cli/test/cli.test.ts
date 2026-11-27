@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -40,6 +40,16 @@ describe("spiders", () => {
     const [a, b] = wordmark();
     expect([...a].length).toBe([...b].length);
     expect([...a].length).toBe(6 * 3 + 5);
+  });
+});
+
+describe("starting as a program", () => {
+  it("starts whatever its file is called, including through a symlink", () => {
+    const main = join(__dirname, "..", "src", "main.ts");
+    const link = join(mkdtempSync(join(tmpdir(), "roboto-link-")), "anything.ts");
+    symlinkSync(main, link);
+    const r = spawnSync("pnpm", ["exec", "tsx", link, "--version"], { cwd: join(__dirname, "..", "..", ".."), encoding: "utf8" });
+    expect(r.stdout.trim()).toBe("0.0.1");
   });
 });
 

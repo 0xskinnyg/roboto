@@ -1,3 +1,5 @@
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { Command, CommanderError } from "commander";
 import { UserError, init, status } from "./commands.js";
 import type { AgentRunner } from "@roboto/core";
@@ -143,8 +145,18 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
   }
 }
 
-const invokedDirectly = process.argv[1] && /roboto(\.mjs|\.ts)?$|main\.ts$/.test(process.argv[1]);
-if (invokedDirectly) {
+/** Is this file the one node was started with (under any name, through a symlink or not)? Tests import it instead and must not start the CLI. */
+function invokedDirectly(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
   run(process.argv.slice(2), { stdout: process.stdout, stderr: process.stderr, env: process.env, now: () => new Date() }).then(
     (code) => process.exit(code),
     (e) => {
