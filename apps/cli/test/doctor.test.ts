@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { doctor, failed, type Exec } from "../src/doctor.js";
 import { run, type Env } from "../src/main.js";
@@ -125,5 +128,23 @@ describe("roboto doctor (command)", () => {
     expect(h.out()).toContain("1 required check failed");
     // a later run in the same process starts clean
     expect(await run(["doctor", "/nonexistent-roboto-test"], io(READY).e)).toBe(0);
+  });
+});
+
+describe("doctor with a Codex role", () => {
+  const dir = mkdtempSync(join(tmpdir(), "roboto-doc-"));
+  writeFileSync(join(dir, "roboto.toml"), '[roles.executor]\nprovider = "codex"\nmodel = "gpt-example"\n');
+  const c = (env: NodeJS.ProcessEnv, home = "/nonexistent-home") => ({ ...ctx(READY, env), dir, home });
+  it("requires OpenAI access only when a role uses Codex", () => {
+    expect(byId(doctor(c({ ANTHROPIC_API_KEY: "k" })), "openai").ok).toBe(false);
+    expect(failed(doctor(c({ ANTHROPIC_API_KEY: "k" })))).toBe(true);
+    expect(byId(doctor(c({ ANTHROPIC_API_KEY: "k", OPENAI_API_KEY: "o" })), "openai").ok).toBe(true);
+    expect(doctor(ctx(READY)).some((x) => x.id === "openai")).toBe(false);
+  });
+  it("accepts a codex login", () => {
+    const home = mkdtempSync(join(tmpdir(), "roboto-home-"));
+    mkdirSync(join(home, ".codex"));
+    writeFileSync(join(home, ".codex", "auth.json"), "{}");
+    expect(byId(doctor(c({ ANTHROPIC_API_KEY: "k" }, home)), "openai").ok).toBe(true);
   });
 });

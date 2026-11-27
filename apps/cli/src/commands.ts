@@ -73,6 +73,11 @@ export function status(target: string, now: Date, out: Out): void {
     `budget       $${spent.toFixed(2)} of $${cfg.budget.daily_usd.toFixed(2)} on ${dayKey(now)} UTC` +
       (verdict.ok ? ` ($${verdict.remainingUsd.toFixed(2)} left, resets in ${Math.round(secondsUntilReset(now) / 3600)}h)` : " (spent)"),
   );
+  const roles = ["dispatcher", "executor", "observer"].map((r) => {
+    const o = cfg.roles[r as "dispatcher"];
+    return `${r} ${o?.provider ?? "claude"}${o?.model ? `/${o.model}` : ""}`;
+  });
+  out.line(`roles        ${roles.join(", ")}${Object.keys(cfg.roles).length ? "" : " (agent files' defaults)"}`);
   const steps = store.ledger();
   const last = steps.at(-1);
   out.line(last ? `last step    ${last.role}, ${last.outcome}, $${last.costUsd.toFixed(4)}, ${last.at} (${steps.length} steps in all)` : "steps        none yet. Try: roboto step --agent dispatcher --prompt \"...\" (add --fake to try it free)");

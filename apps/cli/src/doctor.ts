@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseConfig } from "@roboto/shared";
 import { CONFIG_FILE } from "./commands.js";
+import { bundledAgentsDir, loadAgent } from "./step.js";
 
 export interface ExecResult {
   code: number;
@@ -70,9 +71,19 @@ export function doctor(ctx: DoctorContext): Check[] {
   add({ id: "repo", label: "a git repository", required: true, ok: inRepo, detail: inRepo ? dir : `${dir} is not one`, fix: "Run git init, or point doctor at a repository: roboto doctor <dir>" });
 
   let push = true;
+  const providers = new Set<string>(["claude"]);
   const cfgFile = join(dir, CONFIG_FILE);
   try {
-    push = parseConfig(existsSync(cfgFile) ? readFileSync(cfgFile, "utf8") : "").push_after_merge;
+    const cfg = parseConfig(existsSync(cfgFile) ? readFileSync(cfgFile, "utf8") : "");
+    push = cfg.push_after_merge;
+    providers.clear();
+    for (const role of ["dispatcher", "executor", "observer"]) {
+      try {
+        providers.add(loadAgent(role, [join(dir, ".roboto", "agents"), bundledAgentsDir()], cfg.roles).provider);
+      } catch {
+        providers.add("claude");
+      }
+    }
   } catch {
     /* an invalid config is reported by `roboto status` */
   }
@@ -116,10 +127,20 @@ export function doctor(ctx: DoctorContext): Check[] {
   const claude = exec("claude", ["--version"], dir);
   const hasLogin = claude.code === 0 || existsSync(join(home, ".claude"));
   add({
-    id: "anthropic", label: "Anthropic access", required: true, ok: key || hasLogin,
+    id: "anthropic", label: "Anthropic access", required: providers.has("claude"), ok: key || hasLogin,
     detail: key ? "ANTHROPIC_API_KEY is set" : hasLogin ? "Claude Code found (sign-in not verified)" : "no key and no Claude Code",
     fix: "Set ANTHROPIC_API_KEY (recommended for a VPS), or install Claude Code and sign in with `claude`.",
   });
+
+  if (providers.has("codex")) {
+    const openaiKey = Boolean(env.CODEX_API_KEY || env.OPENAI_API_KEY);
+    const login = existsSync(join(home, ".codex", "auth.json"));
+    add({
+      id: "openai", label: "OpenAI access (Codex)", required: true, ok: openaiKey || login,
+      detail: openaiKey ? "API key is set" : login ? "codex login found (sign-in not verified)" : "no key and no codex login",
+      fix: "A role uses provider \"codex\". Set OPENAI_API_KEY (or CODEX_API_KEY), or run `codex login`.",
+    });
+  }
 
   return checks;
 }

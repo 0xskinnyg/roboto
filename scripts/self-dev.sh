@@ -35,7 +35,8 @@ if [ "$refresh" = 1 ] || [ ! -f "$runner/apps/cli/dist/roboto.mjs" ]; then
   cp -R "$here/apps/cli/dist/." "$runner/apps/cli/dist/"
   cp "$here"/agents/*.md "$runner/agents/"
   sdk="$(node -p "require('$here/apps/cli/package.json').dependencies['@anthropic-ai/claude-agent-sdk']")"
-  printf '{"name":"roboto-runner","private":true,"type":"module","dependencies":{"@anthropic-ai/claude-agent-sdk":"%s"}}\n' "$sdk" > "$runner/package.json"
+  codex="$(node -p "require('$here/apps/cli/package.json').dependencies['@openai/codex-sdk']")"
+  printf '{"name":"roboto-runner","private":true,"type":"module","dependencies":{"@anthropic-ai/claude-agent-sdk":"%s","@openai/codex-sdk":"%s"}}\n' "$sdk" "$codex" > "$runner/package.json"
   (cd "$runner" && npm install --omit=dev --no-audit --no-fund --silent)
   chmod +x "$runner/apps/cli/dist/roboto.mjs"
 fi
