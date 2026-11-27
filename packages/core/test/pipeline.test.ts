@@ -1,0 +1,395 @@
+import { parseAgentFile, type AgentSpec } from "@roboto/shared";
+import { describe, expect, it } from "vitest";
+import {
+  parseBacklog,
+  parseDispatch,
+  parseVerdict,
+  runOnce,
+  slug,
+  type AgentRunner,
+  type BacklogPort,
+  type ChecksPort,
+  type GitPort,
+  type PipelineConfig,
+  type PipelineDeps,
+  type RunOutcome,
+  type StepEvent,
+  type StepRequest,
+  type StepResult,
+  type StepRecord,
+} from "../src/index.js";
+
+const BACKLOG = `# Backlog
+- [ ] A1 First thing
+  Make it work.
+- [ ] A2 Second thing (after: A1)
+`;
+
+const spec = (name: string, extra = ""): AgentSpec => parseAgentFile(`---\nname: ${name}\nmodel: sonnet\nmaxBudgetUsd: 1\n${extra}\n---\nPrompt.`, `${name}.md`);
+
+type Reply = Partial<StepResult> & { text?: string };
+/** Answers each role from a queue; records every request. */
+class Script implements AgentRunner {
+  requests: StepRequest[] = [];
+  constructor(private replies: Record<string, Reply[]>) {}
+  async *run(req: StepRequest): AsyncGenerator<never, StepResult> {
+    this.requests.push(req);
+    const r = this.replies[req.role]?.shift() ?? {};
+    return { outcome: "success", sessionId: `${req.role}-session`, numTurns: 1, costUsd: 0.1, text: "ok", errors: [], ...r };
+  }
+  of(role: string) {
+    return this.requests.filter((r) => r.role === role);
+  }
+}
+
+class Git implements GitPort {
+  calls: string[] = [];
+  readyResult: { ok: true } | { ok: false; reason: string } = { ok: true };
+  changed: string[][] = [["src/a.ts"]];
+  mergeResult: { ok: true; sha: string } | { ok: false; error: string } = { ok: true, sha: "abc123" };
+  pushResult: { ok: true } | { ok: false; error: string } = { ok: true };
+  failCreate = false;
+  committed: { files: string[]; message: string }[] = [];
+  async ready() {
+    return this.readyResult;
+  }
+  async createWorktree(branch: string) {
+    if (this.failCreate) throw new Error("disk full");
+    this.calls.push(`worktree ${branch}`);
+    return "/wt";
+  }
+  async removeWorktree(_p: string, _b: string, deleteBranch: boolean) {
+    this.calls.push(`remove ${deleteBranch ? "with-branch" : "keep-branch"}`);
+  }
+  async commitAll() {
+    return false;
+  }
+  async changedFiles() {
+    return this.changed.length > 1 ? this.changed.shift()! : (this.changed[0] ?? []);
+  }
+  async diff() {
+    return "diff --git a/src/a.ts";
+  }
+  async merge() {
+    this.calls.push("merge");
+    return this.mergeResult;
+  }
+  async commitFiles(files: string[], message: string) {
+    this.committed.push({ files, message });
+  }
+  async push() {
+    this.calls.push("push");
+    return this.pushResult;
+  }
+}
+
+class Checks implements ChecksPort {
+  runs: { cwd: string; commands: readonly string[] }[] = [];
+  constructor(public results: { ok: boolean; output: string }[] = [{ ok: true, output: "" }]) {}
+  async run(cwd: string, commands: readonly string[]) {
+    this.runs.push({ cwd, commands });
+    return this.results.length > 1 ? this.results.shift()! : this.results[0]!;
+  }
+}
+
+class Backlog implements BacklogPort {
+  path = "backlog.md";
+  constructor(public text = BACKLOG) {}
+  read() {
+    return this.text;
+  }
+  write(t: string) {
+    this.text = t;
+  }
+}
+
+const CFG: PipelineConfig = { baseBranch: "main", maxReviewRounds: 3, stallRuns: 3, dailyUsd: 5, pushAfterMerge: true, setup: [], checks: ["pnpm test"], protectedGlobs: ["SPEC.md", "agents/**"] };
+
+function world(replies: Record<string, Reply[]>, over: Partial<PipelineDeps> = {}) {
+  const agent = new Script(replies);
+  const git = new Git();
+  const checks = new Checks();
+  const backlog = new Backlog();
+  const records: StepRecord[] = [];
+  const events: StepEvent[] = [];
+  let spent = 0;
+  let n = 0;
+  const deps: PipelineDeps = {
+    config: CFG,
+    specs: { dispatcher: spec("dispatcher"), executor: spec("executor"), observer: spec("observer") },
+    runner: agent,
+    git,
+    checks,
+    backlog,
+    spentToday: () => spent,
+    recentRuns: () => [],
+    record: (r) => {
+      records.push(r);
+      spent += r.result.costUsd;
+    },
+    emit: (e) => void events.push(e),
+    now: () => new Date("2026-11-27T12:34:00Z"),
+    newId: () => `id${++n}`,
+    ...over,
+  };
+  return { agent, git, checks, backlog, records, events, deps, spend: (x: number) => void (spent += x) };
+}
+
+const DISPATCH = { text: "TASK: A1 First thing\nWHY: ok\nPLAN: 1. do it\nCHECKS: pnpm test" };
+const APPROVE = { text: "VERDICT: approve\nREASONS: - fine\nFEEDBACK: none" };
+const CHANGES = (fb: string) => ({ text: `VERDICT: changes\nREASONS: - meh\nFEEDBACK: ${fb}` });
+const stopped = (o: RunOutcome) => {
+  if (o.kind !== "stopped") throw new Error(`expected a stop, got ${JSON.stringify(o)}`);
+  return o;
+};
+
+describe("a run that works", () => {
+  it("dispatches, builds, checks, reviews, merges, marks the task done and pushes", async () => {
+    const w = world({ dispatcher: [DISPATCH], executor: [{ text: "CHANGED: src/a.ts" }], observer: [APPROVE] });
+    const out = await runOnce(w.deps);
+    expect(out).toMatchObject({ kind: "merged", task: "A1", sha: "abc123", rounds: 1, pushed: true, costUsd: 0.3 });
+    expect(w.git.calls.map((c) => c.split(" ")[0])).toEqual(["worktree", "merge", "remove", "push"]);
+    expect(w.git.calls[0]).toMatch(/^worktree roboto\/a1-first-thing-\d+$/);
+    expect(w.git.calls).toContain("remove with-branch");
+    expect(parseBacklog(w.backlog.text).map((t) => t.status)).toEqual(["done", "open"]);
+    expect(w.git.committed).toEqual([{ files: ["backlog.md"], message: "chore(backlog): A1 done" }]);
+    expect(w.records.map((r) => r.role)).toEqual(["dispatcher", "executor", "observer"]);
+    expect(w.checks.runs).toEqual([{ cwd: "/wt", commands: ["pnpm test"] }]);
+  });
+
+  it("the executor works in the worktree and the dispatcher reads the repository", async () => {
+    const w = world({ dispatcher: [DISPATCH], observer: [APPROVE] });
+    await runOnce(w.deps);
+    expect(w.agent.of("dispatcher")[0]?.cwd).toBe(".");
+    expect(w.agent.of("executor")[0]?.cwd).toBe("/wt");
+    expect(w.agent.of("executor")[0]?.prompt).toContain("Make it work.");
+    expect(w.agent.of("executor")[0]?.prompt).toContain("1. do it"); // the plan
+    expect(w.agent.of("observer")[0]?.prompt).toContain("PASSED");
+    expect(w.agent.of("observer")[0]?.prompt).toContain("diff --git");
+  });
+
+  it("a push that fails does not undo the merge", async () => {
+    const w = world({ dispatcher: [DISPATCH], observer: [APPROVE] });
+    w.git.pushResult = { ok: false, error: "rejected: non-fast-forward" };
+    expect(await runOnce(w.deps)).toMatchObject({ kind: "merged", pushed: false, pushError: "rejected: non-fast-forward" });
+  });
+
+  it("does not push when the project does not want it", async () => {
+    const w = world({ dispatcher: [DISPATCH], observer: [APPROVE] }, { config: { ...CFG, pushAfterMerge: false } });
+    expect(await runOnce(w.deps)).toMatchObject({ kind: "merged", pushed: false });
+    expect(w.git.calls).not.toContain("push");
+  });
+
+  it("sets the worktree up once before the executor starts", async () => {
+    const w = world({ dispatcher: [DISPATCH], observer: [APPROVE] }, { config: { ...CFG, setup: ["pnpm install"] } });
+    await runOnce(w.deps);
+    expect(w.checks.runs[0]).toEqual({ cwd: "/wt", commands: ["pnpm install"] });
+  });
+});
+
+describe("review rounds", () => {
+  it("resumes the executor with the reviewer's feedback", async () => {
+    const w = world({ dispatcher: [DISPATCH], executor: [{}, {}], observer: [CHANGES("rename x to y"), APPROVE] });
+    const out = await runOnce(w.deps);
+    expect(out).toMatchObject({ kind: "merged", rounds: 2 });
+    const [first, second] = w.agent.of("executor");
+    expect(first?.resume).toBeUndefined();
+    expect(second?.resume).toBe("executor-session");
+    expect(second?.prompt).toContain("rename x to y");
+  });
+
+  it("an approval cannot override failing checks", async () => {
+    const w = world({ dispatcher: [DISPATCH], executor: [{}, {}], observer: [APPROVE, APPROVE] });
+    w.checks.results = [{ ok: false, output: "2 tests failed" }, { ok: true, output: "" }];
+    const out = await runOnce(w.deps);
+    expect(out).toMatchObject({ kind: "merged", rounds: 2 });
+    expect(w.agent.of("executor")[1]?.prompt).toContain("2 tests failed");
+    expect(w.agent.of("observer")[0]?.prompt).toContain("FAILED");
+  });
+
+  it("asks again when the executor changed nothing", async () => {
+    const w = world({ dispatcher: [DISPATCH], executor: [{}, {}], observer: [APPROVE] });
+    w.git.changed = [[], ["src/a.ts"]];
+    expect(await runOnce(w.deps)).toMatchObject({ kind: "merged", rounds: 2 });
+    expect(w.agent.of("executor")[1]?.prompt).toContain("Nothing changed");
+    expect(w.agent.of("observer")).toHaveLength(1);
+  });
+
+  it("after the last round it marks the task for a human and stops", async () => {
+    const w = world({ dispatcher: [DISPATCH], executor: [{}, {}, {}], observer: [CHANGES("a"), CHANGES("b"), CHANGES("c")] });
+    const out = stopped(await runOnce(w.deps));
+    expect(out).toMatchObject({ code: "human", task: "A1" });
+    expect(out.message).toContain("not approved after 3 rounds");
+    expect(parseBacklog(w.backlog.text)[0]).toMatchObject({ status: "human" });
+    expect(w.backlog.text).toContain("Roboto: it was not approved after 3 rounds");
+    expect(w.git.committed[0]?.message).toBe("chore(backlog): A1 needs a human");
+    expect(w.git.calls).not.toContain("merge");
+    expect(w.git.calls).toContain("remove keep-branch");
+  });
+
+  it("a block goes straight to a human", async () => {
+    const w = world({ dispatcher: [DISPATCH], observer: [{ text: "VERDICT: block\nREASONS: the task deletes the database\nFEEDBACK: none" }] });
+    const out = stopped(await runOnce(w.deps));
+    expect(out.code).toBe("human");
+    expect(out.message).toContain("the task deletes the database");
+    expect(w.agent.of("executor")).toHaveLength(1);
+  });
+
+  it("stops if the observer gives no verdict", async () => {
+    const w = world({ dispatcher: [DISPATCH], observer: [{ text: "looks fine to me" }] });
+    expect(stopped(await runOnce(w.deps)).code).toBe("sdk_error");
+  });
+});
+
+describe("the scope guard", () => {
+  it("never merges a change that touches a protected file", async () => {
+    const w = world({ dispatcher: [DISPATCH], executor: [{}] });
+    w.git.changed = [["src/a.ts", "SPEC.md"]];
+    const out = stopped(await runOnce(w.deps));
+    expect(out.code).toBe("guard");
+    expect(out.message).toContain("SPEC.md");
+    expect(w.agent.of("observer")).toHaveLength(0);
+    expect(w.git.calls).not.toContain("merge");
+    expect(w.git.calls).toContain("remove keep-branch");
+    expect(w.backlog.text).toBe(BACKLOG);
+  });
+
+  it("protects the configured globs, the backlog, and Roboto's own state, always", async () => {
+    for (const bad of ["agents/executor.md", "backlog.md", "roboto.toml", ".roboto/events.jsonl", ".git/config"]) {
+      const w = world({ dispatcher: [DISPATCH], executor: [{}] });
+      w.git.changed = [[bad]];
+      expect(stopped(await runOnce(w.deps)).code, bad).toBe("guard");
+    }
+    const ok = world({ dispatcher: [DISPATCH], observer: [APPROVE] });
+    ok.git.changed = [["src/agents/x.ts", "docs/SPEC.md"]];
+    expect((await runOnce(ok.deps)).kind).toBe("merged");
+  });
+});
+
+describe("starting", () => {
+  it("does nothing on a dirty tree, and spends nothing", async () => {
+    const w = world({});
+    w.git.readyResult = { ok: false, reason: "uncommitted changes in src/a.ts" };
+    const out = stopped(await runOnce(w.deps));
+    expect(out).toMatchObject({ code: "dirty_tree", costUsd: 0 });
+    expect(out.message).toContain("uncommitted changes in src/a.ts");
+    expect(w.agent.requests).toHaveLength(0);
+  });
+
+  it("is idle when nothing is ready, and says who is waiting", async () => {
+    const w = world({});
+    w.backlog.text = "- [!] A1 Stuck\n- [x] A0 Done\n";
+    const out = await runOnce(w.deps);
+    expect(out).toEqual({ kind: "idle", reason: "no task is ready; 1 wait for a human (marked [!])" });
+    expect(w.agent.requests).toHaveLength(0);
+  });
+
+  it("stalls after enough runs without a merge", async () => {
+    const w = world({}, { recentRuns: () => [{ taskKey: "A1", merged: false }, { taskKey: "A1", merged: false }, { taskKey: "A1", merged: false }] });
+    expect(stopped(await runOnce(w.deps)).code).toBe("stall");
+    expect(w.agent.requests).toHaveLength(0);
+  });
+
+  it("waits for tomorrow when today's budget is spent", async () => {
+    const w = world({});
+    w.spend(5);
+    expect(stopped(await runOnce(w.deps)).code).toBe("budget_day");
+    expect(w.agent.requests).toHaveLength(0);
+  });
+});
+
+describe("budget inside a run", () => {
+  it("caps each step by what is left today", async () => {
+    const w = world({ dispatcher: [DISPATCH], observer: [APPROVE] });
+    w.spend(4.7); // $0.30 left; the specs allow $1 a step
+    await runOnce(w.deps);
+    expect(w.agent.of("dispatcher")[0]?.maxBudgetUsd).toBe(0.3);
+  });
+
+  it("stops the run when a step uses up the day", async () => {
+    const w = world({ dispatcher: [{ ...DISPATCH, costUsd: 5 }] });
+    const out = stopped(await runOnce(w.deps));
+    expect(out.code).toBe("budget_day");
+    expect(w.agent.of("executor")).toHaveLength(0);
+  });
+});
+
+describe("the dispatcher's choice", () => {
+  it("is idle when it finds nothing", async () => {
+    const out = await runOnce(world({ dispatcher: [{ text: "TASK: none\nEverything depends on A9." }] }).deps);
+    expect(out).toMatchObject({ kind: "idle" });
+    expect(out.kind === "idle" && out.reason).toContain("Everything depends on A9");
+  });
+
+  it("stops for a human question", async () => {
+    const out = stopped(await runOnce(world({ dispatcher: [{ text: "TASK: human\nShould the API be REST or GraphQL?" }] }).deps));
+    expect(out.code).toBe("human");
+    expect(out.message).toContain("REST or GraphQL");
+  });
+
+  it("refuses a task that is not ready, or no TASK line", async () => {
+    expect(stopped(await runOnce(world({ dispatcher: [{ text: "TASK: A2\nbecause" }] }).deps)).message).toContain("not one of the ready tasks");
+    expect(stopped(await runOnce(world({ dispatcher: [{ text: "I think we should refactor." }] }).deps)).code).toBe("sdk_error");
+  });
+});
+
+describe("failures", () => {
+  it("maps an agent failure to its stop code, with the cost it still had", async () => {
+    const w = world({ dispatcher: [{ outcome: "error_max_turns", costUsd: 0.25, errors: ["out of turns"] }] });
+    const out = stopped(await runOnce(w.deps));
+    expect(out).toMatchObject({ code: "max_turns", costUsd: 0.25 });
+    expect(out.message).toContain("out of turns");
+    expect(w.records).toHaveLength(1);
+  });
+
+  it("keeps the branch and does not mark done when the merge conflicts", async () => {
+    const w = world({ dispatcher: [DISPATCH], observer: [APPROVE] });
+    w.git.mergeResult = { ok: false, error: "CONFLICT in src/a.ts" };
+    const out = stopped(await runOnce(w.deps));
+    expect(out.code).toBe("merge_conflict");
+    expect(w.backlog.text).toBe(BACKLOG);
+    expect(w.git.calls).toContain("remove keep-branch");
+    expect(w.git.calls).not.toContain("remove with-branch");
+  });
+
+  it("a failing worktree setup is a stop, not a merge", async () => {
+    const w = world({ dispatcher: [DISPATCH] }, { config: { ...CFG, setup: ["pnpm install"] } });
+    w.checks.results = [{ ok: false, output: "ERR_PNPM_FETCH" }];
+    const out = stopped(await runOnce(w.deps));
+    expect(out.code).toBe("sdk_error");
+    expect(out.message).toContain("ERR_PNPM_FETCH");
+    expect(w.agent.of("executor")).toHaveLength(0);
+  });
+
+  it("an unexpected error is a crash, and the worktree is still removed", async () => {
+    const w = world({ dispatcher: [DISPATCH] });
+    w.git.failCreate = true;
+    expect(stopped(await runOnce(w.deps)).code).toBe("crash");
+    const w2 = world({ dispatcher: [DISPATCH], executor: [{}] });
+    w2.git.diff = async () => {
+      throw new Error("git exploded");
+    };
+    expect(stopped(await runOnce(w2.deps)).code).toBe("crash");
+    expect(w2.git.calls).toContain("remove keep-branch");
+  });
+});
+
+describe("reading the agents' answers", () => {
+  it("dispatch", () => {
+    expect(parseDispatch("TASK: W3 Title\nWHY: x")).toEqual({ kind: "task", key: "W3" });
+    expect(parseDispatch("**TASK:** W3")).toBeNull(); // the format is a plain TASK: line
+    expect(parseDispatch("TASK: `W3`.")).toEqual({ kind: "task", key: "W3" });
+    expect(parseDispatch("TASK: none")).toEqual({ kind: "none", why: "" });
+    expect(parseDispatch("hello")).toBeNull();
+  });
+  it("verdict", () => {
+    expect(parseVerdict("VERDICT: approve\nREASONS: - a\nFEEDBACK: none")).toEqual({ verdict: "approve", reasons: "- a", feedback: "none" });
+    expect(parseVerdict("VERDICT: changes\nREASONS: - x\n- y\nFEEDBACK: 1. fix\n2. test")).toEqual({ verdict: "changes", reasons: "- x\n- y", feedback: "1. fix\n2. test" });
+    expect(parseVerdict("VERDICT: **block**\nREASONS: no")?.verdict).toBe("block");
+    expect(parseVerdict("VERDICT: maybe")).toBeNull();
+  });
+  it("slug", () => {
+    expect(slug("Add `roboto logs`: follow mode!")).toBe("add-roboto-logs-follow-mode");
+    expect(slug("x".repeat(80))).toHaveLength(40);
+  });
+});

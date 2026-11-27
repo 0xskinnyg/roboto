@@ -1,0 +1,236 @@
+import type { AgentSpec, StopCode } from "@roboto/shared";
+import { findTask, parseBacklog, ready, setStatus, type Task } from "./backlog.js";
+import { checkBudget, dayKey } from "./budget.js";
+import { matchesAny } from "./glob.js";
+import { dispatchPrompt, executePrompt, parseDispatch, parseVerdict, reviewPrompt, slug } from "./prompts.js";
+import { STOPS } from "./stop.js";
+import { stopCodeFor, executeStep, type AgentRunner, type StepEvent, type StepResult } from "./step.js";
+import { isStalled, type RunSummary } from "./stall.js";
+import { stepCap } from "./budget.js";
+
+export interface GitPort {
+  /** Is the base checkout clean and on the base branch? Roboto never merges into unfinished work. */
+  ready(base: string): Promise<{ ok: true } | { ok: false; reason: string }>;
+  /** A new worktree on a new branch off `base`; returns its folder. */
+  createWorktree(branch: string, base: string): Promise<string>;
+  removeWorktree(path: string, branch: string, deleteBranch: boolean): Promise<void>;
+  /** Commit whatever is uncommitted in the worktree. True when it committed something. */
+  commitAll(path: string, message: string): Promise<boolean>;
+  /** Files the branch changed since it left `base`. */
+  changedFiles(path: string, base: string): Promise<string[]>;
+  diff(path: string, base: string): Promise<string>;
+  /** Merge the branch into the base checkout with a merge commit. */
+  merge(branch: string, message: string): Promise<{ ok: true; sha: string } | { ok: false; error: string }>;
+  /** Commit these files in the base checkout. */
+  commitFiles(files: string[], message: string): Promise<void>;
+  push(base: string): Promise<{ ok: true } | { ok: false; error: string }>;
+}
+
+export interface ChecksPort {
+  run(cwd: string, commands: readonly string[]): Promise<{ ok: boolean; output: string }>;
+}
+
+export interface BacklogPort {
+  read(): string;
+  write(text: string): void;
+  /** The file's path relative to the repository, for committing. */
+  readonly path: string;
+}
+
+export interface PipelineConfig {
+  baseBranch: string;
+  maxReviewRounds: number;
+  stallRuns: number;
+  dailyUsd: number;
+  pushAfterMerge: boolean;
+  setup: readonly string[];
+  checks: readonly string[];
+  protectedGlobs: readonly string[];
+}
+
+/** Files no executor may change, whatever the config says: Roboto's own state. SPEC.md section 7, rail 2. */
+export const ALWAYS_PROTECTED = [".git/**", ".roboto/**", "roboto.toml"] as const;
+
+export interface StepRecord {
+  role: string;
+  stepId: string;
+  result: StepResult;
+}
+
+export interface PipelineDeps {
+  config: PipelineConfig;
+  specs: { dispatcher: AgentSpec; executor: AgentSpec; observer: AgentSpec };
+  runner: AgentRunner;
+  git: GitPort;
+  checks: ChecksPort;
+  backlog: BacklogPort;
+  /** What was spent today (UTC), read fresh before every step. */
+  spentToday(): number;
+  /** Earlier runs, newest first, for stall detection. */
+  recentRuns(): RunSummary[];
+  /** A step finished: write its cost to the ledger. */
+  record(r: StepRecord): void;
+  emit(e: StepEvent): void;
+  now(): Date;
+  newId(): string;
+  /** One-line progress for a human. */
+  log?(line: string): void;
+  signal?: AbortSignal;
+}
+
+export type RunOutcome =
+  | { kind: "idle"; reason: string }
+  | { kind: "merged"; task: string; sha: string; rounds: number; pushed: boolean; pushError?: string; costUsd: number }
+  | { kind: "stopped"; code: StopCode; message: string; task?: string; costUsd: number };
+
+/**
+ * One run: pick a task, build it in a worktree, check it, have it reviewed, merge it.
+ * SPEC.md section 5. Pure over its ports: no fs, no git, no clock of its own.
+ */
+export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
+  const { config: cfg, git, backlog } = deps;
+  const log = deps.log ?? (() => {});
+  let cost = 0;
+  const stop = (code: StopCode, detail: string, task?: string): RunOutcome => ({
+    kind: "stopped",
+    code,
+    message: detail ? `${STOPS[code].message} ${detail}` : STOPS[code].message,
+    task,
+    costUsd: usd(cost),
+  });
+
+  // 1. Is it safe to start?
+  const rdy = await git.ready(cfg.baseBranch);
+  if (!rdy.ok) return stop("dirty_tree", rdy.reason);
+  if (isStalled(deps.recentRuns(), cfg.stallRuns)) return stop("stall", `The last ${cfg.stallRuns} runs ended without a merge.`);
+  const today = dayKey(deps.now());
+  if (!checkBudget({ spentTodayUsd: deps.spentToday(), capUsd: cfg.dailyUsd }).ok) return stop("budget_day", `Spent today (${today} UTC) reached the $${cfg.dailyUsd.toFixed(2)} cap.`);
+
+  const backlogText = backlog.read();
+  const tasks = parseBacklog(backlogText);
+  const candidates = ready(tasks);
+  if (candidates.length === 0) {
+    const waiting = tasks.filter((t) => t.status === "human").length;
+    return { kind: "idle", reason: waiting ? `no task is ready; ${waiting} wait for a human (marked [!])` : "no task is ready" };
+  }
+
+  /** One agent step, with its cost capped by what is left today and written to the ledger. */
+  const step = async (role: "dispatcher" | "executor" | "observer", prompt: string, cwd: string, resume?: string) => {
+    const spec = deps.specs[role];
+    const left = checkBudget({ spentTodayUsd: deps.spentToday(), capUsd: cfg.dailyUsd });
+    if (!left.ok) return { blocked: true as const };
+    let stepId = "";
+    const result = await executeStep(
+      { role, spec, prompt, cwd, maxBudgetUsd: stepCap(spec.maxBudgetUsd, left.remainingUsd), resume, signal: deps.signal },
+      { runner: deps.runner, now: deps.now, newId: deps.newId, emit: (e) => ((stepId = e.stepId), deps.emit(e)) },
+    );
+    cost += result.costUsd;
+    deps.record({ role, stepId, result });
+    return { blocked: false as const, result };
+  };
+  const failed = (result: StepResult, role: string, task?: string): RunOutcome | null => {
+    const code = stopCodeFor(result.outcome);
+    return code ? stop(code, `${role}: ${result.outcome}${result.errors.length ? `: ${result.errors.join("; ")}` : ""}`, task) : null;
+  };
+
+  // 2. Dispatch: which task?
+  log("dispatching");
+  const d = await step("dispatcher", dispatchPrompt(backlogText, candidates, cfg.checks), ".");
+  if (d.blocked) return stop("budget_day", "");
+  const dFail = failed(d.result, "dispatcher");
+  if (dFail) return dFail;
+  const dispatch = parseDispatch(d.result.text ?? "");
+  if (!dispatch) return stop("sdk_error", "The dispatcher did not answer with a TASK line.");
+  if (dispatch.kind === "none") return { kind: "idle", reason: `the dispatcher found nothing to do: ${dispatch.why}`.trim() };
+  if (dispatch.kind === "human") return stop("human", dispatch.question);
+  const task = findTask(candidates, dispatch.key);
+  if (!task) return stop("sdk_error", `The dispatcher chose ${dispatch.key}, which is not one of the ready tasks (${candidates.map((t) => t.key).join(", ")}).`);
+  const plan = d.result.text ?? "";
+  log(`task ${task.key}: ${task.title}`);
+
+  // 3. Build it in its own worktree.
+  const branch = `roboto/${task.key.toLowerCase()}-${slug(task.title)}-${deps.now().toISOString().slice(5, 16).replace(/\D/g, "")}`;
+  let wt = "";
+  let removed = false;
+  try {
+    wt = await git.createWorktree(branch, cfg.baseBranch);
+    if (cfg.setup.length) {
+      log("setting up the worktree");
+      const s = await deps.checks.run(wt, cfg.setup);
+      if (!s.ok) return stop("sdk_error", `Setup failed: ${tail(s.output)}`, task.key);
+    }
+
+    let feedback: string | undefined;
+    let sessionId: string | null = null;
+    for (let round = 1; round <= cfg.maxReviewRounds; round++) {
+      log(`round ${round}: executing`);
+      const e = await step("executor", executePrompt(task, plan, cfg.checks, feedback), wt, round > 1 ? (sessionId ?? undefined) : undefined);
+      if (e.blocked) return stop("budget_day", "", task.key);
+      sessionId = e.result.sessionId ?? sessionId;
+      const eFail = failed(e.result, "executor", task.key);
+      if (eFail) return eFail;
+
+      await git.commitAll(wt, `feat: ${task.title}`);
+      const changed = await git.changedFiles(wt, cfg.baseBranch);
+
+      // The scope guard: some files are never the executor's to change.
+      const touched = changed.filter((f) => matchesAny(f, [...ALWAYS_PROTECTED, backlog.path, ...cfg.protectedGlobs]));
+      if (touched.length) return stop("guard", `The change touches protected files: ${touched.join(", ")}. It was not merged; the branch ${branch} is kept for a look.`, task.key);
+      if (changed.length === 0) {
+        feedback = "Nothing changed: the branch has no commits. Make the change and commit it.";
+        continue;
+      }
+
+      log(`round ${round}: running checks`);
+      const checks = cfg.checks.length ? await deps.checks.run(wt, cfg.checks) : null;
+
+      log(`round ${round}: reviewing`);
+      const diff = await git.diff(wt, cfg.baseBranch);
+      const o = await step("observer", reviewPrompt(task, plan, e.result.text ?? "", diff, checks, cfg.baseBranch), wt);
+      if (o.blocked) return stop("budget_day", "", task.key);
+      const oFail = failed(o.result, "observer", task.key);
+      if (oFail) return oFail;
+      const verdict = parseVerdict(o.result.text ?? "");
+      if (!verdict) return stop("sdk_error", "The observer gave no VERDICT line.", task.key);
+
+      if (verdict.verdict === "block") return await needsHuman(task, `the reviewer blocked it: ${verdict.reasons || verdict.feedback}`, branch);
+      if (verdict.verdict === "changes" || (checks && !checks.ok)) {
+        feedback = [verdict.feedback || verdict.reasons, checks && !checks.ok ? `The checks failed:\n${tail(checks.output)}` : ""].filter(Boolean).join("\n\n");
+        continue;
+      }
+
+      // 4. Approved, and the checks pass: merge.
+      const merged = await git.merge(branch, `Merge ${task.key}: ${task.title}`);
+      if (!merged.ok) return stop("merge_conflict", tail(merged.error), task.key);
+      backlog.write(setStatus(backlog.read(), task.key, "done"));
+      await git.commitFiles([backlog.path], `chore(backlog): ${task.key} done`);
+      removed = true;
+      await git.removeWorktree(wt, branch, true).catch(() => {}); // merged: the branch is no longer needed
+      let pushed = false;
+      let pushError: string | undefined;
+      if (cfg.pushAfterMerge) {
+        const p = await git.push(cfg.baseBranch);
+        pushed = p.ok;
+        if (!p.ok) pushError = tail(p.error);
+      }
+      return { kind: "merged", task: task.key, sha: merged.sha, rounds: round, pushed, pushError, costUsd: usd(cost) };
+    }
+
+    return await needsHuman(task, `it was not approved after ${cfg.maxReviewRounds} rounds. Last feedback: ${feedback ?? "none"}`, branch);
+  } catch (e) {
+    return stop("crash", (e as Error).message, task.key);
+  } finally {
+    // The worktree folder is always removed; a branch that was not merged stays for a human to look at.
+    if (wt && !removed) await git.removeWorktree(wt, branch, false).catch(() => {});
+  }
+
+  /** Mark the task [!] with the reason, so the dispatcher stops choosing it, and stop. */
+  async function needsHuman(t: Task, why: string, keptBranch: string): Promise<RunOutcome> {
+    backlog.write(setStatus(backlog.read(), t.key, "human", `${why} (branch ${keptBranch})`));
+    await git.commitFiles([backlog.path], `chore(backlog): ${t.key} needs a human`);
+    return stop("human", why, t.key);
+  }
+}
+
+const tail = (s: string, n = 1500) => (s.length > n ? "…" + s.slice(-n) : s).trim();
+const usd = (n: number) => Math.round(n * 1e6) / 1e6;

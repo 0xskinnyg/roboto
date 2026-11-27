@@ -17,6 +17,9 @@ export const STOP_CODES = [
   "sdk_error",
   "crash",
   "paused",
+  "dirty_tree",
+  "human",
+  "merge_conflict",
 ] as const;
 export type StopCode = (typeof STOP_CODES)[number];
 
@@ -24,6 +27,8 @@ export type StopCode = (typeof STOP_CODES)[number];
 export const ConfigSchema = z
   .object({
     base_branch: z.string().min(1).default("main"),
+    /** The task list, relative to the repository root. */
+    backlog: z.string().min(1).default("backlog.md"),
     push_after_merge: z.boolean().default(true),
     step_delay_seconds: z.number().int().min(0).default(3600),
     tick_seconds: z.number().int().min(10).default(600),
@@ -35,7 +40,20 @@ export const ConfigSchema = z
         global_daily_usd: z.number().positive().default(8),
       })
       .default({}),
-    checks: z.object({ commands: z.array(z.string().min(1)).default([]) }).default({}),
+    checks: z
+      .object({
+        /** Run once in a fresh worktree before the executor starts, such as installing dependencies. */
+        setup: z.array(z.string().min(1)).default([]),
+        /** Run after each executor round; all must pass before a change can merge. */
+        commands: z.array(z.string().min(1)).default([]),
+      })
+      .default({}),
+    guard: z
+      .object({
+        /** Files the executor must not change, as globs. A change that touches one never merges. */
+        protected: z.array(z.string().min(1)).default([]),
+      })
+      .default({}),
   })
   .strict();
 
@@ -63,6 +81,7 @@ export function parseConfig(text: string): RobotoConfig {
 
 export const DEFAULT_CONFIG_TOML = `# Roboto config for this repository. See SPEC.md section 11.
 base_branch = "main"
+backlog = "backlog.md"
 push_after_merge = true    # Roboto pushes every merged task to the remote
 step_delay_seconds = 3600  # one step an hour, around the clock; lower it to go faster
 tick_seconds = 600
@@ -73,8 +92,12 @@ stall_runs = 4
 daily_usd = 5.0            # this project, per UTC day
 global_daily_usd = 8.0     # all projects
 
-[checks]                   # run by the executor and the observer
-commands = []              # e.g. ["pnpm typecheck", "pnpm test"]
+[checks]
+setup = []                 # once per fresh worktree, e.g. ["pnpm install --frozen-lockfile"]
+commands = []              # after every executor round, e.g. ["pnpm typecheck", "pnpm test"]
+
+[guard]
+protected = []             # globs the executor must not change, e.g. ["docs/**"]
 `;
 
 export * from "./agent.js";

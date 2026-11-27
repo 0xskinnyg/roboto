@@ -18,6 +18,9 @@ export const STOPS: Readonly<Record<StopCode, StopInfo>> = {
   sdk_error: { code: "sdk_error", message: "The agent SDK failed (network, auth or execution).", autoRestart: true },
   crash: { code: "crash", message: "The worker died in the middle of a step.", autoRestart: true },
   paused: { code: "paused", message: "Paused by the owner.", autoRestart: false },
+  dirty_tree: { code: "dirty_tree", message: "The working tree is not clean, or not on the base branch. Roboto will not merge into someone's unfinished work.", autoRestart: false },
+  human: { code: "human", message: "The task needs a human decision.", autoRestart: false },
+  merge_conflict: { code: "merge_conflict", message: "The change no longer merges cleanly. The task will be tried again from the new base.", autoRestart: true },
 };
 
 export function canAutoRestart(code: StopCode): boolean {
