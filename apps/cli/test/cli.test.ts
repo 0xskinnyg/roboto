@@ -65,7 +65,8 @@ describe("roboto", () => {
     const h = harness();
     expect(await run([], h.io)).toBe(0);
     expect(h.out()).toContain("█▀█");
-    expect(h.out()).toContain("( o.o )");
+    expect(h.out()).toContain(".:::':':':':::."); // the mother spider
+    expect(h.out()).toMatch(/\(:\)[oO]>/); // her young
     expect(h.out()).toContain("roboto init <repo>");
   });
 
@@ -79,7 +80,7 @@ describe("roboto", () => {
   it("colors only on a terminal, and never with NO_COLOR", async () => {
     const tty = harness({}, true);
     await run([], tty.io);
-    expect(tty.out()).toContain("\u001b[35m");
+    expect(tty.out()).toContain("\u001b[1m");
     const piped = harness();
     await run([], piped.io);
     expect(piped.out()).not.toContain("\u001b[");
