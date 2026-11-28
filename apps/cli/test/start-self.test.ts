@@ -101,3 +101,49 @@ describe("roboto self", () => {
     expect(h.text()).toContain("no previous runner");
   });
 });
+
+describe("commands without a folder, while Roboto runs on its own clone", () => {
+  function twoFolders() {
+    const home = mkdtempSync(join(tmpdir(), "roboto-home-"));
+    const mine = mkdtempSync(join(tmpdir(), "roboto-mine-"));
+    const dev = mkdtempSync(join(tmpdir(), "roboto-dev-"));
+    for (const d of [mine, dev]) writeFileSync(join(d, "roboto.toml"), "push_after_merge = false\n");
+    writeFileSync(join(home, "self.json"), JSON.stringify({ origin: "o", dev, runner: join(home, "r") }));
+    return { home, mine, dev };
+  }
+  const lock = (dir: string) => { mkdirSync(join(dir, ".roboto"), { recursive: true }); writeFileSync(join(dir, ".roboto", "instance.lock"), JSON.stringify({ pid: 4242, startedAt: "2026-11-28T11:59:00Z", heartbeatAt: "2026-11-28T12:00:00Z" })); };
+  const go = async (f: ReturnType<typeof twoFolders>, args: string[]) => {
+    const h = harness({ ROBOTO_HOME: f.home });
+    h.io.cwd = () => f.mine;
+    h.io.pidAlive = (pid) => pid === 4242;
+    await run(["--no-spiders", ...args], h.io);
+    return h.text();
+  };
+
+  it("shows the running clone when this folder has nothing running", async () => {
+    const f = twoFolders();
+    lock(f.dev);
+    const t = await go(f, ["status"]);
+    expect(t).toContain("running on its own clone");
+    expect(t).toContain("● RUNNING");
+    expect(t).toContain(f.dev);
+  });
+
+  it("leaves things alone when a folder is named, when this folder runs, or when the clone does not", async () => {
+    const f = twoFolders();
+    lock(f.dev);
+    expect(await go(f, ["status", f.mine])).not.toContain("own clone");
+    const g = twoFolders();
+    expect(await go(g, ["status"])).not.toContain("own clone"); // nothing runs on the clone
+    const h = twoFolders();
+    lock(h.dev);
+    lock(h.mine);
+    expect(await go(h, ["status"])).not.toContain("own clone"); // this folder runs itself
+  });
+
+  it("works for the commands that take the folder as an option too", async () => {
+    const f = twoFolders();
+    lock(f.dev);
+    expect(await go(f, ["config"])).toContain("running on its own clone");
+  });
+});
