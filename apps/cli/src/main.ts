@@ -14,6 +14,12 @@ import type { ExecFn, Fetch } from "./channels.js";
 import { stepCommand } from "./step.js";
 import { logsCommand } from "./logs.js";
 import { setConfig, showConfig } from "./config-cmd.js";
+import { bundledAgentsDir } from "./step.js";
+import { defaultSelf, ensureDev, isSelfDir, readSelf, realSh, robotoHome, writeSelf, type Sh } from "./self.js";
+import { entryOf, promote, rollback } from "./promote.js";
+import { supervise } from "./supervise.js";
+import { git as runGit } from "./git.js";
+import { readMemory } from "./dream.js";
 import { stopCommand } from "./stop.js";
 import { RUN_LOG, detachRun, waitForInstance } from "./detach.js";
 import { instanceView, realPidAlive } from "./instance.js";
@@ -43,7 +49,9 @@ export interface Env {
   /** Whether a process id is alive; defaults to the real machine. */
   pidAlive?: (pid: number) => boolean;
   /** Starts `roboto run` in the background; defaults to a real detached process. Tests pass a fake. */
-  detach?: (args: { dir: string; fake: boolean }) => void;
+  detach?: (args: { dir: string; fake: boolean; entry?: string; supervise?: boolean }) => void;
+  /** Runs build and git commands for self-update; defaults to the real machine. Tests pass a fake. */
+  sh?: Sh;
   /** The terminal height, for `watch`. */
   rows?: () => number;
   /** The terminal width, for `watch`. */
@@ -128,16 +136,40 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
       }
     });
 
+  const registerRun = (name: "run" | "start") =>
   program
-    .command("run")
-    .alias("start")
-    .description("Start Roboto: it develops the repository from its backlog, one reviewed task at a time. In a terminal it runs in the background and this window only watches, so Ctrl-C never stops it")
-    .argument("[dir]", "the repository (a dedicated clone, on the base branch, with a clean tree)", ".")
+    .command(name)
+    .description(name === "start"
+      ? "Start Roboto. With no folder it works on Roboto itself: it updates its own code and memory and keeps running. With a folder it develops that repository"
+      : "Run Roboto on a repository: it develops it from its backlog, one reviewed task at a time. In a terminal it runs in the background and this window only watches, so Ctrl-C never stops it")
+    .argument("[dir]", "the repository (a dedicated clone, on the base branch, with a clean tree)", name === "run" ? "." : undefined)
     .option("--once", "do one run and exit")
     .option("--fake", "use the demo agent: it edits and commits for real, but nothing is sent to Anthropic")
     .option("--foreground", "stay in this terminal and print a log (for servers, systemd and containers); Ctrl-C then stops it after the current step")
     .option("--watch", "show the live view in the same terminal for a single run (--once); otherwise the default")
-    .action(async (dir: string, o: { once?: boolean; fake?: boolean; watch?: boolean; foreground?: boolean }) => {
+    .action(async (dirArg: string | undefined, o: { once?: boolean; fake?: boolean; watch?: boolean; foreground?: boolean }) => {
+      let dir = dirArg ?? ".";
+      const home = robotoHome(io.env);
+      const sh = io.sh ?? realSh;
+      const alive0 = io.pidAlive ?? realPidAlive;
+      let selfRunner: string | null = null;
+      if (dirArg === undefined && name === "start") {
+        // Roboto on Roboto: its own clone, its own runner, kept up to date and running.
+        const found = readSelf(home);
+        const origin = runGit(["remote", "get-url", "origin"], resolve(bundledAgentsDir(), "..")).stdout;
+        const cfg = found ?? defaultSelf(home, io.env, origin);
+        if (!instanceView(cfg.dev, io.now(), alive0).running) out.line(ensureDev(cfg, sh));
+        writeSelf(home, cfg);
+        if (!existsSync(entryOf(cfg.runner))) {
+          out.line("Building Roboto's runner for the first time. This takes a minute.");
+          const r = promote({ dev: cfg.dev, runner: cfg.runner, sh, now: io.now, log: (l) => out.line(l) });
+          if (!r.ok) throw new UserError(`could not build the runner (${r.step}): ${r.message}`);
+        }
+        dir = cfg.dev;
+        selfRunner = cfg.runner;
+      } else if (isSelfDir(home, dir)) {
+        selfRunner = readSelf(home)!.runner;
+      }
       const abort = new AbortController();
       let interrupts = 0;
       const onSig = () => {
@@ -155,8 +187,23 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
       const watching = Boolean(o.watch) && Boolean(io.stdout.isTTY) && spiders;
       const log: string[] = [];
       const runOut = watching ? { line: (s = "") => void log.push(s) } : out;
-      const go = () => runCommand({ dir, once: Boolean(o.once), fake: Boolean(o.fake), now: io.now, sleep: io.sleep, runner: io.runner, agentsDir: io.agentsDir, signal: abort.signal, env: io.env, fetch: io.fetch, notifyExec: io.notifyExec, pidAlive: io.pidAlive }, runOut);
+      const afterCodeMerge = selfRunner && !o.fake
+        ? async (): Promise<"restart" | "continue"> => {
+            const r = promote({ dev: resolve(dir), runner: selfRunner!, sh, now: io.now, log: (l) => runOut.line(l) });
+            if (!r.ok) throw new Error(`${r.step}: ${r.message}`);
+            // Only a supervisor can start Roboto again; without one the new version waits for the next start.
+            return io.env.ROBOTO_SUPERVISED === "1" ? "restart" : "continue";
+          }
+        : undefined;
+      const go = () => runCommand({ dir, once: Boolean(o.once), fake: Boolean(o.fake), now: io.now, sleep: io.sleep, runner: io.runner, agentsDir: io.agentsDir, signal: abort.signal, env: io.env, fetch: io.fetch, notifyExec: io.notifyExec, pidAlive: io.pidAlive, afterCodeMerge }, runOut);
       try {
+        if (selfRunner && !o.once && !o.fake && !watching && (!attached) && o.foreground) {
+          // Foreground self mode (services, containers): keep it running here, with rollback.
+          process.env.ROBOTO_SUPERVISED = "1";
+          const code = await supervise({ dir: resolve(dir), runner: selfRunner, fake: false, sleep: io.sleep ?? realSleep, clock: () => Date.now(), now: io.now, signal: abort.signal, log: (l) => out.line(`[supervisor] ${l}`) });
+          if (code) process.exitCode = code;
+          return;
+        }
         if (!watching && !attached) {
           const code = await go();
           if (code) process.exitCode = code;
@@ -167,7 +214,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
           const alive = io.pidAlive ?? realPidAlive;
           if (instanceView(dir, io.now(), alive).running) out.line("Roboto is already running here; showing it.");
           else {
-            (io.detach ?? detachRun)({ dir, fake: Boolean(o.fake) });
+            (io.detach ?? detachRun)({ dir, fake: Boolean(o.fake), ...(selfRunner && !o.fake ? { entry: entryOf(selfRunner), supervise: true } : {}) });
             const wait = (ms: number) => (io.sleep ?? realSleep)(ms, abort.signal);
             if (!(await waitForInstance(dir, io.now, alive, 15_000, wait))) {
               out.line("Roboto did not start. What it said:");
@@ -221,6 +268,43 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
         process.removeListener("SIGINT", onSig);
         process.removeListener("SIGTERM", onSig);
       }
+    });
+  registerRun("run");
+  registerRun("start");
+
+  const selfCmd = program.command("self").description("Roboto working on its own code: where it lives, switching to a new build, going back");
+  selfCmd
+    .command("status")
+    .description("Where Roboto's own clone and runner are, and what it remembers")
+    .action(() => {
+      const cfg = readSelf(robotoHome(io.env));
+      if (!cfg) return out.line("Not set up yet. `roboto start` (with no folder) sets it up.");
+      const promoted = join(cfg.runner, "promoted.json");
+      out.line(`origin   ${cfg.origin}`);
+      out.line(`clone    ${cfg.dev}`);
+      out.line(`runner   ${cfg.runner}${existsSync(entryOf(cfg.runner)) ? "" : " (not built)"}`);
+      if (existsSync(promoted)) out.line(`version  ${readFileSync(promoted, "utf8").trim()}`);
+      out.line(`previous ${existsSync(`${cfg.runner}.prev`) ? "kept, `roboto self rollback` goes back" : "none"}`);
+      const m = readMemory(cfg.dev);
+      out.line(`memory   ${m ? `${m.length} bytes in ${join(cfg.dev, ".roboto", "memory.md")}` : "empty"}`);
+    });
+  selfCmd
+    .command("promote")
+    .description("Build the clone's current code and switch the runner to it (the running Roboto picks it up at its next start)")
+    .action(() => {
+      const cfg = readSelf(robotoHome(io.env));
+      if (!cfg) throw new UserError("Not set up yet. `roboto start` (with no folder) sets it up.");
+      const r = promote({ dev: cfg.dev, runner: cfg.runner, sh: io.sh ?? realSh, now: io.now, log: (l) => out.line(l) });
+      if (!r.ok) throw new UserError(`the new build was not used (${r.step}): ${r.message}`);
+      out.line(`switched to ${r.version}.`);
+    });
+  selfCmd
+    .command("rollback")
+    .description("Go back to the previous runner")
+    .action(() => {
+      const cfg = readSelf(robotoHome(io.env));
+      if (!cfg) throw new UserError("Not set up yet.");
+      out.line(rollback(cfg.runner, io.now) ? "went back to the previous runner." : "there is no previous runner to go back to.");
     });
 
   const models = program.command("models").description("See and change which model runs each role (dispatcher, executor, observer)");

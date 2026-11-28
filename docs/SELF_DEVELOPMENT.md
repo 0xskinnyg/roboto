@@ -61,3 +61,13 @@ export ANTHROPIC_API_KEY=...
 scripts/self-dev.sh --fake                  # free: watch a cycle
 scripts/self-dev.sh --once                  # one real task (S1 is small)
 ```
+
+## The short way: `roboto start`
+
+`roboto start` with no folder does all of the above by itself.
+
+- It keeps its own clone and runner under `~/.roboto` (`ROBOTO_HOME`, `ROBOTO_ORIGIN`, `ROBOTO_DEV_DIR`, `ROBOTO_RUNNER_DIR` change that), clones on the first start and builds the runner.
+- It runs non-stop (`step_delay_seconds = 0`) under a supervisor: a crash restarts it with a back-off, a stop that needs a person is retried every 10 minutes.
+- After a merge that changed code Roboto runs (`apps/`, `packages/`, `agents/`, lockfile, tsconfig), it builds the clone into `runner.next`, checks that it starts, swaps it in (the old one stays as `runner.prev`) and restarts on it. A build that fails changes nothing. A new version that crashes twice right after starting is rolled back. Turn it off with `[self] auto_promote = false`.
+- A dream worker (`agents/dreamer.md`, read-only) rewrites `.roboto/memory.md` after every 5 merges or an idle hour. Roboto checks it (size, headings, no secrets) before it replaces the old one, and the dispatcher, planner and executor read it first. Settings: `[dream]`.
+- `roboto self status | promote | rollback` look at and move the runner by hand.
