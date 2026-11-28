@@ -56,6 +56,8 @@ export interface Env {
   pidAlive?: (pid: number) => boolean;
   /** Starts `roboto run` in the background; defaults to a real detached process. Tests pass a fake. */
   detach?: (args: { dir: string; fake: boolean; entry?: string; supervise?: boolean }) => void;
+  /** Sends a signal to a process; defaults to the real one. Tests pass a fake. */
+  kill?: (pid: number, sig: NodeJS.Signals) => void;
   /** Questions to a person; defaults to the terminal. Tests pass a script. */
   prompt?: Prompter;
   /** A random number in [0,1); defaults to crypto. */
@@ -346,6 +348,24 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
       out.line(`switched to ${r.version}.`);
     });
   selfCmd
+    .command("update")
+    .description("One command after you push: stop Roboto, sync its clone with GitHub, rebuild the runner, start it again")
+    .action(async () => {
+      const cfg = readSelf(robotoHome(io.env));
+      if (!cfg) throw new UserError("Not set up yet. `roboto start` (with no folder) sets it up.");
+      const alive = io.pidAlive ?? realPidAlive;
+      const wait = (ms: number) => (io.sleep ?? realSleep)(ms, new AbortController().signal);
+      if (instanceView(cfg.dev, io.now(), alive).running) {
+        stopCommand(cfg.dev, { now: true }, io.now(), out, alive, io.kill);
+        for (let i = 0; i < 60 && instanceView(cfg.dev, io.now(), alive).running; i++) await wait(500);
+        if (instanceView(cfg.dev, io.now(), alive).running) throw new UserError("Roboto did not stop in 30 seconds. Nothing was changed. Try `roboto stop --now` again.");
+      }
+      out.line(ensureDev(cfg, io.sh ?? realSh));
+      const r = promote({ dev: cfg.dev, runner: cfg.runner, sh: io.sh ?? realSh, now: io.now, log: (l) => out.line(l) });
+      out.line(r.ok ? `runner is now version ${r.version}.` : `the new build was not used (${r.step}): ${r.message}. Starting the old runner again.`);
+      await run(["--no-spiders", "start"], io);
+    });
+  selfCmd
     .command("rollback")
     .description("Go back to the previous runner")
     .action(() => {
@@ -448,7 +468,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
     .description("Stop Roboto after the task it is on (--now: at once). Ctrl-C in `run --watch` only leaves the view")
     .argument("[dir]", "the repository", ".")
     .option("--now", "do not wait for the current task")
-    .action((dir: string, o: { now?: boolean }) => stopCommand(dir, { now: Boolean(o.now) }, io.now(), out, io.pidAlive));
+    .action((dir: string, o: { now?: boolean }) => stopCommand(dir, { now: Boolean(o.now) }, io.now(), out, io.pidAlive, io.kill));
 
   program.command("pause").description("Stop starting new runs").argument("[dir]", "the repository", ".").action((dir: string) => pause(dir, out));
   program.command("resume").description("Lift a pause").argument("[dir]", "the repository", ".").action((dir: string) => resume(dir, out));
