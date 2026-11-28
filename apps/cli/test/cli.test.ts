@@ -131,7 +131,7 @@ describe("roboto", () => {
     const h = harness();
     expect(await run(["status", dir], h.io)).toBe(0);
     expect(h.out()).toContain("$0.00 of $5.00 on 2026-11-27 UTC");
-    expect(h.out()).toContain("a step every 3600s");
+    expect(h.out()).toContain("non-stop (no rest between tasks)");
   });
 
   it("status explains a missing or broken config instead of crashing", async () => {

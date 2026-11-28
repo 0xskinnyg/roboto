@@ -38,7 +38,7 @@ export function status(target: string, now: Date, out: Out, view: { paint?: Pain
   const verdict = checkBudget({ spentTodayUsd: spent, capUsd: cfg.budget.daily_usd });
   out.line(`project      ${dir}`);
   out.line(`base branch  ${cfg.base_branch}${cfg.push_after_merge ? " (pushes after merge)" : " (no push)"}`);
-  out.line(`pacing       a step every ${cfg.step_delay_seconds}s, review rounds up to ${cfg.max_review_rounds}`);
+  out.line(`pacing       ${cfg.step_delay_seconds === 0 ? "non-stop (no rest between tasks)" : `a step every ${cfg.step_delay_seconds}s`}, review rounds up to ${cfg.max_review_rounds}`);
   out.line(`checks       ${cfg.checks.commands.length ? cfg.checks.commands.join("  &&  ") : "none set"}`);
   out.line(`roles        ${rolesLine(cfg)}`);
 
