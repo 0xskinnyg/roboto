@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +21,9 @@ import { entryOf, promote, rollback } from "./promote.js";
 import { supervise } from "./supervise.js";
 import { git as runGit } from "./git.js";
 import { readMemory } from "./dream.js";
+import { discordRemove, discordSetup, discordStatus, type Prompter } from "./discord-setup.js";
+import { terminalPrompter } from "./prompt.js";
+import { withSecrets } from "./secrets.js";
 import { stopCommand } from "./stop.js";
 import { RUN_LOG, detachRun, waitForInstance } from "./detach.js";
 import { instanceView, realPidAlive } from "./instance.js";
@@ -50,6 +54,10 @@ export interface Env {
   pidAlive?: (pid: number) => boolean;
   /** Starts `roboto run` in the background; defaults to a real detached process. Tests pass a fake. */
   detach?: (args: { dir: string; fake: boolean; entry?: string; supervise?: boolean }) => void;
+  /** Questions to a person; defaults to the terminal. Tests pass a script. */
+  prompt?: Prompter;
+  /** A random number in [0,1); defaults to crypto. */
+  random?: () => number;
   /** Runs build and git commands for self-update; defaults to the real machine. Tests pass a fake. */
   sh?: Sh;
   /** The terminal height, for `watch`. */
@@ -195,7 +203,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
             return io.env.ROBOTO_SUPERVISED === "1" ? "restart" : "continue";
           }
         : undefined;
-      const go = () => runCommand({ dir, once: Boolean(o.once), fake: Boolean(o.fake), now: io.now, sleep: io.sleep, runner: io.runner, agentsDir: io.agentsDir, signal: abort.signal, env: io.env, fetch: io.fetch, notifyExec: io.notifyExec, pidAlive: io.pidAlive, afterCodeMerge }, runOut);
+      const go = () => runCommand({ dir, once: Boolean(o.once), fake: Boolean(o.fake), now: io.now, sleep: io.sleep, runner: io.runner, agentsDir: io.agentsDir, signal: abort.signal, env: withSecrets(io.env, home), fetch: io.fetch, notifyExec: io.notifyExec, pidAlive: io.pidAlive, afterCodeMerge }, runOut);
       try {
         if (selfRunner && !o.once && !o.fake && !watching && (!attached) && o.foreground) {
           // Foreground self mode (services, containers): keep it running here, with rollback.
@@ -306,6 +314,28 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
       if (!cfg) throw new UserError("Not set up yet.");
       out.line(rollback(cfg.runner, io.now) ? "went back to the previous runner." : "there is no previous runner to go back to.");
     });
+
+  const discord = program.command("discord").description("Talk to Roboto from Discord: guided setup, status, and removal");
+  discord
+    .command("setup")
+    .description("Connect a Discord bot in a few steps: checks the token, finds your channel, pairs you as the owner with a code, and keeps the token in a private file")
+    .argument("[dir]", "the repository", ".")
+    .option("--token-env <name>", "read the token from this environment variable instead of asking")
+    .option("--channel <id>", "use this channel instead of choosing one")
+    .action(async (dir: string, o: { tokenEnv?: string; channel?: string }) => {
+      const token = o.tokenEnv ? io.env[o.tokenEnv] : undefined;
+      if (o.tokenEnv && !token) throw new UserError(`${o.tokenEnv} is not set.`);
+      await discordSetup({
+        dir, home: robotoHome(io.env), env: io.env, out,
+        fetch: io.fetch ?? ((url, init) => fetch(url, init) as ReturnType<Fetch>),
+        sleep: (ms) => (io.sleep ?? realSleep)(ms, new AbortController().signal),
+        random: io.random ?? (() => randomInt(0, 1_000_000) / 1_000_000),
+        prompt: io.prompt ?? terminalPrompter(process.stdin, (s) => void io.stdout.write(s)),
+        token, channel: o.channel,
+      });
+    });
+  discord.command("status").argument("[dir]", "the repository", ".").description("Is it set up, is the token found, how many owners").action((dir: string) => discordStatus(dir, robotoHome(io.env), io.env, out));
+  discord.command("remove").argument("[dir]", "the repository", ".").description("Turn commands off and forget the token").action((dir: string) => discordRemove(dir, robotoHome(io.env), out));
 
   const models = program.command("models").description("See and change which model runs each role (dispatcher, executor, observer)");
   models.option("-d, --dir <dir>", "the repository", ".").action((o: { dir: string }) => showModels(o.dir, io.env, out));
