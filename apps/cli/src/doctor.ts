@@ -77,7 +77,7 @@ export function doctor(ctx: DoctorContext): Check[] {
     const cfg = parseConfig(existsSync(cfgFile) ? readFileSync(cfgFile, "utf8") : "");
     push = cfg.push_after_merge;
     providers.clear();
-    for (const role of ["dispatcher", "executor", "observer"]) {
+    for (const role of ["dispatcher", "executor", "observer", "planner"]) {
       try {
         providers.add(loadAgent(role, [join(dir, ".roboto", "agents"), bundledAgentsDir()], cfg.roles).provider);
       } catch {

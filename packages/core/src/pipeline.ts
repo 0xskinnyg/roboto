@@ -1,5 +1,6 @@
 import type { AgentSpec, StopCode } from "@roboto/shared";
 import { findTask, parseBacklog, ready, setStatus, type Task } from "./backlog.js";
+import { MAX_PLAN_TASKS, parsePlan, planPrompt, renderPlan, type PlanContext } from "./plan.js";
 import { checkBudget, dayKey } from "./budget.js";
 import { matchesAny } from "./glob.js";
 import { dispatchPrompt, executePrompt, parseDispatch, parseVerdict, reviewPrompt, slug } from "./prompts.js";
@@ -11,6 +12,8 @@ import { stepCap } from "./budget.js";
 export interface GitPort {
   /** Is the base checkout clean and on the base branch? Roboto never merges into unfinished work. */
   ready(base: string): Promise<{ ok: true } | { ok: false; reason: string }>;
+  /** The base checkout's current commit, to tell whether anything changed since the last plan. */
+  head?(): Promise<string>;
   /** A new worktree on a new branch off `base`; returns its folder. */
   createWorktree(branch: string, base: string): Promise<string>;
   removeWorktree(path: string, branch: string, deleteBranch: boolean): Promise<void>;
@@ -46,6 +49,10 @@ export interface PipelineConfig {
   setup: readonly string[];
   checks: readonly string[];
   protectedGlobs: readonly string[];
+  /** The repository folder, where the read-only roles work. */
+  cwd?: string;
+  /** The most tasks one plan may add. */
+  maxPlanTasks?: number;
 }
 
 /** Files no executor may change, whatever the config says: Roboto's own state. SPEC.md section 7, rail 2. */
@@ -61,7 +68,14 @@ export interface StepRecord {
 
 export interface PipelineDeps {
   config: PipelineConfig;
-  specs: { dispatcher: AgentSpec; executor: AgentSpec; observer: AgentSpec };
+  /** Without a planner, an empty backlog just means idle. */
+  specs: { dispatcher: AgentSpec; executor: AgentSpec; observer: AgentSpec; planner?: AgentSpec };
+  /** What the planner reads: README, files, recent commits. */
+  repoContext?(): Pick<PlanContext, "readme" | "tree" | "commits">;
+  /** What the person asked for, if the plan should serve a request. */
+  request?(): string | undefined;
+  /** Remembers the last plan, so an empty backlog is not planned again at the same commit. */
+  plans?: { last(): { head: string; done: boolean } | null; save(p: { head: string; done: boolean }): void };
   runner: AgentRunner;
   git: GitPort;
   checks: ChecksPort;
@@ -108,17 +122,8 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
   const today = dayKey(deps.now());
   if (!checkBudget({ spentTodayUsd: deps.spentToday(), capUsd: cfg.dailyUsd }).ok) return stop("budget_day", `Spent today (${today} UTC) reached the $${cfg.dailyUsd.toFixed(2)} cap.`);
 
-  const backlogText = backlog.read();
-  const tasks = parseBacklog(backlogText);
-  const candidates = ready(tasks);
-  if (candidates.length === 0) {
-    const waiting = tasks.filter((t) => t.status === "human").length;
-    return { kind: "idle", reason: waiting ? `no task is ready; ${waiting} wait for a human (marked [!])` : "no task is ready" };
-  }
-
   /** One agent step, with its cost capped by what is left today and written to the ledger. */
-  const step = async (role: "dispatcher" | "executor" | "observer", prompt: string, cwd: string, resume?: string) => {
-    const spec = deps.specs[role];
+  const stepAs = async (role: "dispatcher" | "executor" | "observer" | "planner", spec: AgentSpec, prompt: string, cwd: string, resume?: string) => {
     const left = checkBudget({ spentTodayUsd: deps.spentToday(), capUsd: cfg.dailyUsd });
     if (!left.ok) return { blocked: true as const };
     let stepId = "";
@@ -130,14 +135,52 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
     deps.record({ role, stepId, result, provider: spec.provider, model: spec.model });
     return { blocked: false as const, result };
   };
+  const step = (role: "dispatcher" | "executor" | "observer", prompt: string, cwd: string, resume?: string) => stepAs(role, deps.specs[role], prompt, cwd, resume);
   const failed = (result: StepResult, role: string, task?: string): RunOutcome | null => {
     const code = stopCodeFor(result.outcome);
     return code ? stop(code, `${role}: ${result.outcome}${result.errors.length ? `: ${result.errors.join("; ")}` : ""}`, task) : null;
   };
 
+  let backlogText = backlog.read();
+  let tasks = parseBacklog(backlogText);
+  let candidates = ready(tasks);
+
+  // 1b. Nothing open: plan, instead of waiting for a person. Once per run, and not again at an unchanged commit.
+  if (candidates.length === 0 && !tasks.some((t) => t.status === "open") && deps.specs.planner && deps.repoContext) {
+    const head = (await git.head?.()) ?? "";
+    const last = deps.plans?.last();
+    if (!(last?.done && head && last.head === head)) {
+      log("no open task: planning");
+      const planner = deps.specs.planner;
+      const max = cfg.maxPlanTasks ?? MAX_PLAN_TASKS;
+      const p = await stepAs("planner", planner, planPrompt({ ...deps.repoContext(), request: deps.request?.(), checks: cfg.checks, backlog: backlogText, maxTasks: max }), cfg.cwd ?? ".");
+      if (p.blocked) return stop("budget_day", "");
+      const pFail = failed(p.result, "planner");
+      if (pFail) return pFail;
+      const plan = parsePlan(p.result.text ?? "", tasks, max);
+      if (!plan.ok) return stop("bad_plan", plan.error);
+      if (plan.done) {
+        deps.plans?.save({ head, done: true });
+        return { kind: "idle", reason: `the planner found nothing left to do: ${plan.why}` };
+      }
+      backlog.write(renderPlan(backlogText, plan));
+      await git.commitFiles([backlog.path], `chore(backlog): plan ${plan.tasks.map((t) => t.key).join(", ")}`);
+      deps.plans?.save({ head, done: false });
+      log(`planned ${plan.tasks.length} task${plan.tasks.length > 1 ? "s" : ""} toward: ${plan.goal}`);
+      backlogText = backlog.read();
+      tasks = parseBacklog(backlogText);
+      candidates = ready(tasks);
+    }
+  }
+  if (candidates.length === 0) {
+    const waiting = tasks.filter((t) => t.status === "human").length;
+    return { kind: "idle", reason: waiting ? `no task is ready; ${waiting} wait for a human (marked [!])` : "no task is ready" };
+  }
+
+
   // 2. Dispatch: which task?
   log("dispatching");
-  const d = await step("dispatcher", dispatchPrompt(backlogText, candidates, cfg.checks), ".");
+  const d = await step("dispatcher", dispatchPrompt(backlogText, candidates, cfg.checks), cfg.cwd ?? ".");
   if (d.blocked) return stop("budget_day", "");
   const dFail = failed(d.result, "dispatcher");
   if (dFail) return dFail;

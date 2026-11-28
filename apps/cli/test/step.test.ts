@@ -26,15 +26,17 @@ const events = (dir: string) => readFileSync(join(dir, ".roboto", "events.jsonl"
 const ledger = (dir: string) => readFileSync(join(dir, ".roboto", "ledger.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { costUsd: number; role: string; outcome: string; day: string; stepId: string });
 
 describe("the bundled agents", () => {
-  it("dispatcher, executor and observer are valid agent files", () => {
+  it("dispatcher, executor, observer and planner are valid agent files", () => {
     const dir = bundledAgentsDir();
-    expect(readdirSync(dir).sort()).toEqual(["dispatcher.md", "executor.md", "observer.md"]);
+    expect(readdirSync(dir).sort()).toEqual(["dispatcher.md", "executor.md", "observer.md", "planner.md"]);
     for (const f of readdirSync(dir)) expect(() => parseAgentFile(readFileSync(join(dir, f), "utf8"), f)).not.toThrow();
   });
 
   it("the read-only roles cannot write, and only the executor runs unprompted", () => {
     const load = (n: string) => parseAgentFile(readFileSync(join(bundledAgentsDir(), `${n}.md`), "utf8"), `${n}.md`);
     expect(load("dispatcher").tools).toEqual(["Read", "Glob", "Grep"]);
+    expect(load("planner").tools).toEqual(["Read", "Glob", "Grep"]); // it reads; the plan is written by code, after checking
+    expect(load("planner").permissionMode).toBe("dontAsk");
     expect(load("observer").disallowedTools).toEqual(expect.arrayContaining(["Edit", "Write"]));
     expect(load("executor").permissionMode).toBe("bypassPermissions");
     expect(load("dispatcher").permissionMode).toBe("dontAsk");

@@ -5,7 +5,7 @@ import { PROVIDERS, SANDBOXES } from "./agent.js";
 export const TASK_STATUSES = ["open", "in_progress", "review", "blocked", "human", "done"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
-export const STEP_ROLES = ["dispatcher", "executor", "observer"] as const;
+export const STEP_ROLES = ["dispatcher", "executor", "observer", "planner"] as const;
 export type StepRole = (typeof STEP_ROLES)[number];
 
 export const STOP_CODES = [
@@ -21,6 +21,7 @@ export const STOP_CODES = [
   "dirty_tree",
   "human",
   "merge_conflict",
+  "bad_plan",
 ] as const;
 export type StopCode = (typeof STOP_CODES)[number];
 
@@ -52,7 +53,7 @@ export const ConfigSchema = z
     /** Change who runs a role, and with which model, without editing its agent file. */
     roles: z
       .record(
-        z.enum(["dispatcher", "executor", "observer"]),
+        z.enum(STEP_ROLES),
         z
           .object({
             provider: z.enum(PROVIDERS).optional(),

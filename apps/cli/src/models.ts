@@ -4,7 +4,7 @@ import { PROVIDERS, parseConfig, type Provider, type RobotoConfig } from "@robot
 import { CONFIG_FILE, loadConfig, UserError, type Out } from "./commands.js";
 import { bundledAgentsDir, loadAgent } from "./step.js";
 
-export const ROLES = ["dispatcher", "executor", "observer"] as const;
+export const ROLES = ["dispatcher", "executor", "observer", "planner"] as const;
 type Role = (typeof ROLES)[number];
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 

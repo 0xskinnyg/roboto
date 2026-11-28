@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dayKey, type StepEvent, type TokenUsage } from "@roboto/core";
 
@@ -45,6 +45,22 @@ export class FileStore {
   appendLedger(entry: Omit<LedgerEntry, "day">): void {
     const full: LedgerEntry = { ...entry, day: dayKey(new Date(entry.at)) };
     appendFileSync(this.file("ledger.jsonl"), JSON.stringify(full) + "\n");
+  }
+
+  /** What the planner last decided, and at which commit, so an empty backlog is not planned again for nothing. */
+  lastPlan(): { head: string; done: boolean } | null {
+    const file = join(this.dir, "last-plan.json");
+    if (!existsSync(file)) return null;
+    try {
+      const v = JSON.parse(readFileSync(file, "utf8")) as { head?: unknown; done?: unknown };
+      return typeof v.head === "string" && typeof v.done === "boolean" ? { head: v.head, done: v.done } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  saveLastPlan(p: { head: string; done: boolean }): void {
+    writeFileSync(this.file("last-plan.json"), JSON.stringify(p) + "\n");
   }
 
   ledger(): LedgerEntry[] {

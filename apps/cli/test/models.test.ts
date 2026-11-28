@@ -72,7 +72,7 @@ describe("roboto models", () => {
     const c = cli();
     await c.go("models", "set", "all", "opus", "-d", c.dir);
     const roles = parseConfig(c.toml()).roles;
-    expect(Object.keys(roles).sort()).toEqual(["dispatcher", "executor", "observer"]);
+    expect(Object.keys(roles).sort()).toEqual(["dispatcher", "executor", "observer", "planner"]);
     expect(roles.observer).toMatchObject({ provider: "claude", model: "opus" });
   });
 

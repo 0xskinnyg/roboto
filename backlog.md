@@ -65,7 +65,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Each instance adds itself to `~/.roboto/instances/<hash of path>.json` (path, pid, started, heartbeat) and
   removes itself on exit. `roboto ps` lists the live ones, dropping stale entries, with the workspace, the
   task being worked on and today's spend. Take the home folder as a parameter so tests never touch the real one.
-- [ ] S15 Prompt and go (after: S13, S18)
+- [ ] S15 Prompt and go (after: S13)
   `roboto "<prompt>"` with no subcommand: if `roboto.toml` is missing, write one from detected settings
   (default branch; checks from package.json scripts `typecheck`, `test`, `build` with the package manager that
   has a lockfile, else pyproject or Makefile targets); never enable push on a detected config. With no backlog, the planner of S18 plans from the repository and the prompt; otherwise `ask` the
@@ -79,14 +79,4 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   `docs/BENCHMARK.md` and `scripts/benchmark.sh`: a fixed list of small tasks on a fixed repository, run with a
   stated model, and the report of tokens and dollars per passing task. Do not write any result into the README
   until a real run produced it.
-- [ ] S18 The planner: no backlog, Roboto writes one (after: S12)
-  Add a read-only `planner` agent (agents/planner.md, with a `roles.planner` override allowed in the config
-  schema) and the rules in SPEC.md, "No backlog? Roboto writes one". In packages/core: `parsePlan(text)`
-  validates the planner's answer (a `Goal:` line, then tasks in the backlog format; at most 8 tasks; unique
-  keys that do not collide with the existing backlog; every `after:` names a task in the plan or an existing
-  one; bounded title and body length) and `renderPlan(...)` turns it into backlog text. In the pipeline,
-  when the dispatcher has no ready task and the backlog has no open or human tasks, run the planner once,
-  write and commit the plan (`chore(backlog): plan <keys>`), and continue with the dispatch. A missing
-  backlog file counts as empty. Give the planner the README, file tree, the last check results and recent
-  commits through a pure `planPrompt`. An invalid plan stops the run with a new code `bad_plan`. Test the
-  parser exhaustively, and the loop with the fake agent on a repository with no backlog.
+- [x] S18 The planner: no backlog, Roboto writes one

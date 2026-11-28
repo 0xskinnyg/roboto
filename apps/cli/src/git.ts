@@ -38,6 +38,20 @@ export class GitCli implements GitPort {
     return { ok: true as const };
   }
 
+  async head() {
+    return must(git(["rev-parse", "HEAD"], this.root), "git rev-parse").stdout;
+  }
+
+  /** Tracked files and recent commit subjects, for the planner. Empty when the repository has no commits. */
+  context() {
+    const files = git(["ls-files"], this.root, 30_000);
+    const log = git(["log", "--format=%s", "-n", "15"], this.root);
+    return {
+      tree: files.code === 0 && files.stdout ? files.stdout.split("\n") : [],
+      commits: log.code === 0 && log.stdout ? log.stdout.split("\n") : [],
+    };
+  }
+
   async createWorktree(branch: string, base: string) {
     const path = join(this.worktrees, basename(branch));
     mkdirSync(dirname(path), { recursive: true });

@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import { goalOf, parsePlan, planPrompt, renderPlan, parseBacklog, type Task } from "../src/index.js";
+
+const existing = (text: string): Task[] => parseBacklog(text);
+const GOOD = `GOAL: A working CLI with tests.
+- [ ] P1 Add a test runner
+  Install vitest and add one passing test.
+- [ ] P2 Add the parser (after: P1)
+  Write parse() and test it.
+- [!] P3 Choose a license
+  Needs a decision from the owner.`;
+
+describe("parsePlan", () => {
+  it("reads a goal and tasks", () => {
+    const p = parsePlan(GOOD, []);
+    expect(p).toMatchObject({ ok: true, done: false, goal: "A working CLI with tests." });
+    if (!p.ok || p.done) throw new Error("expected a plan");
+    expect(p.tasks.map((t) => [t.key, t.status, t.deps])).toEqual([["P1", "open", []], ["P2", "open", ["P1"]], ["P3", "human", []]]);
+    expect(p.tasks[0]!.body).toBe("Install vitest and add one passing test.");
+  });
+  it("accepts a plan wrapped in a code fence or after some prose", () => {
+    expect(parsePlan("Here is the plan:\n```\n" + GOOD + "\n```", []).ok).toBe(true);
+  });
+  it("reads DONE as nothing left to do", () => {
+    expect(parsePlan("DONE: the README is fully implemented.", [])).toEqual({ ok: true, done: true, why: "the README is fully implemented." });
+  });
+  it("refuses an answer with no goal, no tasks, or an empty goal", () => {
+    expect(parsePlan("- [ ] P1 Do it", [])).toMatchObject({ ok: false, error: expect.stringContaining("no GOAL") });
+    expect(parsePlan("GOAL: x", [])).toMatchObject({ ok: false, error: expect.stringContaining("no tasks") });
+    expect(parsePlan("GOAL:\n- [ ] P1 Do it", [])).toMatchObject({ ok: false, error: expect.stringContaining("empty") });
+    expect(parsePlan("", []).ok).toBe(false);
+  });
+  it("refuses too many tasks", () => {
+    const many = "GOAL: g\n" + Array.from({ length: 9 }, (_, i) => `- [ ] P${i + 1} Task ${i}`).join("\n");
+    expect(parsePlan(many, [])).toMatchObject({ ok: false, error: expect.stringContaining("limit is 8") });
+    expect(parsePlan(many, [], 9).ok).toBe(true);
+  });
+  it("refuses an id that is taken, in the plan or in the backlog", () => {
+    expect(parsePlan("GOAL: g\n- [ ] P1 A\n- [ ] P1 B", [])).toMatchObject({ ok: false, error: expect.stringContaining("P1 is already used") });
+    expect(parsePlan("GOAL: g\n- [ ] S1 A", existing("- [x] S1 Old"))).toMatchObject({ ok: false, error: expect.stringContaining("S1 is already used") });
+  });
+  it("refuses a bad id, a done task, an over-long title or body", () => {
+    expect(parsePlan("GOAL: g\n- [ ] 1bad A", [])).toMatchObject({ ok: false });
+    expect(parsePlan("GOAL: g\n- [x] P1 A", [])).toMatchObject({ ok: false, error: expect.stringContaining("marked done") });
+    expect(parsePlan(`GOAL: g\n- [ ] P1 ${"t".repeat(121)}`, [])).toMatchObject({ ok: false, error: expect.stringContaining("title") });
+    expect(parsePlan(`GOAL: g\n- [ ] P1 A\n  ${"b".repeat(1600)}`, [])).toMatchObject({ ok: false, error: expect.stringContaining("description") });
+  });
+  it("only lets a task wait for earlier tasks or tasks already in the backlog", () => {
+    expect(parsePlan("GOAL: g\n- [ ] P1 A (after: P2)\n- [ ] P2 B", [])).toMatchObject({ ok: false, error: expect.stringContaining("P1 waits for P2") });
+    expect(parsePlan("GOAL: g\n- [ ] P1 A (after: NOPE)", [])).toMatchObject({ ok: false });
+    expect(parsePlan("GOAL: g\n- [ ] P1 A (after: S1)", existing("- [x] S1 Old")).ok).toBe(true);
+    expect(parsePlan("GOAL: g\n- [ ] P1 A (after: P1)", [])).toMatchObject({ ok: false }); // not itself
+  });
+});
+
+describe("renderPlan", () => {
+  const plan = parsePlan(GOOD, []);
+  if (!plan.ok || plan.done) throw new Error("fixture");
+  it("starts a backlog when there is none, with the goal where a person can edit it", () => {
+    const text = renderPlan("", plan);
+    expect(text).toBe(`# Backlog\n\n> Goal: A working CLI with tests.\n> (Roboto plans toward this. Edit it to steer.)\n\n## Next\n- [ ] P1 Add a test runner\n  Install vitest and add one passing test.\n- [ ] P2 Add the parser (after: P1)\n  Write parse() and test it.\n- [!] P3 Choose a license\n  Needs a decision from the owner.\n`);
+    expect(goalOf(text)).toBe("A working CLI with tests.");
+    expect(parseBacklog(text).map((t) => t.key)).toEqual(["P1", "P2", "P3"]);
+  });
+  it("adds to an existing backlog without touching it, and gives it the goal", () => {
+    const old = "# My project\n\n## Next\n- [x] A1 Done\n  Roboto: merged\n";
+    const text = renderPlan(old, plan);
+    expect(text).toContain("- [x] A1 Done\n  Roboto: merged\n- [ ] P1 Add a test runner");
+    expect(goalOf(text)).toBe("A working CLI with tests.");
+    expect(parseBacklog(text).map((t) => [t.key, t.status])).toEqual([["A1", "done"], ["P1", "open"], ["P2", "open"], ["P3", "human"]]);
+  });
+  it("never replaces a goal a person wrote", () => {
+    const text = renderPlan("# B\n\n> Goal: Ship v1 by Friday.\n\n## Next\n- [x] A1 Done\n", plan);
+    expect(goalOf(text)).toBe("Ship v1 by Friday.");
+    expect(text.match(/Goal:/g)).toHaveLength(1);
+  });
+  it("adds a Next heading to a backlog that has none", () => {
+    expect(renderPlan("# B\n- [x] A1 Done\n", plan)).toContain("## Next\n- [ ] P1");
+  });
+  it("what it writes is what parsePlan accepted: the round trip is lossless", () => {
+    const back = parseBacklog(renderPlan("", plan));
+    expect(back.map((t) => [t.key, t.title, t.status, t.deps, t.body])).toEqual(plan.tasks.map((t) => [t.key, t.title, t.status, t.deps, t.body]));
+  });
+});
+
+describe("planPrompt", () => {
+  const base = { readme: "# Hi", tree: ["a.ts", "b.ts"], commits: ["feat: a"], checks: ["pnpm test"], backlog: "" };
+  it("gives the planner the project and the limits", () => {
+    const p = planPrompt(base);
+    expect(p).toContain("at most 8 tasks");
+    expect(p).toContain("pnpm test");
+    expect(p).toContain("- feat: a");
+    expect(p).toContain("a.ts\nb.ts");
+    expect(p).toContain("There is no backlog yet.");
+  });
+  it("puts a request first, keeps an existing goal, and says what to do without checks", () => {
+    expect(planPrompt({ ...base, request: "add dark mode" })).toContain("The person asked for: add dark mode");
+    expect(planPrompt({ ...base, backlog: "> Goal: Ship it.\n- [x] A1 Done" })).toContain("Keep it: Ship it.");
+    expect(planPrompt({ ...base, checks: [] })).toContain("defines no checks");
+  });
+  it("is bounded, however big the repository", () => {
+    const p = planPrompt({ ...base, readme: "r".repeat(100_000), tree: Array.from({ length: 5000 }, (_, i) => `f${i}`), commits: Array.from({ length: 500 }, () => "c") });
+    expect(p.length).toBeLessThan(20_000);
+    expect(p).toContain("first 200");
+  });
+});

@@ -20,6 +20,7 @@ export const STOPS: Readonly<Record<StopCode, StopInfo>> = {
   paused: { code: "paused", message: "Paused by the owner.", autoRestart: false },
   dirty_tree: { code: "dirty_tree", message: "The working tree is not clean, or not on the base branch. Roboto will not merge into someone's unfinished work.", autoRestart: false },
   human: { code: "human", message: "The task needs a human decision.", autoRestart: false },
+  bad_plan: { code: "bad_plan", message: "The planner's answer was not a usable plan, so the backlog was left alone.", autoRestart: true },
   merge_conflict: { code: "merge_conflict", message: "The change no longer merges cleanly. The task will be tried again from the new base.", autoRestart: true },
 };
 

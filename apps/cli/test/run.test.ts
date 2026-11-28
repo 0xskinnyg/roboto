@@ -122,6 +122,25 @@ describe("roboto run --once --fake, on a real repository", () => {
     expect(branches(dir).filter((b) => b.startsWith("roboto/"))).toHaveLength(1);
   });
 
+  it("a plan that breaks the rules stops the run and leaves the backlog alone", async () => {
+    const answers: string[] = [
+      "I think you should improve things.", // no goal
+      "GOAL: g\n- [ ] T1 Reuses a taken id", // collides with the backlog
+      "GOAL: g\n" + Array.from({ length: 9 }, (_, i) => `- [ ] N${i} Too many`).join("\n"),
+      "GOAL: g\n- [ ] N1 Waits for a ghost (after: GHOST)",
+    ];
+    for (const answer of answers) {
+      const { dir } = project({ backlog: "# Backlog\n- [x] T1 Done\n" });
+      const runner: AgentRunner = { async *run() { return { outcome: "success", sessionId: "s", numTurns: 1, costUsd: 0.2, text: answer, errors: [] } as StepResult; } };
+      const h = harness({ runner });
+      expect(await run(["run", dir, "--once"], h.io)).toBe(1);
+      expect(h.out()).toContain("stopped (bad_plan)");
+      expect(readFileSync(join(dir, "backlog.md"), "utf8")).toBe("# Backlog\n- [x] T1 Done\n");
+      expect(git(dir, "log", "--oneline")).not.toContain("plan");
+      expect(lines(join(dir, ".roboto", "ledger.jsonl")).map((l) => l.role)).toEqual(["planner"]); // the failed attempt is still paid for, and shown
+    }
+  });
+
   it("refuses to run on a dirty tree, or off the base branch, and spends nothing", async () => {
     const { dir } = project();
     writeFileSync(join(dir, "mine.ts"), "unfinished\n");
@@ -138,11 +157,48 @@ describe("roboto run --once --fake, on a real repository", () => {
     expect(off.out()).toContain('on "feature", not "main"');
   });
 
-  it("is idle with an empty backlog", async () => {
+  it("with nothing open, plans from the repository and builds the plan", async () => {
     const { dir } = project({ backlog: "# Backlog\n- [x] T1 Done\n" });
     const h = harness();
     expect(await run(["run", dir, "--once", "--fake"], h.io)).toBe(0);
+    expect(h.out()).toContain("planned 1 task toward: Show the demo agent planning its own work.");
+    expect(h.out()).toContain("✓ merged D1");
+    const backlog = readFileSync(join(dir, "backlog.md"), "utf8");
+    expect(backlog).toContain("> Goal: Show the demo agent planning its own work.");
+    expect(backlog).toContain("- [x] D1 Add a line to DEMO.md");
+    expect(backlog).toContain("- [x] T1 Done"); // what was there stays
+    const log = git(dir, "log", "--first-parent", "--format=%s");
+    expect(log).toContain("chore(backlog): plan D1");
+    expect(git(dir, "status", "--porcelain")).toBe("");
+  });
+
+  it("with no backlog file at all, writes one", async () => {
+    const { dir } = project();
+    git(dir, "rm", "-q", "backlog.md");
+    git(dir, "commit", "-qm", "chore: no backlog");
+    expect(await run(["run", dir, "--once", "--fake"], harness().io)).toBe(0);
+    expect(readFileSync(join(dir, "backlog.md"), "utf8")).toMatch(/^# Backlog\n\n> Goal: /);
+  });
+
+  it("is idle when the planner says nothing is left, and does not ask again at the same commit", async () => {
+    const { dir } = project({ backlog: "# Backlog\n- [x] D1 Already done\n" });
+    const first = harness();
+    expect(await run(["run", dir, "--once", "--fake"], first.io)).toBe(0);
+    expect(first.out()).toContain("idle: the planner found nothing left to do: the demo plan has been carried out");
+    const ledgerLines = () => readFileSync(join(dir, ".roboto", "ledger.jsonl"), "utf8").trim().split("\n").length;
+    expect(ledgerLines()).toBe(1); // one planner step
+    const again = harness();
+    await run(["run", dir, "--once", "--fake"], again.io);
+    expect(again.out()).toContain("idle: no task is ready");
+    expect(ledgerLines()).toBe(1); // nothing new was spent
+  });
+
+  it("tasks waiting for a person do not stop planning, and open tasks that wait on one do not start it", async () => {
+    const waiting = project({ backlog: "# Backlog\n- [ ] T1 Blocked (after: H1)\n- [!] H1 Needs a decision\n" });
+    const h = harness();
+    await run(["run", waiting.dir, "--once", "--fake"], h.io);
     expect(h.out()).toContain("idle: no task is ready");
+    expect(existsSync(join(waiting.dir, ".roboto", "ledger.jsonl"))).toBe(false); // no planner step was paid for
   });
 
   it("does not start while paused, and starts after resume", async () => {
@@ -182,17 +238,18 @@ describe("the loop", () => {
         signal: ctl.signal,
         sleep: async (ms) => {
           waits.push(ms);
-          if (waits.length === 3) ctl.abort(); // after two merges and one idle wait
+          if (waits.length === 4) ctl.abort(); // after three merges and one idle wait
         },
       },
       { line: (s = "") => void out.push(s) },
     );
     expect(code).toBe(0);
-    expect(waits).toEqual([3_600_000, 3_600_000, 600_000]);
+    expect(waits).toEqual([3_600_000, 3_600_000, 3_600_000, 600_000]);
     expect(out.join("\n")).toContain("✓ merged T1");
     expect(out.join("\n")).toContain("✓ merged T2");
-    expect(out.join("\n")).toContain("idle: no task is ready");
-    expect(readFileSync(join(dir, "backlog.md"), "utf8")).toBe("# Backlog\n- [x] T1 First task\n- [x] T2 Second task\n");
+    expect(out.join("\n")).toContain("✓ merged D1"); // the planner added it when the backlog ran out
+    expect(out.join("\n")).toContain("idle: the planner found nothing left to do");
+    expect(readFileSync(join(dir, "backlog.md"), "utf8")).toMatch(/- \[x\] T1 First task\n- \[x\] T2 Second task\n[\s\S]*- \[x\] D1 /);
     expect(out[out.length - 1]).toBe("stopped.");
   });
 

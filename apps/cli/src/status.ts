@@ -15,9 +15,9 @@ export interface Paint {
 const plain: Paint = { green: (s) => s, red: (s) => s, dim: (s) => s, bold: (s) => s };
 
 const rolesLine = (cfg: RobotoConfig) =>
-  ["dispatcher", "executor", "observer"]
+  ["dispatcher", "executor", "observer", "planner"]
     .map((r) => {
-      const o = cfg.roles[r as "dispatcher"];
+      const o = cfg.roles[r as "planner"];
       return `${r} ${o?.provider ?? "claude"}${o?.model ? `/${o.model}` : ""}`;
     })
     .join(", ") + (Object.keys(cfg.roles).length ? "" : " (agent files' defaults)");

@@ -101,7 +101,7 @@ No daemon, database or account is needed for this path. Everything it needs is i
 A repository does not need a backlog. When `backlog.md` is missing, empty, or has no open tasks left,
 Roboto plans one itself, from the repository, aiming at a working, finished project:
 1. **Read the context** with a read-only **planner** agent: README and docs, the manifest and layout,
-   the test and check results as they are now, TODO/FIXME markers, open issues when GitHub is reachable,
+   the configured check commands, TODO/FIXME markers, open issues when GitHub is reachable,
    recent commits, and the prompt if the person gave one.
 2. **State the goal** in a few lines at the top of the backlog: what "successful" means for this
    project, inferred from the context (the prompt wins over the inference). A person can edit it.
@@ -255,6 +255,7 @@ Every stop has a reason code, a human message, and whether `ensure` may restart 
 | `sdk_error` | `error_during_execution`, network, auth | yes, with backoff |
 | `crash` | worker died mid-step (stale lock) | yes |
 | `paused` | owner paused | no |
+| `bad_plan` | the planner's answer broke a rule of `parsePlan` (no goal, too many tasks, a reused id, an unknown `after`) | yes, at most 3 an hour; the backlog is left as it was |
 
 ## 6. Agents
 
@@ -284,7 +285,7 @@ Defaults:
 | dispatcher | sonnet | nothing | $0.30 | 20 |
 | executor | sonnet | `owns` globs in the worktree | $1.50 | 60 |
 | observer | sonnet (opus optional) | nothing | $0.50 | 30 |
-| planner (M3a3) | sonnet (opus optional) | nothing | $0.50 | 30 |
+| planner | sonnet (opus optional) | nothing | $0.50 | 25 |
 
 Each step is one `query()` with `cwd` = the worktree, `settingSources: ["project"]` so the
 target repo's `CLAUDE.md` and settings apply, `systemPrompt: { type: "preset", preset:
@@ -415,9 +416,9 @@ Each milestone ends with something runnable and a short demo in the README.
 | M2 | Pipeline | dispatch, execute, review, merge on a temp repo with `FakeAgent`; stop codes; worktrees |
 | M3 | Rails + budget + daemon | all rails of section 7 with tests; daily caps; `ensure`; throttle via delayed jobs; `roboto daemon` and a systemd unit so it runs on a VPS and survives reboots |
 | M2b | Providers and talk | per-role provider and model (Claude, Codex), `roboto models`, cost estimates for token-only providers; Discord and exec notifications, Discord commands, `roboto ask` (done) |
-| M3a | Efficiency and instances | tokens in the ledger, `roboto report` (cost per merged task), one-instance-per-workspace lock, `roboto ps`, step time limit |
+| M3a | Efficiency and instances | tokens in the ledger (done), one-instance-per-workspace lock (done), `roboto status` running/paused (done), `roboto report` (cost per merged task), `roboto ps`, step time limit |
 | M3a2 | Prompt and go | `roboto "<prompt>"` in a bare workspace: detect config, enqueue, start or attach, stream |
-| M3a3 | Self-planning | the planner role writes the goal and a validated backlog from the repo when there is none, and replans when it empties |
+| M3a3 | Self-planning | the planner role writes the goal and a validated backlog from the repo when there is none, and replans when it empties (done; only against the fake agent so far) |
 | M3b | Git and GitHub | `roboto repo create`, push after every merge, optional PRs; credentials only in the worker |
 | M4 | Control | REST API + OpenAPI, CLI, inbox/`ask`, import of devloop backlog |
 | M5 | Cockpit | live run view, backlog, budget, pause/resume |

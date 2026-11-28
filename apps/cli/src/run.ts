@@ -69,6 +69,15 @@ function describe(o: RunOutcome): string {
   }
 }
 
+/** The project's README, whatever its name or case. */
+function readReadme(dir: string): string {
+  for (const name of ["README.md", "readme.md", "README", "README.txt", "README.rst"]) {
+    const f = join(dir, name);
+    if (existsSync(f)) return readFileSync(f, "utf8");
+  }
+  return "";
+}
+
 /** roboto run: develop the repository from its backlog, one task at a time, until stopped. Returns the exit code. */
 export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   const dir = resolve(opts.dir);
@@ -76,7 +85,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   excludeFromGit(dir);
   const store = new FileStore(dir);
   const agentDirs = [opts.agentsDir ?? join(dir, STATE_DIR, "agents"), bundledAgentsDir()];
-  const specs = { dispatcher: loadAgent("dispatcher", agentDirs, cfg.roles), executor: loadAgent("executor", agentDirs, cfg.roles), observer: loadAgent("observer", agentDirs, cfg.roles) };
+  const specs = { dispatcher: loadAgent("dispatcher", agentDirs, cfg.roles), executor: loadAgent("executor", agentDirs, cfg.roles), observer: loadAgent("observer", agentDirs, cfg.roles), planner: loadAgent("planner", agentDirs, cfg.roles) };
   const runner = opts.runner ?? (opts.fake ? new DemoAgent() : await realRunner(cfg));
   const sleep = opts.sleep ?? realSleep;
   const env = opts.env ?? process.env;
@@ -100,11 +109,14 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     setup: cfg.checks.setup,
     checks: cfg.checks.commands,
     protectedGlobs: cfg.guard.protected,
+    cwd: dir,
   };
   const git = new GitCli(dir, join(dir, STATE_DIR, "worktrees"));
   const deps: PipelineDeps = {
     config,
     specs,
+    repoContext: () => ({ ...git.context(), readme: readReadme(dir) }),
+    plans: { last: () => store.lastPlan(), save: (p) => store.saveLastPlan(p) },
     runner,
     git,
     checks: new ShellChecks(),
