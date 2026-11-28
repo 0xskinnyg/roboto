@@ -41,7 +41,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   In packages/sdk-runner add `agentEnv(env)`, returning `env` without GH_TOKEN, GITHUB_TOKEN, NPM_TOKEN,
   SSH_AUTH_SOCK and any variable ending in `_SECRET` or `_PASSWORD`. Keep ANTHROPIC_API_KEY: the SDK needs it.
   Use it in `buildOptions`. Test it.
-- [ ] S9 `roboto repo create`
+- [x] S9 `roboto repo create`
   `roboto repo create <owner/name> [--public]` creates a GitHub repository with the `gh` CLI, adds it as
   `origin` and pushes the current branch. Build the `gh` command line in a pure function and test it; run
   it through the `Exec` type from apps/cli/src/doctor.ts so tests can fake `gh`.
