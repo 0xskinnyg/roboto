@@ -60,6 +60,8 @@ export interface Env {
   random?: () => number;
   /** Runs build and git commands for self-update; defaults to the real machine. Tests pass a fake. */
   sh?: Sh;
+  /** The folder commands start from; defaults to the process's. Tests set it. */
+  cwd?: () => string;
   /** The terminal height, for `watch`. */
   rows?: () => number;
   /** The terminal width, for `watch`. */
@@ -71,6 +73,27 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
   const c = color(wantsColor(io.env, Boolean(io.stdout.isTTY)));
   const out = { line: (s = "") => void io.stdout.write(s + "\n") };
   const program = new Command();
+
+  /**
+   * Roboto running on its own clone is easy to lose: the checkout a person works in is a different folder. When a command
+   * that takes a folder gets none, this folder has no Roboto running, and Roboto's own clone does, it uses the clone.
+   */
+  const NEEDS_DIR = new Set(["status", "logs", "watch", "stop", "pause", "resume", "report", "ask", "config"]);
+  const redirectToSelf = (action: Command) => {
+    const top = action.parent === program ? action : action.parent?.parent === program ? action.parent : null;
+    if (!top || !NEEDS_DIR.has(top.name())) return;
+    const asOption = top.options.some((o) => o.long === "--dir");
+    if (asOption ? top.getOptionValueSource("dir") !== "default" : action.args.length !== 0) return;
+    const self = readSelf(robotoHome(io.env));
+    if (!self) return;
+    const here = resolve(io.cwd?.() ?? ".");
+    const alive = io.pidAlive ?? realPidAlive;
+    if (here === self.dev || instanceView(here, io.now(), alive).running || !instanceView(self.dev, io.now(), alive).running) return;
+    out.line(`(Roboto is running on its own clone, ${self.dev}. Showing that. Give a folder to look somewhere else.)`);
+    if (asOption) top.setOptionValue("dir", self.dev);
+    else action.processedArgs[0] = self.dev;
+  };
+
   let spiders = true;
   const show = (s: string) => out.line(spiders ? s : s.replace(/[^\S\n]*$/gm, ""));
 
@@ -85,8 +108,9 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
     .option("--no-spiders", "plain output, no ascii art")
     .configureOutput({ writeOut: (s) => void io.stdout.write(s), writeErr: (s) => void io.stderr.write(s) })
     .exitOverride()
-    .hook("preAction", (cmd) => {
+    .hook("preAction", (cmd, action) => {
       spiders = cmd.optsWithGlobals().spiders !== false;
+      redirectToSelf(action);
     });
 
   program
