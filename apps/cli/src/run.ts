@@ -154,7 +154,10 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     newId: () => randomUUID(),
     log: (line) => {
       const m = /^task (\S+):/.exec(line);
-      if (m) currentTask = m[1]!;
+      if (m) {
+        currentTask = m[1]!;
+        listed(); // show the new task at once, not at the next heartbeat
+      }
       note(`  … ${line}`, "info", line);
     },
     signal: opts.signal,
@@ -301,6 +304,8 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
 
       const headBefore = headSha(dir);
       const outcome = await runOnce(deps);
+      currentTask = ""; // the task is over (merged, stopped or idle): `roboto ps` must not keep showing it
+      listed();
       note(describe(outcome), "result");
       const message = messageFor(outcome, project);
       if (notifier && message && shouldSend(cfg.notify.events, message)) await notifier.send(message);
