@@ -2,6 +2,7 @@ import type { StepEvent } from "@roboto/core";
 import type { Activity } from "./store.js";
 import type { InstanceView } from "./instance.js";
 import type { Paint } from "./status.js";
+import { SCENE_COLS, SCENE_ROWS, spiderScene } from "./spider-art.js";
 
 export type Mood = "dispatching" | "building" | "reviewing" | "planning" | "checking" | "resting" | "celebrating" | "stopped" | "away";
 
@@ -140,48 +141,64 @@ const hop = (rows: readonly string[], up: boolean) => (up ? [...rows, ""] : ["",
 const FRAME_ROWS = 6;
 const pad = (rows: string[]) => [...rows, ...Array<string>(Math.max(0, FRAME_ROWS - rows.length)).fill("")];
 
-/** Frames of the spider and its prop. `tick` runs about eight times a second; each pose lasts four ticks. */
-export function spiderFrame(mood: Mood, tick: number): string[] {
+/** What the spider is holding or looking at, and how it looks right now. `tick` runs about eight times a second; each pose lasts four ticks. */
+function parts(mood: Mood, tick: number): { eyes: string; legs: 0 | 1; prop: string[]; jump?: boolean } {
   const t = Math.floor(tick / 4);
   const legs = (t % 2) as 0 | 1;
   const blink = t % 7 === 6;
   switch (mood) {
     case "dispatching": {
-      const eye = blink ? "-.-" : (["o.o", "O.o", "o.o", "o.O"] as const)[t % 4]!;
+      const eyes = blink ? "-.-" : (["o.o", "O.o", "o.o", "o.O"] as const)[t % 4]!;
       const list = [0, 1, 2].map((i) => `| ${i === t % 3 ? "▶" : " "} ===== |`);
-      return pad(beside(body(eye, legs), [".---------.", ...list, "'---------'"]));
+      return { eyes, legs, prop: [".---------.", ...list, "'---------'"] };
     }
     case "building": {
       const key = ["[_#_#_#_]", "[#_#_#_#]"][t % 2]!;
       const spark = ["{ }", " { }", "{  }", " {} "][t % 4]!;
-      return pad(beside(body("o_o", legs), [spark, "", key, "‾‾‾‾‾‾‾‾‾"]));
+      return { eyes: "o_o", legs, prop: [spark, "", key, "‾‾‾‾‾‾‾‾‾"] };
     }
     case "reviewing": {
-      const eye = blink ? "-.-" : (["o.o", "o.O", "O.O", "O.o"] as const)[t % 4]!;
+      const eyes = blink ? "-.-" : (["o.o", "o.O", "O.O", "O.o"] as const)[t % 4]!;
       const glass = ["  ,--.", " (    )", "  '--'\\", "      \\"];
-      return pad(beside(body(eye, legs), t % 2 ? glass : glass.map((l) => " " + l)));
+      return { eyes, legs, prop: t % 2 ? glass : glass.map((l) => " " + l) };
     }
     case "planning": {
       const dot = [" ", ".", "o", "O"][t % 4]!;
-      return pad(beside(body("o.o", legs), [` ${dot}`, " .-~~~~~-.", "(  . . .  )", " '-~~~~~-'"]));
+      return { eyes: "o.o", legs, prop: [` ${dot}`, " .-~~~~~-.", "(  . . .  )", " '-~~~~~-'"] };
     }
     case "checking": {
       const n = (t % 8) + 1;
-      return pad(beside(body("o_o", legs), ["checks", `[${"#".repeat(n)}${"-".repeat(8 - n)}]`]));
+      return { eyes: "o_o", legs, prop: ["checks", `[${"#".repeat(n)}${"-".repeat(8 - n)}]`] };
     }
     case "resting": {
       const z = [" z", "  z Z", "   z Z z", "    Z z"][t % 4]!;
-      return pad(beside(body("-.-", 0), [z, "", "resting"]));
+      return { eyes: "-.-", legs: 0, prop: [z, "", "resting"] };
     }
     case "celebrating": {
       const spark = t % 2 ? ["  *   .  *", "   .  *"] : ["  .  *   .", "    *  ."];
-      return pad(beside(hop(body("^.^", legs), t % 2 === 1), [spark[0]!, spark[1]!, "merged!"]));
+      return { eyes: "^.^", legs, prop: [spark[0]!, spark[1]!, "merged!"], jump: t % 2 === 1 };
     }
     case "stopped":
-      return pad(beside(body(t % 2 ? "x.x" : "x_x", 0), ["!", "stopped"]));
+      return { eyes: t % 2 ? "x.x" : "x_x", legs: 0, prop: ["!", "stopped"] };
     case "away":
-      return pad(beside(body("-.-", 0), [["z", " z", "  z", " z"][t % 4]! + "  Z", "", "not running"]));
+      return { eyes: "-.-", legs: 0, prop: [["z", " z", "  z", " z"][t % 4]! + "  Z", "", "not running"] };
   }
+}
+
+/** The compact picture: a small spider and its prop, six rows, for terminals too short for the scene. */
+export function spiderFrame(mood: Mood, tick: number): string[] {
+  const p = parts(mood, tick);
+  const b = body(p.eyes, p.legs);
+  return pad(beside(p.jump === undefined ? b : hop(b, p.jump), p.prop));
+}
+
+/** The full picture: the spider among its webs (see spider-art.ts) with its prop beside it. */
+export function spiderPicture(mood: Mood, tick: number): string[] {
+  const p = parts(mood, tick);
+  const scene = spiderScene(mood, tick);
+  const w = SCENE_COLS;
+  const prop = [...Array<string>(Math.max(0, 2)).fill(""), ...p.prop];
+  return Array.from({ length: SCENE_ROWS }, (_, i) => (scene[i] ?? "").padEnd(w) + "  " + (prop[i] ?? "")).map((l) => l.replace(/\s+$/, ""));
 }
 
 // ---------------------------------------------------------------- the frame
@@ -197,6 +214,8 @@ export interface FrameView {
   paint: Paint;
   /** Plain output has no animation of its own, only the words. */
   art: boolean;
+  /** The terminal's height. A short terminal gets the compact spider; unknown gets the full scene. */
+  rows?: number;
   /** The last line: what Ctrl-C does here. */
   footer?: string;
 }
@@ -219,7 +238,7 @@ export function renderFrame(s: WatchState, v: FrameView): string[] {
   const lines: string[] = [];
   lines.push(`${badge}  ${c.bold(v.project)}${inst.running ? c.dim(`  pid ${inst.pid}`) : ""}   ${c.dim(`today $${v.spentTodayUsd.toFixed(2)} of $${v.dailyUsd.toFixed(2)}`)}`);
   lines.push("");
-  const art = spiderFrame(mood, v.tick);
+  const art = v.rows !== undefined && v.rows < 34 ? spiderFrame(mood, v.tick) : spiderPicture(mood, v.tick);
   const tint = mood === "stopped" || mood === "away" ? c.red : mood === "celebrating" ? c.green : mood === "resting" ? c.dim : (x: string) => x;
   if (v.art) for (const row of art) lines.push("   " + tint(row));
   lines.push("");

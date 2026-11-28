@@ -84,6 +84,8 @@ export interface WatchOptions {
   /** Redraw the screen with animation. False prints one line per event. */
   animate: boolean;
   width: () => number;
+  /** The terminal's height; a short one gets the compact spider. */
+  rows?: () => number;
   pidAlive?: PidAlive;
   /** What the last line of the screen says Ctrl-C does. */
   footer?: () => string;
@@ -108,6 +110,7 @@ export async function watchCommand(o: WatchOptions): Promise<void> {
     tick,
     now: o.now(),
     width: o.width(),
+    rows: o.rows?.() || undefined,
     instance: instanceView(dir, o.now(), o.pidAlive ?? realPidAlive),
     project,
     spentTodayUsd: store.spentOn(dayKey(o.now())),

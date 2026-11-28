@@ -43,6 +43,8 @@ export interface Env {
   pidAlive?: (pid: number) => boolean;
   /** Starts `roboto run` in the background; defaults to a real detached process. Tests pass a fake. */
   detach?: (args: { dir: string; fake: boolean }) => void;
+  /** The terminal height, for `watch`. */
+  rows?: () => number;
   /** The terminal width, for `watch`. */
   columns?: () => number;
 }
@@ -174,6 +176,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
             paint: c,
             animate: true,
             width: () => io.columns?.() ?? 80,
+            rows: () => io.rows?.() ?? 0,
             pidAlive: io.pidAlive,
             footer: () => "Ctrl-C leaves; Roboto keeps running. `roboto stop` stops it, `roboto pause` pauses it.",
           });
@@ -193,6 +196,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
           paint: c,
           animate: true,
           width: () => io.columns?.() ?? 80,
+            rows: () => io.rows?.() ?? 0,
           pidAlive: io.pidAlive,
           footer: () => (abort.signal.aborted ? "stopping after this step. Ctrl-C again to quit now." : "Ctrl-C stops after this step."),
         }).catch(() => {}); // a picture that cannot be drawn must not stop the work
@@ -248,6 +252,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
           once: o.once,
           animate: Boolean(io.stdout.isTTY) && spiders && !o.plain,
           width: () => io.columns?.() ?? 80,
+            rows: () => io.rows?.() ?? 0,
           pidAlive: io.pidAlive,
         });
       } finally {
@@ -341,7 +346,7 @@ function invokedDirectly(): boolean {
 }
 
 if (invokedDirectly()) {
-  run(process.argv.slice(2), { stdout: process.stdout, stderr: process.stderr, env: process.env, now: () => new Date(), columns: () => process.stdout.columns || 80 }).then(
+  run(process.argv.slice(2), { stdout: process.stdout, stderr: process.stderr, env: process.env, now: () => new Date(), columns: () => process.stdout.columns || 80, rows: () => process.stdout.rows || 0 }).then(
     (code) => process.exit(code),
     (e) => {
       process.stderr.write(`roboto: unexpected error: ${(e as Error).stack ?? e}\n`);
