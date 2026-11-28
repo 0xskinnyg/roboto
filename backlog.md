@@ -77,7 +77,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   `[budget] global_daily_usd` already exists in the config but is not enforced across instances. Sum today's
   spend of every live and recent instance from `~/.roboto/instances`, and stop a run with `budget_day` when the
   machine total reaches the cap. Test with two temp workspaces sharing one fake home.
-- [ ] P3 `roboto up` starts several projects at once (after: S14)
+- [x] P3 `roboto up` starts several projects at once (after: S14)
   `roboto up <dir> [<dir>...]` starts each folder as its own detached instance (the same path `roboto run` uses),
   skips folders that already run, and prints one line per project. `roboto down [<dir>...]` stops them (all
   live instances when no dir is given). `roboto watch` with no folder shows the one most recently active.
