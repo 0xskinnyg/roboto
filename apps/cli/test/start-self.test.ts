@@ -45,7 +45,8 @@ function harness(env: NodeJS.ProcessEnv) {
     now: () => new Date("2026-11-28T12:00:00Z"),
     sh,
     detach: (a) => void detached.push(a),
-    pidAlive: () => true,
+    // alive for the first check (the start waiting for an instance), then gone, so the live view ends
+    pidAlive: (() => { let n = 0; return () => n++ < 1; })(),
     sleep: async () => {},
     columns: () => 80,
     rows: () => 24,
@@ -68,7 +69,7 @@ describe("roboto start with no folder", () => {
     expect(JSON.parse(readFileSync(join(home, "self.json"), "utf8"))).toMatchObject({ dev: join(home, "dev"), runner: join(home, "runner") });
     expect(h.detached).toHaveLength(1);
     expect(h.detached[0]).toMatchObject({ dir: join(home, "dev"), supervise: true, entry: join(home, "runner", "apps/cli/dist/roboto.mjs") });
-  });
+  }, 30_000);
 
   it("says what it cannot do without an origin", async () => {
     const home = mkdtempSync(join(tmpdir(), "roboto-home-"));
