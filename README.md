@@ -23,15 +23,18 @@ spend less per finished, reviewed change than an interactive assistant does. **T
 measured result.** Roboto records tokens and cost for every step, and the claim will carry numbers only from a
 published benchmark with its method and raw data ([SPEC.md](SPEC.md), "Measuring efficiency").
 
-**Prompt and go** *(planned, M3a2)*. Run `roboto "add dark mode"` in any folder with a git repository and it
+**Prompt and go.** Run `roboto "add dark mode"` in any folder with a git repository and it
 sets itself up, queues the task and starts working. Each workspace gets its own orchestrator, so many projects,
 or many users on a machine, are many independent instances. If there is no backlog, Roboto reads the repository, writes a goal and a plan of small tasks, and builds toward
-it, planning again when the tasks run out *(built, tested with the demo agent only)*. Today you run `roboto init`, `roboto ask` and
-`roboto run`, with a `backlog.md` you write.
+it, planning again when the tasks run out *(built, tested with the demo agent only)*. You can also run `roboto init`, `roboto ask` and
+`roboto run` yourself, with a `backlog.md` you write.
 
-**Status: milestones M0 to M2, plus providers and messaging.** The CLI, the config, the pipeline rules (stop codes, budget, stall) and the three
-agents exist. `roboto step` runs one agent through the Claude Agent SDK, records its events and cost, and stops
-at the daily cap. `roboto run` chains them into the pipeline: dispatch, execute, check, review, merge, push. See [SPEC.md](SPEC.md) for the
+**Status: milestones M0 to M2b are done, and most of M3a.** The CLI, the config, the pipeline rules (stop codes, budget, stall,
+step time limit) and the agents exist. `roboto step` runs one agent through the Claude Agent SDK, records its events, tokens and
+cost, and stops at the daily cap. `roboto run` chains them into the pipeline: dispatch, execute, check, review, merge, push. Also built:
+per-role providers and models, Discord and script notifications, one instance per workspace, `roboto ps`, `roboto logs`,
+`roboto report`, `roboto repo create`, prompt and go, and the planner (tested with the demo agent only). Not built yet: the VPS
+daemon, a machine-wide spending cap, `roboto up`/`down`, the REST API, and the efficiency benchmark results. See [SPEC.md](SPEC.md) for the
 whole design and the milestones.
 
 ## Try it
@@ -53,6 +56,9 @@ Without installing: `pnpm install && pnpm roboto status <repo>`.
 | `roboto doctor [dir]` | Checks the machine can run Roboto on its own: git identity, remote, push access, GitHub and Anthropic credentials. Prints the fix for each failure |
 | `roboto repo create <owner/name> [--public]` | Creates the GitHub repository with `gh` (private unless `--public`), adds it as `origin` and pushes the current branch. Refuses if `origin` already exists |
 | `roboto step [dir] -p "..."` | Runs one agent (`-a dispatcher\|executor\|observer`) on the repo once; records events and cost. `--fake` runs a scripted agent that costs nothing |
+| `roboto ps` | Lists the Roboto instances running on this machine, with the workspace, the task and today's spend |
+| `roboto logs [dir] [-n <count>] [-f]` | Prints the last events Roboto recorded (default 30), in the format `roboto step` prints. `-f` keeps printing new ones until Ctrl-C |
+| `roboto report [dir] [--day YYYY-MM-DD]` | What Roboto did on a day (UTC, default today): merges, stops, steps and cost by role, and the budget |
 | `roboto status [dir]` | Shows whether Roboto is running (green) or paused (red), the repo's config, roles, backlog, today's budget and last step |
 | `roboto run [dir]` | Develops the repo from its `backlog.md`, one reviewed task at a time: worktree, checks, review, merge, push. `--once` does one run, `--fake` uses a demo agent, `--watch` shows the live spider view in the same terminal (one command, no second window). Without a backlog it plans one |
 | `roboto models [set\|reset]` | See and change each role's provider and model, e.g. `roboto models set executor codex/<model>` |
@@ -61,6 +67,10 @@ Without installing: `pnpm install && pnpm roboto status <repo>`.
 | `roboto pause` / `resume` | Hold the loop between runs, or continue |
 | `roboto stop [--now]` | Stop Roboto after the task it is on (`--now`: at once). Ctrl-C in `run --watch` only leaves the view: Roboto runs as its own background process and keeps going |
 | `roboto config [set <name> <value>]` | Change step delay, budget, review rounds and more while Roboto runs; a resting Roboto wakes and uses it at once. `roboto config set step_delay_seconds 0` is nonstop |
+| `roboto start [dir]` | With no folder, Roboto works on its own code and memory and keeps running; with a folder it develops that repository |
+| `roboto self status\|promote\|update\|rollback` | Roboto's own code: where it lives, switching to a new build, going back |
+| `roboto discord setup\|status\|remove` | Talk to Roboto from Discord: guided setup, status, and removal |
+| `roboto "<prompt>"` | Prompt and go: sets up the workspace if needed, queues the prompt and starts or attaches to its instance. Ctrl-C detaches |
 | `roboto spiders` | Meet the spiders |
 | `--no-spiders` | Plain output. `NO_COLOR=1` turns color off |
 
