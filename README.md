@@ -26,7 +26,7 @@ published benchmark with its method and raw data ([SPEC.md](SPEC.md), "Measuring
 **Prompt and go** *(planned, M3a2)*. Run `roboto "add dark mode"` in any folder with a git repository and it
 sets itself up, queues the task and starts working. Each workspace gets its own orchestrator, so many projects,
 or many users on a machine, are many independent instances. If there is no backlog, Roboto reads the repository, writes a goal and a plan of small tasks, and builds toward
-it, planning again when the tasks run out *(planned, M3a3)*. Today you run `roboto init`, `roboto ask` and
+it, planning again when the tasks run out *(built, tested with the demo agent only)*. Today you run `roboto init`, `roboto ask` and
 `roboto run`, with a `backlog.md` you write.
 
 **Status: milestones M0 to M2, plus providers and messaging.** The CLI, the config, the pipeline rules (stop codes, budget, stall) and the three
