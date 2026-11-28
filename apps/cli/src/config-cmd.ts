@@ -15,7 +15,7 @@ interface Setting {
 /** The settings a person changes while Roboto runs. A running Roboto reads them again within a second. */
 export const SETTINGS: Readonly<Record<string, Setting>> = {
   step_delay_seconds: { kind: "seconds", what: "the rest between tasks (0 = nonstop)" },
-  tick_seconds: { kind: "seconds", what: "how often it looks again when there is nothing to do" },
+  tick_seconds: { kind: "seconds", what: "how often it looks again when there is nothing to do (0 = right away)" },
   "budget.daily_usd": { kind: "usd", what: "the most it may spend each day (UTC)" },
   "budget.enforce": { kind: "bool", what: "false = no spending limit at all (this machine only)" },
   max_review_rounds: { kind: "int", what: "review rounds before a task goes to a person" },

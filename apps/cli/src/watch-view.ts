@@ -205,21 +205,21 @@ export function renderFrame(s: WatchState, v: FrameView): string[] {
   const badge = inst.paused ? c.red("● PAUSED") : inst.running ? c.green("● RUNNING") : c.red("○ not running");
   const moment = s.moment && v.now.getTime() - Date.parse(s.moment.at) < MOMENT_MS ? s.moment.mood : null;
   const mood: Mood = !inst.running ? "away" : inst.paused ? "resting" : moment && s.mood === "resting" ? moment : s.mood === "away" ? "dispatching" : s.mood;
-  const lines: string[] = [];
-  lines.push(`${badge}  ${c.bold(v.project)}${inst.running ? c.dim(`  pid ${inst.pid}`) : ""}   ${c.dim(`today $${v.spentTodayUsd.toFixed(2)} of ${Number.isFinite(v.dailyUsd) ? "$" + v.dailyUsd.toFixed(2) : "no limit"}`)}`);
-  lines.push("");
-  // the picture takes whatever height the words below do not
-  const sceneRows = Math.max(8, Math.min(30, (v.rows ?? 46) - 17));
-  if (v.art) for (const row of spiderPicture(mood, v.tick, Math.min(Math.max(30, v.width || 80) - 2, 140), sceneRows, c)) lines.push(" " + row);
-  lines.push("");
+  const width = Math.max(30, v.width || 80); // a terminal that reports no size is still given a screen
+  const rule = c.dim("─".repeat(Math.max(10, Math.min(width - 2, 140))));
+  const head: string[] = [
+    `${badge}  ${c.bold(v.project)}${inst.running ? c.dim(`  pid ${inst.pid}`) : ""}   ${c.dim(`today $${v.spentTodayUsd.toFixed(2)} of ${Number.isFinite(v.dailyUsd) ? "$" + v.dailyUsd.toFixed(2) : "no limit"}`)}`,
+  ];
 
+  // the words under the picture, built first so the picture gets exactly the height that is left
+  const tail: string[] = [rule];
   const who = s.role && mood !== "resting" && mood !== "away" ? `${s.role}${s.model ? ` · ${s.model}` : ""}` : "";
   const elapsed = s.stepStartedAt && (mood === "building" || mood === "dispatching" || mood === "reviewing" || mood === "planning") ? `  ${mmss(v.now.getTime() - Date.parse(s.stepStartedAt))}` : "";
   const rest = mood === "resting" && s.restUntil ? `  wakes in ${mmss(Date.parse(s.restUntil) - v.now.getTime())}` : "";
-  lines.push(`  ${s.task ? c.bold(`task ${s.task}`) + "  " : ""}${who ? c.dim(who) : ""}${c.dim(elapsed + rest)}`);
+  tail.push(`  ${s.task ? c.bold(`task ${s.task}`) + "  " : ""}${who ? c.dim(who) : ""}${c.dim(elapsed + rest)}`);
   if (s.task && v.taskInfo) {
-    if (v.taskInfo.title) lines.push(`  ${v.taskInfo.title}`);
-    const room = Math.max(30, v.width || 80) - 4;
+    if (v.taskInfo.title) tail.push(`  ${v.taskInfo.title}`);
+    const room = width - 4;
     const desc = v.taskInfo.description.split("\n").map((l) => l.trim()).filter(Boolean).join(" ");
     // at most two lines, cut at word edges, the last one ending in … when there is more
     const words = desc.split(/\s+/).filter(Boolean);
@@ -228,16 +228,24 @@ export function renderFrame(s: WatchState, v: FrameView): string[] {
       while (words.length && (line ? line.length + 1 + words[0]!.length : words[0]!.length) <= room) line += (line ? " " : "") + words.shift();
       if (!line) line = words.shift()!.slice(0, room);
       if (n === 1 && words.length) line = clip(line, room - 1).replace(/…?$/, "") + "…";
-      lines.push(c.dim(`  ${line}`));
+      tail.push(c.dim(`  ${line}`));
     }
   }
   const spin = mood === "resting" || mood === "away" || mood === "stopped" || mood === "celebrating" ? "•" : SPIN[v.tick % SPIN.length]!;
-  lines.push(`  ${spin} ${c.bold(!inst.running ? (s.mood === "away" ? "waiting for Roboto to start (`roboto run`)" : s.doing) : s.mood === "away" ? "getting started" : moment && s.mood === "resting" ? s.doing : s.doing)}`);
-  lines.push("");
-  for (const r of s.recent.slice(-KEEP)) lines.push(c.dim(`  ${r}`));
-  lines.push("");
-  lines.push(c.dim(`  ${v.footer ?? "Ctrl-C leaves; Roboto keeps running."}`));
-  const width = Math.max(30, v.width || 80); // a terminal that reports no size is still given a screen
+  tail.push(`  ${spin} ${c.bold(!inst.running ? (s.mood === "away" ? "waiting for Roboto to start (`roboto run`)" : s.doing) : s.mood === "away" ? "getting started" : s.doing)}`);
+  tail.push("");
+  for (const r of s.recent.slice(-KEEP)) tail.push(c.dim(`  ${r}`));
+  tail.push("");
+  tail.push(c.dim(`  ${v.footer ?? "Ctrl-C leaves; Roboto keeps running."}`));
+
+  // never taller than the terminal: a frame that is too tall scrolls, and every redraw then leaves a copy of the top line behind
+  const rows = v.rows ?? 46;
+  const room = rows - 1 - head.length - tail.length;
+  const lines: string[] = [...head];
+  if (v.art && room >= 6) for (const row of spiderPicture(mood, v.tick, Math.min(width - 2, 140), Math.min(30, room), c)) lines.push(" " + row);
+  else if (v.art && room < 6) lines.push(rule);
+  lines.push(...tail);
+  if (v.rows && lines.length > rows - 1) lines.splice(rows - 2, lines.length - (rows - 1)); // keep the footer, drop what is just above it
   return lines.map((l) => clipVisible(l, width));
 }
 

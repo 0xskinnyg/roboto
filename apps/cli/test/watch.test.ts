@@ -149,6 +149,17 @@ describe("the screen", () => {
     expect(text).toContain("  Add a parser");
     expect(text).toContain("  Parse the file. Keep it small.");
   });
+  it("is never taller than the terminal, so a redraw cannot scroll and leave copies of the top line", () => {
+    for (const rows of [12, 20, 24, 30, 50, 80]) {
+      const lines = renderFrame(working, view({ rows, taskInfo: { title: "A title", description: "word ".repeat(60) } }));
+      expect(lines.length).toBeLessThanOrEqual(rows - 1);
+      expect(lines.filter((l) => l.includes("RUNNING"))).toHaveLength(1);
+      expect(lines[lines.length - 1]).toContain("Ctrl-C leaves"); // the footer survives
+    }
+  });
+  it("separates the picture from the text with a rule", () => {
+    expect(renderFrame(working, view({ rows: 40 })).some((l) => /^─{10,}$/.test(l.trim()))).toBe(true);
+  });
   it("says nothing more when the task has no description or is unknown", () => {
     const base = renderFrame(working, view()).length;
     expect(renderFrame(working, view({ taskInfo: { title: "", description: "" } })).length).toBe(base);

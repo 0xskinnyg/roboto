@@ -93,6 +93,8 @@ function readReadme(dir: string): string {
 }
 
 /** roboto run: develop the repository from its backlog, one task at a time, until stopped. Returns the exit code. */
+const IDLE_FLOOR_SECONDS = 5;
+
 export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   const dir = resolve(opts.dir);
   let cfg = loadConfig(dir);
@@ -209,8 +211,9 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   const nudged = (pausedThen: boolean) =>
     stamp() !== seen || existsSync(join(dir, STATE_DIR, WAKE_FILE)) || existsSync(join(dir, STATE_DIR, STOP_FILE)) || existsSync(join(dir, STATE_DIR, PAUSE_FILE)) !== pausedThen;
   /** Rests, and says until when, so a watcher can show it asleep with a countdown. A change from a person ends the rest at once. */
-  const nap = async (seconds: number, why: string) => {
-    store.appendActivity({ type: "activity", at: opts.now().toISOString(), kind: "wait", text: why, until: new Date(opts.now().getTime() + seconds * 1000).toISOString() });
+  const nap = async (seconds: number, why: string, quiet = false) => {
+    if (seconds <= 0) return; // no rest at all: nothing to show, nothing to wait for
+    if (!quiet) store.appendActivity({ type: "activity", at: opts.now().toISOString(), kind: "wait", text: why, until: new Date(opts.now().getTime() + seconds * 1000).toISOString() });
     const wake = new AbortController();
     const pausedThen = existsSync(join(dir, STATE_DIR, PAUSE_FILE));
     const timer = setInterval(() => nudged(pausedThen) && wake.abort(), 500);
@@ -309,7 +312,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
       if (existsSync(join(dir, STATE_DIR, PAUSE_FILE))) {
         out.line("paused (roboto resume to continue).");
         if (opts.once) return 0;
-        await nap(cfg.tick_seconds, "paused: waiting for `roboto resume`");
+        await nap(Math.max(cfg.tick_seconds, IDLE_FLOOR_SECONDS), "paused: waiting for `roboto resume`");
         continue;
       }
 
@@ -351,7 +354,11 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
       if (opts.once) return outcome.kind === "stopped" ? 1 : 0;
 
       if (outcome.kind === "merged") await nap(cfg.step_delay_seconds, "resting before the next task");
-      else if (outcome.kind === "idle") await nap(cfg.tick_seconds, "nothing to do: checking again soon");
+      else if (outcome.kind === "idle") {
+        // tick_seconds = 0 means "keep looking", not "spin": a short silent pause so the dispatcher is not asked in a tight loop
+        if (cfg.tick_seconds === 0) await nap(IDLE_FLOOR_SECONDS, "", true);
+        else await nap(cfg.tick_seconds, "nothing to do: checking again soon");
+      }
       else if (outcome.code === "budget_day") {
         const wait = secondsUntilReset(opts.now()) + 60;
         out.line(`  waiting ${Math.round(wait / 60)} min for the budget to reset at 00:00 UTC.`);

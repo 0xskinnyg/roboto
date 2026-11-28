@@ -67,7 +67,7 @@ describe("changing roboto.toml in place", () => {
   it("does not save a value the config would reject, or an unknown name", () => {
     const dir = project();
     const before = readFileSync(join(dir, "roboto.toml"), "utf8");
-    expect(() => setConfig(dir, "tick_seconds", "5", NOW(), sink().out)).toThrow(/not saved/); // the minimum is 10
+    expect(() => setConfig(dir, "stall_runs", "0", NOW(), sink().out)).toThrow(/not saved/); // the minimum is 1
     expect(() => setConfig(dir, "base_branch", "dev", NOW(), sink().out)).toThrow(/cannot be changed here/);
     expect(readFileSync(join(dir, "roboto.toml"), "utf8")).toBe(before);
   });
@@ -106,7 +106,7 @@ describe("a running Roboto", () => {
     const t0 = Date.now();
     await runCommand({ dir, once: false, fake: true, now: NOW, signal: ctl.signal, sleep: rests.sleep }, s.out);
     expect(Date.now() - t0).toBeLessThan(6000); // it did not sit out the first rest
-    expect(rests.ms.slice(0, 2)).toEqual([3_600_000, 0]); // the second rest uses the new delay
+    expect(rests.ms.slice(0, 2)).toEqual([3_600_000, 600_000]); // a delay of 0 is no rest at all: the next sleep is the idle wait after T2
     expect(s.text()).toContain("settings reloaded");
     expect(s.text()).toContain("✓ merged T2"); // it carried on at once
   });
@@ -274,4 +274,19 @@ describe("roboto run and roboto start", () => {
       expect(h.out.join("")).toContain("✓ merged T1");
     }
   }, 30_000);
+});
+
+describe("tick_seconds = 0", () => {
+  it("is allowed, and an idle Roboto waits only the short floor, quietly, never 0 (no tight loop)", async () => {
+    const dir = project();
+    setConfig(dir, "tick_seconds", "0", NOW(), sink().out);
+    setConfig(dir, "step_delay_seconds", "0", NOW(), sink().out);
+    const ctl = new AbortController();
+    const s = sink();
+    const rests = restsUntilWoken((n) => { if (n === 1) ctl.abort(); });
+    await runCommand({ dir, once: false, fake: true, now: NOW, signal: ctl.signal, sleep: rests.sleep }, s.out);
+    expect(rests.ms[0]).toBe(5_000);
+    expect(s.text()).not.toContain("checking again soon");
+    expect(s.text()).not.toContain("resting before");
+  });
 });

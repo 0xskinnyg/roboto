@@ -64,7 +64,7 @@ export const ConfigSchema = z
     push_after_merge: z.boolean().default(true),
     /** Rest between tasks. 0 means non-stop: the daily budget is the brake. */
     step_delay_seconds: z.number().int().min(0).default(0),
-    tick_seconds: z.number().int().min(10).default(600),
+    tick_seconds: z.number().int().min(0).default(600), // 0: look again right away (never faster than every 5 s)
     max_review_rounds: z.number().int().min(1).max(10).default(3),
     stall_runs: z.number().int().min(1).default(4),
     /** A step that runs longer than this is aborted, and the run stops with `timeout`. */

@@ -165,7 +165,8 @@ export async function watchCommand(o: WatchOptions): Promise<void> {
   try {
     while (!o.signal.aborted) {
       if (tick % 2 === 0) advance();
-      o.write("\u001b[H" + frame(tick).map((l) => l + "\u001b[K").join("\n") + "\n\u001b[J");
+      // no newline after the last line: at the bottom row it would scroll the screen and leave the top line behind
+      o.write("\u001b[H" + frame(tick).map((l) => l + "\u001b[K").join("\n") + "\u001b[J");
       tick++;
       await o.sleep(FRAME_MS, o.signal);
     }
