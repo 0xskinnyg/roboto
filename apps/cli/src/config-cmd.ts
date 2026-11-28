@@ -53,7 +53,8 @@ export function toTomlValue(key: string, value: string): string {
 
 /** Sets one value in roboto.toml's text and keeps every comment and every other line. */
 export function setTomlValue(text: string, key: string, raw: string): string {
-  const [table, name] = key.includes(".") ? (key.split(".") as [string, string]) : [null, key];
+  const cut = key.lastIndexOf(".");
+  const [table, name] = cut >= 0 ? ([key.slice(0, cut), key.slice(cut + 1)] as [string, string]) : [null, key];
   const lines = text.split("\n");
   let start = 0;
   let end = lines.findIndex((l) => /^\s*\[/.test(l));

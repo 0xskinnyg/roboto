@@ -19,7 +19,22 @@ webhook_env = "ROBOTO_DISCORD_WEBHOOK"
 
 Secrets never go in `roboto.toml`. A named variable that is not set is skipped.
 
-## Discord, with commands
+## Discord, the short way
+
+```
+roboto discord setup
+```
+
+It asks for the bot token (hidden), checks it and the Message Content Intent, prints the invite link (asking only for
+View Channel, Send Messages and Read Message History) and waits for the bot to join, lets you pick the channel, and
+then posts a pairing code: write `!pair <code>` in the channel and you are the owner. No user ids to look up. The token
+goes to `~/.roboto/secrets.env` (mode 600, in a private folder), never into `roboto.toml` or the repository; the toml
+gets only the variable's name, the channel and your id. `roboto discord status` shows what is set without printing the
+token; `roboto discord remove` turns commands off and forgets the token. `--token-env NAME` reads the token from the
+environment instead of asking, `--channel ID` skips the channel question. Make the channel private: anyone who can
+read it sees what Roboto says.
+
+## Discord, with commands (by hand)
 
 Create a bot, invite it to the channel, turn on **Message Content Intent**, and give Roboto its token the same way:
 
