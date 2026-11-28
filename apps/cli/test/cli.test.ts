@@ -48,9 +48,16 @@ describe("starting as a program", () => {
     const main = join(__dirname, "..", "src", "main.ts");
     const link = join(mkdtempSync(join(tmpdir(), "roboto-link-")), "anything.ts");
     symlinkSync(main, link);
-    const r = spawnSync("pnpm", ["exec", "tsx", link, "--version"], { cwd: join(__dirname, "..", "..", ".."), encoding: "utf8" });
+    // Node plus tsx's loader: no pnpm, no shell, no stdin, and a hard time limit,
+    // so a slow machine fails this test instead of hanging the whole suite.
+    const r = spawnSync(process.execPath, ["--import", "tsx", link, "--version"], {
+      cwd: join(__dirname, "..", "..", ".."),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 45_000,
+    });
     expect(r.stdout.trim()).toBe("0.0.1");
-  });
+  }, 60_000);
 });
 
 describe("roboto", () => {
