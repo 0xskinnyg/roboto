@@ -228,7 +228,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     if (dc.allowed_user_ids.length === 0) out.line("  discord: inbound commands are off (set notify.discord.allowed_user_ids to turn them on).");
     else {
       out.line(`  discord: listening in channel ${dc.channel_id} for ${dc.allowed_user_ids.length} allowed user(s).`);
-      void controlLoop({ dir, now: opts.now, fetch: doFetch, token, channelId: dc.channel_id, allowed: new Set(dc.allowed_user_ids), onError: notifyError }, dc.poll_seconds, listen.signal, sleep);
+      void controlLoop({ dir, now: opts.now, fetch: doFetch, token, channelId: dc.channel_id, allowed: new Set(dc.allowed_user_ids), onError: notifyError, log: (l) => note(`  … ${l}`, "info", l) }, dc.poll_seconds, listen.signal, sleep);
     }
   }
   try {

@@ -150,6 +150,22 @@ describe("listening on Discord", () => {
     expect(n.calls.at(-1)!.url).toContain("after=503");
   });
 
+  it("says in the log what it did with each message, never what the message said", async () => {
+    const dir = repo();
+    mkdirSyncCursor(dir, "1");
+    const n = net(() => [m("2", "!status secret-words"), m("3", "!pause", "stranger"), m("4", "", "me"), m("5", "hi", "me"), m("6", "!x", "bot", true)]);
+    const lines: string[] = [];
+    await pollOnce({ ...poll(dir, n, ["me"]), log: (l) => void lines.push(l) });
+    expect(lines).toEqual([
+      "discord: message from me, 20 characters, allowed, a command",
+      "discord: replied",
+      "discord: message from stranger, 6 characters, NOT in allowed_user_ids, ignored, a command",
+      "discord: message from me, 0 characters, allowed, EMPTY (is Message Content Intent on?)",
+      "discord: message from me, 2 characters, allowed, not a command",
+    ]);
+    expect(lines.join("\n")).not.toContain("secret-words");
+  });
+
   it("ignores people who are not on the list, and other bots (including itself)", async () => {
     const dir = repo();
     mkdirSyncCursor(dir, "1");

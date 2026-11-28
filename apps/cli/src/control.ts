@@ -73,6 +73,8 @@ export interface PollDeps extends ControlDeps {
   /** Only these people may command Roboto. */
   allowed: ReadonlySet<string>;
   onError: (e: unknown) => void;
+  /** One line per Discord message handled, for `run.log`. Never the text of a message. */
+  log?: (line: string) => void;
 }
 
 const cursorFile = (dir: string) => join(resolve(dir), STATE_DIR, "discord-cursor");
@@ -103,7 +105,11 @@ export async function pollOnce(d: PollDeps): Promise<number> {
   for (const msg of fresh) {
     // At most once: the cursor moves before the command runs, so a crash never repeats `!pause` or `!ask`.
     writeFileSync(file, msg.id);
-    if (msg.author.bot || !d.allowed.has(msg.author.id)) continue;
+    if (msg.author.bot) continue;
+    const allowed = d.allowed.has(msg.author.id);
+    const isCommand = /^!\w+/.test(msg.content.trim());
+    d.log?.(`discord: message from ${msg.author.id}, ${msg.content.length} characters, ${allowed ? "allowed" : "NOT in allowed_user_ids, ignored"}, ${isCommand ? "a command" : msg.content.length === 0 ? "EMPTY (is Message Content Intent on?)" : "not a command"}`);
+    if (!allowed) continue;
     let reply: string | null;
     try {
       reply = handleCommand(msg.content, d);
@@ -114,6 +120,7 @@ export async function pollOnce(d: PollDeps): Promise<number> {
     ran++;
     try {
       await bot.say(reply);
+      d.log?.("discord: replied");
     } catch (e) {
       d.onError(e);
     }
