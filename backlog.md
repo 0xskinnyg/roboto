@@ -64,7 +64,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Document and test `roboto mcp serve` (stdio): exposes `status`, `tasks`, `ask` and `answer_decision` so any MCP
   client (Claude Code, the owner's other agents) can talk to a running Roboto the way the Discord commands do.
   Same permissions as the Discord `allowed_user_ids` model: off unless enabled in the config.
-- [!] S14 `roboto ps` (after: S13)
+- [ ] S14 `roboto ps` (after: S13)
   Roboto: it was not approved after 3 rounds. Last feedback: 1. Once the scope is fixed, wire `run.ts` and `instance.ts`. Register on start. Refresh on the existing 30-second heartbeat with the current task and today's spend. Unregister on exit and on signals, passing the pid. Every call must stay best-effort. 2. Add the `ps` command in `commands.ts` and `main.ts`. It prints one line per live instance with workspace, task and today's spend, or a "no instances" line. It takes `home` as a parameter and uses a real `pidAlive` only at the CLI edge. 3. Add `apps/cli/test/ps.test.ts` with a temp home and a fake `pidAlive`. Cover register, list, stale entries dropped and their files removed, damaged files removed, unregister (including the pid-mismatch no-op), a failed write returning false without throwing, and the `ps` output. Nothing may touch the real `~/.roboto`. 4. Run `pnpm typecheck && pnpm test && pnpm build && node apps/cli/dist/roboto.mjs --version`, then commit with `feat(cli): roboto ps`. (branch roboto/s14-roboto-ps-11281957)
   Each instance adds itself to `~/.roboto/instances/<hash of path>.json` (path, pid, started, heartbeat) and
   removes itself on exit. `roboto ps` lists the live ones, dropping stale entries, with the workspace, the
@@ -124,7 +124,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   access, putting ANTHROPIC_API_KEY in the environment file, running `roboto doctor`, and starting the
   service. Add a test that the unit file has the expected keys.
 - [!] S11 A read-only HTTP API
-  Roboto stopped on a guard: the attempt touched backlog.md (protected). Branch roboto/s11-a-read-only-http-api-11281646 is kept. Reword so the change does not need backlog.md, then set back to [ ].
+  Waiting for the wide write scope: a new `apps/api` needs its own package.json and tsconfig, which the executor may not write yet. Do not edit backlog.md; Roboto marks tasks itself.
   Create `apps/api` with Hono: `GET /api/v1/status`, `GET /api/v1/events?limit=`, `GET /api/v1/runs`,
   reading the project's `.roboto/` files through the same store code the CLI uses (move `FileStore` to a
   shared package if needed). Test with `app.request`. No auth yet; bind to 127.0.0.1 by default.
