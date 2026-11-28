@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseBacklog, ready } from "@roboto/core";
 import { DISCORD_API, DiscordBot, discordHeaders, type Fetch } from "./channels.js";
-import { status, STATE_DIR, loadConfig } from "./commands.js";
+import { STATE_DIR, loadConfig } from "./commands.js";
+import { status } from "./status.js";
 import { appendInbox } from "./inbox.js";
 import { pause, resume } from "./pause.js";
 

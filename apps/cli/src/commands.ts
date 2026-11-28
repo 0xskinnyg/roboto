@@ -1,8 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { checkBudget, dayKey, secondsUntilReset } from "@roboto/core";
 import { ConfigError, DEFAULT_CONFIG_TOML, parseConfig, type RobotoConfig } from "@roboto/shared";
-import { FileStore } from "./store.js";
 import { SPIDER_TINY } from "./spiders.js";
 
 export const CONFIG_FILE = "roboto.toml";
@@ -56,30 +54,4 @@ export function init(target: string, out: Out): void {
   const hidden = excludeFromGit(dir);
   out.line(`   state folder: ${join(dir, STATE_DIR)}${hidden ? " (hidden from git through .git/info/exclude, so your tree stays clean)" : " (add it to .gitignore: it holds events and costs)"}`);
   out.line("   next: edit the [checks] commands, then `roboto status`.");
-}
-
-/** roboto status: what Roboto knows about a repository. No runs exist yet (M1), so spend is zero. */
-export function status(target: string, now: Date, out: Out): void {
-  const dir = resolve(target);
-  const cfg = loadConfig(dir);
-  const store = new FileStore(dir);
-  const spent = store.spentOn(dayKey(now));
-  const verdict = checkBudget({ spentTodayUsd: spent, capUsd: cfg.budget.daily_usd });
-  out.line(`project      ${dir}`);
-  out.line(`base branch  ${cfg.base_branch}${cfg.push_after_merge ? " (pushes after merge)" : " (no push)"}`);
-  out.line(`pacing       a step every ${cfg.step_delay_seconds}s, review rounds up to ${cfg.max_review_rounds}`);
-  out.line(`checks       ${cfg.checks.commands.length ? cfg.checks.commands.join("  &&  ") : "none set"}`);
-  out.line(
-    `budget       $${spent.toFixed(2)} of $${cfg.budget.daily_usd.toFixed(2)} on ${dayKey(now)} UTC` +
-      (verdict.ok ? ` ($${verdict.remainingUsd.toFixed(2)} left, resets in ${Math.round(secondsUntilReset(now) / 3600)}h)` : " (spent)"),
-  );
-  const roles = ["dispatcher", "executor", "observer"].map((r) => {
-    const o = cfg.roles[r as "dispatcher"];
-    return `${r} ${o?.provider ?? "claude"}${o?.model ? `/${o.model}` : ""}`;
-  });
-  out.line(`roles        ${roles.join(", ")}${Object.keys(cfg.roles).length ? "" : " (agent files' defaults)"}`);
-  const steps = store.ledger();
-  const last = steps.at(-1);
-  out.line(last ? `last step    ${last.role}, ${last.outcome}, $${last.costUsd.toFixed(4)}, ${last.at} (${steps.length} steps in all)` : "steps        none yet. Try: roboto step --agent dispatcher --prompt \"...\" (add --fake to try it free)");
-  out.line("pipeline     dispatch, execute, review and merge arrive in milestone M2 (SPEC.md section 14).");
 }

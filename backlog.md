@@ -6,7 +6,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 (the order is the priority), in your own commit.
 
 ## Next
-- [ ] S1 `roboto status` shows the backlog and the pause state
+- [x] S1 `roboto status` shows the backlog and the pause state
   Add to `roboto status` (apps/cli/src/commands.ts): a `backlog` line with the counts of open, done and
   human tasks read from the project's backlog file (use `parseBacklog` from @roboto/core; no line when the
   file is missing), and a line saying `PAUSED` when `.roboto/PAUSE` exists. Test both with the existing
@@ -55,7 +55,8 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Create `apps/api` with Hono: `GET /api/v1/status`, `GET /api/v1/events?limit=`, `GET /api/v1/runs`,
   reading the project's `.roboto/` files through the same store code the CLI uses (move `FileStore` to a
   shared package if needed). Test with `app.request`. No auth yet; bind to 127.0.0.1 by default.
-- [ ] S13 One instance per workspace (after: S1)
+- [x] S12 Tokens in the ledger
+- [x] S13 One instance per workspace (after: S1)
   `roboto run` takes a lock in `.roboto/instance.lock` (process id and a heartbeat time rewritten every
   30 seconds). A second `roboto run` in the same workspace exits with "already running (pid N)"; a lock whose
   heartbeat is older than 2 minutes, or whose process is gone, is taken over. Pure lock rules in

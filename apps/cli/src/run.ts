@@ -20,6 +20,7 @@ import { loadConfig, excludeFromGit, STATE_DIR, type Out } from "./commands.js";
 import { buildNotifier, realExec, type ExecFn, type Fetch } from "./channels.js";
 import { controlLoop } from "./control.js";
 import { takeInbox } from "./inbox.js";
+import { acquireLock, heartbeatEveryMs, realPidAlive, type PidAlive } from "./instance.js";
 import { PAUSE_FILE } from "./pause.js";
 import { ShellChecks } from "./checks.js";
 import { DemoAgent } from "./demo-agent.js";
@@ -45,6 +46,9 @@ export interface RunOptions {
   env?: NodeJS.ProcessEnv;
   fetch?: Fetch;
   notifyExec?: ExecFn;
+  /** Replaced in tests. */
+  pid?: number;
+  pidAlive?: PidAlive;
 }
 
 export const realSleep = (ms: number, signal: AbortSignal) =>
@@ -135,6 +139,11 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     out.line(`  inbox: ${what}`);
   };
 
+  // One instance per workspace: a second start says who is running instead of competing for the same repository.
+  const lock = acquireLock(dir, opts.now(), opts.pid ?? process.pid, opts.pidAlive ?? realPidAlive);
+  const beat = setInterval(() => lock.beat(opts.now()), heartbeatEveryMs);
+  beat.unref();
+
   // Listening for commands is opt-in twice: a bot and a channel, and a list of people allowed to speak.
   const listen = new AbortController();
   const stopListening = () => listen.abort();
@@ -151,6 +160,8 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   try {
     return await loop();
   } finally {
+    clearInterval(beat);
+    lock.release();
     listen.abort();
     opts.signal.removeEventListener("abort", stopListening);
   }

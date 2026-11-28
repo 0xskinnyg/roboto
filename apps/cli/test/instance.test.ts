@@ -1,0 +1,152 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { DemoAgent } from "../src/demo-agent.js";
+import { acquireLock, instanceView } from "../src/instance.js";
+import { run, type Env } from "../src/main.js";
+import { runCommand } from "../src/run.js";
+
+const NOW = new Date("2026-11-27T12:00:00Z");
+const git = (cwd: string, ...a: string[]) => execFileSync("git", a, { cwd, encoding: "utf8" }).trim();
+const lockFile = (dir: string) => join(dir, ".roboto", "instance.lock");
+
+function repo() {
+  const dir = mkdtempSync(join(tmpdir(), "roboto-inst-"));
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.name", "T");
+  git(dir, "config", "user.email", "t@example.com");
+  writeFileSync(join(dir, "roboto.toml"), "push_after_merge = false\n");
+  writeFileSync(join(dir, "backlog.md"), "# Backlog\n- [ ] T1 First\n- [ ] T2 Second\n");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "chore: start");
+  return dir;
+}
+
+describe("the workspace lock", () => {
+  it("is taken, refused to a second instance, and released", () => {
+    const dir = repo();
+    const a = acquireLock(dir, NOW, 100, () => true);
+    expect(() => acquireLock(dir, NOW, 200, () => true)).toThrow(/already running in this workspace \(pid 100/);
+    a.release();
+    expect(existsSync(lockFile(dir))).toBe(false);
+    acquireLock(dir, NOW, 200, () => true).release();
+  });
+  it("is taken over when its owner crashed", () => {
+    const dir = repo();
+    acquireLock(dir, NOW, 100, () => true); // never released: a crash
+    const b = acquireLock(dir, NOW, 200, (pid) => pid !== 100);
+    expect(JSON.parse(readFileSync(lockFile(dir), "utf8")).pid).toBe(200);
+    b.release();
+  });
+  it("is not taken from a live instance whose heartbeat lapsed a little", () => {
+    const dir = repo();
+    const a = acquireLock(dir, NOW, 100, () => true);
+    a.beat(new Date("2026-11-27T12:01:00Z"));
+    expect(() => acquireLock(dir, new Date("2026-11-27T12:02:30Z"), 200, () => true)).toThrow(/already running/);
+  });
+  it("a release never removes a lock someone else took over", () => {
+    const dir = repo();
+    const a = acquireLock(dir, NOW, 100, () => true);
+    writeFileSync(lockFile(dir), JSON.stringify({ pid: 300, startedAt: NOW.toISOString(), heartbeatAt: NOW.toISOString() }));
+    a.release();
+    expect(existsSync(lockFile(dir))).toBe(true);
+  });
+  it("a heartbeat rewrites the time", () => {
+    const dir = repo();
+    const a = acquireLock(dir, NOW, 100, () => true);
+    a.beat(new Date("2026-11-27T12:00:30Z"));
+    expect(JSON.parse(readFileSync(lockFile(dir), "utf8")).heartbeatAt).toBe("2026-11-27T12:00:30.000Z");
+  });
+});
+
+describe("roboto run and the lock", () => {
+  const base = (dir: string, extra = {}) => ({ dir, once: true, fake: true, now: () => NOW, sleep: async () => {}, runner: new DemoAgent(), signal: new AbortController().signal, ...extra });
+  const out = { line: () => {} };
+
+  it("refuses to start twice in one workspace, and does not touch the first instance's lock", async () => {
+    const dir = repo();
+    acquireLock(dir, NOW, 4242, () => true);
+    await expect(runCommand(base(dir, { pidAlive: () => true }), out)).rejects.toThrow(/already running in this workspace \(pid 4242/);
+    expect(JSON.parse(readFileSync(lockFile(dir), "utf8")).pid).toBe(4242);
+    expect(git(dir, "log", "--oneline")).not.toContain("Merge");
+  });
+  it("takes over a crashed instance's lock, and leaves no lock behind when it stops", async () => {
+    const dir = repo();
+    acquireLock(dir, NOW, 4242, () => true);
+    expect(await runCommand(base(dir, { pid: 5000, pidAlive: (p: number) => p !== 4242 }), out)).toBe(0);
+    expect(existsSync(lockFile(dir))).toBe(false);
+  });
+  it("releases the lock even when the run fails to start", async () => {
+    const dir = repo();
+    writeFileSync(join(dir, "roboto.toml"), "this is not = valid [");
+    await expect(runCommand(base(dir), out)).rejects.toThrow();
+    expect(existsSync(lockFile(dir))).toBe(false);
+  });
+});
+
+describe("roboto status says whether Roboto is running", () => {
+  const harness = (color: boolean) => {
+    const out: string[] = [];
+    const io: Env = { stdout: { write: (s) => out.push(s), isTTY: color }, stderr: { write: () => {} }, env: color ? { FORCE_COLOR: "1" } : {}, now: () => NOW, pidAlive: (p) => p === 100 };
+    return { io, text: () => out.join("") };
+  };
+  const GREEN = "\u001b[32m";
+  const RED = "\u001b[31m";
+
+  it("not running, running, paused", async () => {
+    const dir = repo();
+    let h = harness(false);
+    await run(["status", dir], h.io);
+    expect(h.text()).toMatch(/state\s+○ not running/);
+
+    acquireLock(dir, NOW, 100, () => true);
+    h = harness(false);
+    await run(["status", dir], h.io);
+    expect(h.text()).toMatch(/state\s+● RUNNING\s+pid 100/);
+
+    await run(["pause", dir], harness(false).io);
+    h = harness(false);
+    await run(["status", dir], h.io);
+    expect(h.text()).toMatch(/state\s+● PAUSED\s+\(pid 100 is waiting/);
+  });
+
+  it("running is green and paused is red, when color is on", async () => {
+    const dir = repo();
+    acquireLock(dir, NOW, 100, () => true);
+    let h = harness(true);
+    await run(["status", dir], h.io);
+    expect(h.text()).toContain(`${GREEN}● RUNNING\u001b[0m`);
+    await run(["pause", dir], harness(true).io);
+    h = harness(true);
+    await run(["status", dir], h.io);
+    expect(h.text()).toContain(`${RED}● PAUSED\u001b[0m`);
+  });
+
+  it("no color codes when color is off", async () => {
+    const dir = repo();
+    acquireLock(dir, NOW, 100, () => true);
+    const h = harness(false);
+    await run(["status", dir], h.io);
+    expect(h.text()).not.toContain("\u001b[");
+  });
+
+  it("a dead owner does not count as running, and the backlog is summarised", async () => {
+    const dir = repo();
+    acquireLock(dir, NOW, 999, () => true);
+    const h = harness(false);
+    await run(["status", dir], h.io);
+    expect(h.text()).toMatch(/○ not running/);
+    expect(h.text()).toMatch(/backlog\s+2 open, 0 done, 0 need you/);
+    expect(instanceView(dir, NOW, () => false).running).toBe(false);
+  });
+
+  it("with no backlog, says Roboto will plan one", async () => {
+    const dir = repo();
+    git(dir, "rm", "-q", "backlog.md");
+    const h = harness(false);
+    await run(["status", dir], h.io);
+    expect(h.text()).toContain("Roboto plans one from the repository");
+  });
+});

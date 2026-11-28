@@ -11,3 +11,4 @@ export * from "./cost.js";
 export * from "./router.js";
 export * from "./notify.js";
 export * from "./inbox.js";
+export * from "./lock.js";

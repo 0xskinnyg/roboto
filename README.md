@@ -52,7 +52,7 @@ Without installing: `pnpm install && pnpm roboto status <repo>`.
 | `roboto init [dir]` | Writes `roboto.toml` and a `.roboto/` state folder in a git repository |
 | `roboto doctor [dir]` | Checks the machine can run Roboto on its own: git identity, remote, push access, GitHub and Anthropic credentials. Prints the fix for each failure |
 | `roboto step [dir] -p "..."` | Runs one agent (`-a dispatcher\|executor\|observer`) on the repo once; records events and cost. `--fake` runs a scripted agent that costs nothing |
-| `roboto status [dir]` | Shows the repo's config, today's budget and runs |
+| `roboto status [dir]` | Shows whether Roboto is running (green) or paused (red), the repo's config, roles, backlog, today's budget and last step |
 | `roboto run [dir]` | Develops the repo from its `backlog.md`, one reviewed task at a time: worktree, checks, review, merge, push. `--once` does one run, `--fake` uses a demo agent |
 | `roboto models [set\|reset]` | See and change each role's provider and model, e.g. `roboto models set executor codex/<model>` |
 | `roboto ask "..."` | Adds a task at the top of the backlog before the next run (also `!ask` from Discord) |

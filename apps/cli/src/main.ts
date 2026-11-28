@@ -1,7 +1,8 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Command, CommanderError } from "commander";
-import { UserError, init, status } from "./commands.js";
+import { UserError, init } from "./commands.js";
+import { status } from "./status.js";
 import type { AgentRunner } from "@roboto/core";
 import { doctor, realExec, type Exec } from "./doctor.js";
 import { pause, resume, runCommand } from "./run.js";
@@ -29,6 +30,8 @@ export interface Env {
   /** Discord and other HTTP; defaults to the real network. Tests pass a fake. */
   fetch?: Fetch;
   notifyExec?: ExecFn;
+  /** Whether a process id is alive; defaults to the real machine. */
+  pidAlive?: (pid: number) => boolean;
 }
 
 /** Runs the CLI; returns the exit code. Everything it touches comes in through `io`, so tests can drive it. */
@@ -60,7 +63,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
     .command("status")
     .description("Show a repository's Roboto config, budget and runs")
     .argument("[dir]", "the repository", ".")
-    .action((dir: string) => status(dir, io.now(), out));
+    .action((dir: string) => status(dir, io.now(), out, { paint: c, alive: io.pidAlive }));
 
   program
     .command("step")
@@ -96,7 +99,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
       process.once("SIGINT", onSig);
       process.once("SIGTERM", onSig);
       try {
-        const code = await runCommand({ dir, once: Boolean(o.once), fake: Boolean(o.fake), now: io.now, sleep: io.sleep, runner: io.runner, agentsDir: io.agentsDir, signal: abort.signal, env: io.env, fetch: io.fetch, notifyExec: io.notifyExec }, out);
+        const code = await runCommand({ dir, once: Boolean(o.once), fake: Boolean(o.fake), now: io.now, sleep: io.sleep, runner: io.runner, agentsDir: io.agentsDir, signal: abort.signal, env: io.env, fetch: io.fetch, notifyExec: io.notifyExec, pidAlive: io.pidAlive }, out);
         if (code) process.exitCode = code;
       } finally {
         process.removeListener("SIGINT", onSig);

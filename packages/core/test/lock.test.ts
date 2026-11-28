@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+import { lockState, parseLock, renderLock, type LockInfo } from "../src/index.js";
+
+const NOW = new Date("2026-11-27T12:00:00Z");
+const info = (heartbeatAt: string): LockInfo => ({ pid: 42, startedAt: "2026-11-27T10:00:00Z", heartbeatAt });
+const alive = () => true;
+
+describe("lockState", () => {
+  it("no lock is free", () => expect(lockState(null, NOW, alive)).toEqual({ state: "free" }));
+  it("a fresh heartbeat from a live process is held", () => {
+    expect(lockState(info("2026-11-27T11:59:45Z"), NOW, alive).state).toBe("held");
+  });
+  it("a process that is gone leaves a stale lock, however fresh the heartbeat", () => {
+    expect(lockState(info("2026-11-27T11:59:59Z"), NOW, () => false)).toMatchObject({ state: "stale", why: "process 42 is gone" });
+  });
+  it("a heartbeat older than two minutes is stale, even from a live process id (reused or hung)", () => {
+    expect(lockState(info("2026-11-27T11:57:00Z"), NOW, alive)).toMatchObject({ state: "stale", why: "no heartbeat for 180s" });
+    expect(lockState(info("2026-11-27T11:58:00Z"), NOW, alive).state).toBe("held"); // exactly two minutes: still held
+  });
+  it("a heartbeat that cannot be read is stale", () => {
+    expect(lockState(info("not a date"), NOW, alive).state).toBe("stale");
+  });
+});
+
+describe("lock file", () => {
+  it("round-trips, and damage means no lock", () => {
+    const i = info("2026-11-27T11:59:45Z");
+    expect(parseLock(renderLock(i))).toEqual(i);
+    for (const bad of ["", "{", "[]", '{"pid":"x"}', '{"pid":1}']) expect(parseLock(bad)).toBeNull();
+  });
+});
