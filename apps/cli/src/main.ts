@@ -1,4 +1,5 @@
-import { realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command, CommanderError } from "commander";
 import { UserError, init } from "./commands.js";
@@ -12,7 +13,13 @@ import { resetModel, setModel, showModels } from "./models.js";
 import type { ExecFn, Fetch } from "./channels.js";
 import { stepCommand } from "./step.js";
 import { logsCommand } from "./logs.js";
+import { setConfig, showConfig } from "./config-cmd.js";
+import { stopCommand } from "./stop.js";
+import { RUN_LOG, detachRun, waitForInstance } from "./detach.js";
+import { instanceView, realPidAlive } from "./instance.js";
 import { banner, color, crowd, wantsColor } from "./spiders.js";
+
+const readTail = (file: string, chars: number): string => (existsSync(file) ? readFileSync(file, "utf8").slice(-chars).trim() : "");
 
 export const VERSION = "0.0.1";
 
@@ -34,6 +41,8 @@ export interface Env {
   notifyExec?: ExecFn;
   /** Whether a process id is alive; defaults to the real machine. */
   pidAlive?: (pid: number) => boolean;
+  /** Starts `roboto run` in the background; defaults to a real detached process. Tests pass a fake. */
+  detach?: (args: { dir: string; fake: boolean }) => void;
   /** The terminal width, for `watch`. */
   columns?: () => number;
 }
@@ -142,7 +151,37 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
           if (code) process.exitCode = code;
           return;
         }
-        // The orchestrator and the picture in one process: the picture ends when the run does.
+        if (!o.once) {
+          // Roboto runs as its own process; this terminal only looks at it, so Ctrl-C cannot pause or stop it.
+          const alive = io.pidAlive ?? realPidAlive;
+          if (instanceView(dir, io.now(), alive).running) out.line("Roboto is already running here; showing it.");
+          else {
+            (io.detach ?? detachRun)({ dir, fake: Boolean(o.fake) });
+            const wait = (ms: number) => (io.sleep ?? realSleep)(ms, abort.signal);
+            if (!(await waitForInstance(dir, io.now, alive, 15_000, wait))) {
+              out.line("Roboto did not start. What it said:");
+              out.line(readTail(join(resolve(dir), ".roboto", RUN_LOG), 1500) || "(nothing; look at .roboto/run.log)");
+              process.exitCode = 1;
+              return;
+            }
+          }
+          await watchCommand({
+            dir,
+            now: io.now,
+            signal: abort.signal,
+            sleep: io.sleep ?? realSleep,
+            write: (s) => void io.stdout.write(s),
+            paint: c,
+            animate: true,
+            width: () => io.columns?.() ?? 80,
+            pidAlive: io.pidAlive,
+            footer: () => "Ctrl-C leaves; Roboto keeps running. `roboto stop` stops it, `roboto pause` pauses it.",
+          });
+          const v = instanceView(dir, io.now(), alive);
+          out.line(v.running ? `Roboto keeps running (pid ${v.pid}). roboto watch: look again · roboto stop: stop it · roboto pause: pause it · roboto config: change settings.` : "Roboto has stopped.");
+          return;
+        }
+        // One run, with the picture in the same process: the picture ends when the run does.
         const done = new AbortController();
         const running = go().finally(() => done.abort());
         const picture = watchCommand({
@@ -226,6 +265,22 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
       appendInbox(o.dir, text.join(" "));
       out.line("queued. A running `roboto run` adds it to the backlog before its next run.");
     });
+
+  const config = program.command("config").description("See and change settings while Roboto runs (a running Roboto reads them at once)");
+  config.option("-d, --dir <dir>", "the repository", ".").action((o: { dir: string }) => showConfig(o.dir, out));
+  config
+    .command("set")
+    .description("Change a setting, e.g. roboto config set step_delay_seconds 0")
+    .argument("<name>", "for example step_delay_seconds, tick_seconds, budget.daily_usd")
+    .argument("<value>", "a number, true/false, or a time such as 30m, 2h, now")
+    .action((name: string, value: string, _o: unknown, cmd: Command) => setConfig(cmd.optsWithGlobals().dir as string, name, value, io.now(), out, io.pidAlive));
+
+  program
+    .command("stop")
+    .description("Stop Roboto after the task it is on (--now: at once). Ctrl-C in `run --watch` only leaves the view")
+    .argument("[dir]", "the repository", ".")
+    .option("--now", "do not wait for the current task")
+    .action((dir: string, o: { now?: boolean }) => stopCommand(dir, { now: Boolean(o.now) }, io.now(), out, io.pidAlive));
 
   program.command("pause").description("Stop starting new runs").argument("[dir]", "the repository", ".").action((dir: string) => pause(dir, out));
   program.command("resume").description("Lift a pause").argument("[dir]", "the repository", ".").action((dir: string) => resume(dir, out));

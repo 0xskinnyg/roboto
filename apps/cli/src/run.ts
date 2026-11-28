@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   dayKey,
@@ -30,6 +30,8 @@ import { loadAgent, bundledAgentsDir, show } from "./step.js";
 import { FileStore } from "./store.js";
 
 export { PAUSE_FILE, pause, resume } from "./pause.js";
+import { WAKE_FILE } from "./config-cmd.js";
+import { STOP_FILE, clearStop } from "./stop.js";
 
 export interface RunOptions {
   dir: string;
@@ -81,11 +83,14 @@ function readReadme(dir: string): string {
 /** roboto run: develop the repository from its backlog, one task at a time, until stopped. Returns the exit code. */
 export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   const dir = resolve(opts.dir);
-  const cfg = loadConfig(dir);
+  let cfg = loadConfig(dir);
   excludeFromGit(dir);
+  clearStop(dir); // a stop asked for before this start is not for this run
+  rmWake(dir);
   const store = new FileStore(dir);
   const agentDirs = [opts.agentsDir ?? join(dir, STATE_DIR, "agents"), bundledAgentsDir()];
-  const specs = { dispatcher: loadAgent("dispatcher", agentDirs, cfg.roles), executor: loadAgent("executor", agentDirs, cfg.roles), observer: loadAgent("observer", agentDirs, cfg.roles), planner: loadAgent("planner", agentDirs, cfg.roles) };
+  const loadSpecs = () => ({ dispatcher: loadAgent("dispatcher", agentDirs, cfg.roles), executor: loadAgent("executor", agentDirs, cfg.roles), observer: loadAgent("observer", agentDirs, cfg.roles), planner: loadAgent("planner", agentDirs, cfg.roles) });
+  const specs = loadSpecs();
   const runner = opts.runner ?? (opts.fake ? new DemoAgent() : await realRunner(cfg));
   const sleep = opts.sleep ?? realSleep;
   const env = opts.env ?? process.env;
@@ -141,13 +146,50 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     out.line(line);
     store.appendActivity({ type: "activity", at: opts.now().toISOString(), kind, text, ...(until ? { until: until.toISOString() } : {}) });
   };
-  /** Rests, and says until when, so a watcher can show it asleep with a countdown. */
+  /** Reads roboto.toml again. A broken edit is reported and the settings in use stay. */
+  const configFile = join(dir, "roboto.toml");
+  const stamp = () => (existsSync(configFile) ? `${statSync(configFile).mtimeMs}:${statSync(configFile).size}` : "");
+  let seen = stamp();
+  const reload = () => {
+    seen = stamp();
+    rmWake(dir);
+    try {
+      const next = loadConfig(dir);
+      const before = `${cfg.step_delay_seconds}s rest, $${cfg.budget.daily_usd}/day`;
+      cfg = next;
+      Object.assign(config, {
+        maxReviewRounds: cfg.max_review_rounds,
+        stallRuns: cfg.stall_runs,
+        dailyUsd: cfg.budget.daily_usd,
+        pushAfterMerge: cfg.push_after_merge,
+        setup: cfg.checks.setup,
+        checks: cfg.checks.commands,
+        protectedGlobs: cfg.guard.protected,
+      });
+      Object.assign(specs, loadSpecs());
+      note(`  … settings reloaded (${before} → ${cfg.step_delay_seconds}s rest, $${cfg.budget.daily_usd}/day)`, "info", "settings reloaded from roboto.toml");
+    } catch (e) {
+      note(`  … roboto.toml changed but is not valid, so the old settings stay: ${e instanceof Error ? e.message : String(e)}`, "info", "roboto.toml is not valid: keeping the old settings");
+    }
+  };
+  /** Something a person did that should end a rest now: a settings change, `roboto config set`, a stop, a pause or a resume. */
+  const nudged = (pausedThen: boolean) =>
+    stamp() !== seen || existsSync(join(dir, STATE_DIR, WAKE_FILE)) || existsSync(join(dir, STATE_DIR, STOP_FILE)) || existsSync(join(dir, STATE_DIR, PAUSE_FILE)) !== pausedThen;
+  /** Rests, and says until when, so a watcher can show it asleep with a countdown. A change from a person ends the rest at once. */
   const nap = async (seconds: number, why: string) => {
     store.appendActivity({ type: "activity", at: opts.now().toISOString(), kind: "wait", text: why, until: new Date(opts.now().getTime() + seconds * 1000).toISOString() });
-    await sleep(seconds * 1000, opts.signal);
+    const wake = new AbortController();
+    const pausedThen = existsSync(join(dir, STATE_DIR, PAUSE_FILE));
+    const timer = setInterval(() => nudged(pausedThen) && wake.abort(), 500);
+    try {
+      await sleep(seconds * 1000, AbortSignal.any([opts.signal, wake.signal]));
+    } finally {
+      clearInterval(timer);
+    }
+    if ((!opts.signal.aborted && stamp() !== seen) || existsSync(join(dir, STATE_DIR, WAKE_FILE))) reload();
   };
   out.line(`roboto run ${dir}${opts.fake ? " (demo agent: nothing is sent to Anthropic)" : ""}`);
-  out.line(`  one step about every ${cfg.step_delay_seconds}s, daily budget $${cfg.budget.daily_usd.toFixed(2)}, ${cfg.push_after_merge ? "pushes after every merge" : "no push"}. Ctrl-C stops after the current step.`);
+  out.line(`  one step about every ${cfg.step_delay_seconds}s, daily budget $${cfg.budget.daily_usd.toFixed(2)}, ${cfg.push_after_merge ? "pushes after every merge" : "no push"}. Ctrl-C stops after the current step; \`roboto stop\` from another terminal does too.`);
 
   /** What a person sent (`roboto ask`, Discord) becomes backlog tasks, committed so the tree stays clean. */
   const applyInbox = async () => {
@@ -196,6 +238,12 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
         out.line("stopped.");
         return 0;
       }
+      if (clearStop(dir)) {
+        out.line("stopped by `roboto stop`.");
+        note("  … stopped by `roboto stop`", "result", "stopped by `roboto stop`");
+        return 0;
+      }
+      if (stamp() !== seen) reload();
       await applyInbox();
       if (existsSync(join(dir, STATE_DIR, PAUSE_FILE))) {
         out.line("paused (roboto resume to continue).");
@@ -237,3 +285,11 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     }
   }
 }
+
+const rmWake = (dir: string) => {
+  try {
+    unlinkSync(join(dir, STATE_DIR, WAKE_FILE));
+  } catch {
+    /* nothing to remove */
+  }
+};
