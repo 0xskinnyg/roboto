@@ -37,7 +37,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   deleting the base branch, `rm -rf` outside the working directory, package publishing, `git config`, and
   reading `~/.ssh` or `~/.config/gh`. Plain `git push` is allowed. Wire it in `buildOptions`. Unit-test each
   rule with commands that should and should not match.
-- [ ] S8 The agent's environment has no git or GitHub credentials
+- [x] S8 The agent's environment has no git or GitHub credentials
   In packages/sdk-runner add `agentEnv(env)`, returning `env` without GH_TOKEN, GITHUB_TOKEN, NPM_TOKEN,
   SSH_AUTH_SOCK and any variable ending in `_SECRET` or `_PASSWORD`. Keep ANTHROPIC_API_KEY: the SDK needs it.
   Use it in `buildOptions`. Test it.
