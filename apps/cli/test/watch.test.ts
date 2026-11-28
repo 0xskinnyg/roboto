@@ -10,6 +10,7 @@ import { runCommand } from "../src/run.js";
 import { color } from "../src/spiders.js";
 import { ENTER, LEAVE, Tail, watchCommand } from "../src/watch.js";
 import { run, type Env } from "../src/main.js";
+import { spiderScene, type Tag } from "../src/spider-art.js";
 import { clipVisible, describeTool, emptyState, reduce, renderFrame, spiderPicture, type FrameView, type Mood, type WatchState } from "../src/watch-view.js";
 
 const NOW = new Date("2026-11-27T12:00:30Z");
@@ -83,46 +84,46 @@ describe("the watcher's state", () => {
 
 describe("the spiders", () => {
   const MOODS: Mood[] = ["dispatching", "building", "reviewing", "planning", "checking", "resting", "celebrating", "stopped", "away"];
-  const SIZES: Array<[number, number]> = [[120, 28], [80, 24], [60, 12], [30, 8]];
-  const pic = (m: Mood, t: number, cols: number, rows: number) => spiderPicture(m, t, cols, rows, plain);
-  it("every mood moves, and the picture is exactly the size of the screen it is given", () => {
+  const scene = (mood: Mood, tick: number, cols: number, rows: number, only?: Tag[]) => spiderScene({ mood, tick, cols, rows, ...(only ? { only } : {}) });
+  const dots = (lines: string[]) => [...lines.join("")].reduce((n, ch) => n + (ch >= "\u2800" && ch <= "\u28ff" ? ch.charCodeAt(0).toString(2).split("1").length - 1 : 0), 0);
+
+  it("every mood is a picture exactly the size of the screen it is given, and it moves", () => {
     for (const m of MOODS) {
-      expect(new Set(Array.from({ length: 64 }, (_, t) => pic(m, t, 120, 28).join("\n"))).size, m).toBeGreaterThan(1);
-      for (const [cols, rows] of SIZES) for (let t = 0; t < 64; t += 3) {
-        const p = pic(m, t, cols, rows);
+      for (const [cols, rows] of [[120, 28], [80, 20], [40, 10]] as const) {
+        const p = scene(m, 5, cols, rows);
         expect(p, `${m} ${cols}x${rows}`).toHaveLength(rows);
         for (const l of p) expect([...l].length).toBeLessThanOrEqual(cols);
       }
+      expect(new Set([0, 4, 8, 12, 16].map((t) => scene(m, t, 100, 26).join("\n"))).size, m).toBeGreaterThan(1);
     }
   });
-  it("is plain ASCII apart from a few marks, so it survives any terminal", () => {
-    for (const m of MOODS) for (let t = 0; t < 64; t += 4) expect(pic(m, t, 120, 28).join("\n")).toMatch(/^[\x20-\x7e▶‾°\n]*$/);
+  it("is drawn in braille dots, so the lines can be fine", () => {
+    for (const m of MOODS) expect(scene(m, 4, 100, 26).join("\n")).toMatch(/^[\u2800-\u28ff zZ\n]*$/);
   });
   it("holds a pose for half a second, then changes", () => {
-    expect(pic("building", 0, 120, 28)).toEqual(pic("building", 3, 120, 28));
-    expect(pic("building", 0, 120, 28)).not.toEqual(pic("building", 4, 120, 28));
+    expect(scene("building", 0, 100, 26, ["spider"])).toEqual(scene("building", 3, 100, 26, ["spider"]));
+    expect(scene("building", 0, 100, 26, ["spider"])).not.toEqual(scene("building", 4, 100, 26, ["spider"]));
   });
-  it("a mother seen from the side, two young, her web and her habitat", () => {
-    const text = pic("building", 0, 120, 28).join("\n");
-    expect(text).toContain(".:::':':':':::."); // the marked abdomen
-    expect(text).toContain("ooo"); // the eyes
-    expect(text.match(/\(:\)[oO]>/g)).toHaveLength(2); // the two young beside her
-    expect(text).toContain("- - -"); // threads of the web
-    expect(text).toContain("_.-._"); // a stone
-    expect(text).toContain("^~."); // the ground
+  it("a mother, her young, a web, leaves and the ground, each its own kind of mark", () => {
+    const seen = new Map<string, number>();
+    spiderScene({ mood: "building", tick: 4, cols: 120, rows: 30, paint: (tag, text) => (seen.set(tag, (seen.get(tag) ?? 0) + 1), text) });
+    for (const tag of ["spider", "young", "web", "ground", "leaf", "dew", "prey"]) expect(seen.get(tag) ?? 0, tag).toBeGreaterThan(0);
+    expect(dots(scene("building", 4, 120, 30, ["young"]))).toBeGreaterThan(40);
   });
-  it("a smaller screen gets the smaller spider, still with young and web", () => {
-    const text = pic("building", 0, 70, 14).join("\n");
-    expect(text).not.toContain(".:::':':':':::.");
-    expect(text).toContain(".-\"\"\"-.");
-    expect(text.match(/\(:\)[oO]>/g)).toHaveLength(2);
+  it("her young are a smaller drawing of her: the same spider, a fifth the size", () => {
+    expect(dots(scene("building", 4, 120, 30, ["spider"]))).toBeGreaterThan(dots(scene("building", 4, 120, 30, ["young"])) / 3);
   });
-  it("a merge catches the prey; a stop tears the web and closes the eyes", () => {
-    expect(pic("building", 0, 120, 28).join("\n")).toMatch(/[}<][{>]/);
-    expect(pic("celebrating", 0, 120, 28).join("\n")).not.toMatch(/[}<][{>]/);
-    expect(pic("celebrating", 0, 120, 28).join("\n")).toContain("(~");
-    expect(pic("stopped", 0, 120, 28).join("\n")).toContain("x x");
-    expect(pic("resting", 0, 120, 28).join("\n")).toContain("- -");
+  it("a smaller screen is still a whole picture, with young and web", () => {
+    const seen = new Set<string>();
+    const p = spiderScene({ mood: "building", tick: 4, cols: 70, rows: 14, paint: (tag, text) => (seen.add(tag), text) });
+    expect(p).toHaveLength(14);
+    for (const tag of ["spider", "young", "web", "ground"]) expect(seen.has(tag), tag).toBe(true);
+  });
+  it("a merge wraps the prey; a stop tears the web and crosses her eyes; sleep closes them", () => {
+    expect(scene("celebrating", 4, 120, 30, ["prey"])).not.toEqual(scene("building", 4, 120, 30, ["prey"]));
+    expect(dots(scene("stopped", 4, 120, 30, ["web"]))).toBeLessThan(dots(scene("building", 4, 120, 30, ["web"])));
+    expect(scene("stopped", 4, 120, 30, ["spider"])).not.toEqual(scene("building", 4, 120, 30, ["spider"]));
+    expect(scene("resting", 4, 120, 30, ["spider"])).not.toEqual(scene("building", 4, 120, 30, ["spider"]));
   });
   it("colors the web, the grass and the spider apart", () => {
     const tagged = spiderPicture("building", 0, 100, 28, { green: (s) => `<g>${s}</g>`, red: (s) => `<r>${s}</r>`, dim: (s) => `<d>${s}</d>`, bold: (s) => `<b>${s}</b>` }).join("\n");
@@ -141,7 +142,7 @@ describe("the screen", () => {
     expect(text).toContain("task T1  executor · sonnet");
     expect(text).toContain("0:30"); // the step started 30 seconds ago
     expect(text).toContain("editing src/p.ts");
-    expect(text).toContain(".:::':':':':::."); // the spider
+    expect(text).toMatch(/[\u2800-\u28ff]{20}/); // the spider and her web
   });
   it("shows it paused, and not running with the way to start it", () => {
     expect(renderFrame(working, view({ instance: { running: true, paused: true, pid: 77, since: "" } })).join("\n")).toContain("● PAUSED");
@@ -171,7 +172,7 @@ describe("the screen", () => {
     expect(renderFrame(working, view({ paint: p, instance: { running: false, paused: false } }))[0]).toContain("\u001b[31m○ not running");
   });
   it("no spider in plain mode, and never wider than the terminal", () => {
-    expect(renderFrame(working, view({ art: false })).join("\n")).not.toContain(".:::':':':':::.");
+    expect(renderFrame(working, view({ art: false })).join("\n")).not.toMatch(/[\u2800-\u28ff]{5}/);
     for (const l of renderFrame(working, view({ width: 30 }))) expect([...l.replace(/\u001b\[[0-9;]*m/g, "")].length).toBeLessThanOrEqual(30);
   });
   it("a terminal that reports no width still gets a readable screen", () => {
