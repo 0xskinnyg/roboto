@@ -140,13 +140,35 @@ export class ConfigError extends Error {
   override name = "ConfigError";
 }
 
-/** Parse the text of a roboto.toml. Throws ConfigError with a readable message. */
-export function parseConfig(text: string): RobotoConfig {
-  let raw: unknown;
+const asTable = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+/** Machine-specific settings that never go to git: only `notify` (channels, owners) may be set there. */
+export const LOCAL_KEYS = ["notify"] as const;
+
+/**
+ * Parse the text of a roboto.toml, and optionally the text of `.roboto/local.toml` on top of it.
+ * The local file may only set `notify`; it adds to the repository's settings and never loosens a guard or a budget.
+ * Throws ConfigError with a readable message.
+ */
+export function parseConfig(text: string, localText?: string): RobotoConfig {
+  let raw: Record<string, unknown>;
   try {
-    raw = parseToml(text);
+    raw = asTable(parseToml(text));
   } catch (e) {
     throw new ConfigError(`roboto.toml is not valid TOML: ${(e as Error).message}`);
+  }
+  if (localText !== undefined && localText.trim() !== "") {
+    let local: Record<string, unknown>;
+    try {
+      local = asTable(parseToml(localText));
+    } catch (e) {
+      throw new ConfigError(`.roboto/local.toml is not valid TOML: ${(e as Error).message}`);
+    }
+    const extra = Object.keys(local).filter((k) => !(LOCAL_KEYS as readonly string[]).includes(k));
+    if (extra.length) throw new ConfigError(`.roboto/local.toml may only set ${LOCAL_KEYS.join(", ")}, not: ${extra.join(", ")}`);
+    const base = asTable(raw.notify);
+    const over = asTable(local.notify);
+    raw = { ...raw, notify: { ...base, ...over, ...("discord" in over || "discord" in base ? { discord: { ...asTable(base.discord), ...asTable(over.discord) } } : {}) } };
   }
   const res = ConfigSchema.safeParse(raw);
   if (!res.success) {

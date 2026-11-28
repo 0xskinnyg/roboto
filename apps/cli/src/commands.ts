@@ -14,11 +14,15 @@ export class UserError extends Error {
   override name = "UserError";
 }
 
+/** Settings that belong to this machine, not to the repository: Discord channel and owners. Never committed. */
+export const LOCAL_FILE = "local.toml";
+
 export function loadConfig(dir: string): RobotoConfig {
   const file = join(dir, CONFIG_FILE);
   if (!existsSync(file)) throw new UserError(`no ${CONFIG_FILE} in ${dir}. Run: roboto init ${dir}`);
   try {
-    return parseConfig(readFileSync(file, "utf8"));
+    const local = join(dir, STATE_DIR, LOCAL_FILE);
+    return parseConfig(readFileSync(file, "utf8"), existsSync(local) ? readFileSync(local, "utf8") : undefined);
   } catch (e) {
     if (e instanceof ConfigError) throw new UserError(e.message);
     throw e;

@@ -29,3 +29,21 @@ describe("roboto.toml", () => {
     expect(() => parseConfig("this is not toml")).toThrow(/not valid TOML/);
   });
 });
+
+describe("local settings", () => {
+  const base = 'push_after_merge = false\n[guard]\nprotected = ["SPEC.md"]\n[notify.discord]\nbot_token_env = "T"\nallowed_user_ids = ["1"]\n';
+  it("add notify settings on top of the repository's, key by key", () => {
+    const c = parseConfig(base, '[notify.discord]\nchannel_id = "c1"\nallowed_user_ids = ["1", "2"]\n');
+    expect(c.notify.discord).toMatchObject({ bot_token_env: "T", channel_id: "c1", allowed_user_ids: ["1", "2"] });
+    expect(c.guard.protected).toEqual(["SPEC.md"]);
+  });
+  it("can only set notify: a local file never loosens a guard, a budget or a delay", () => {
+    expect(() => parseConfig(base, "[guard]\nprotected = []\n")).toThrow(/may only set notify, not: guard/);
+    expect(() => parseConfig(base, "step_delay_seconds = 5\n")).toThrow(/not: step_delay_seconds/);
+  });
+  it("names the file when it is not valid, and ignores an empty one", () => {
+    expect(() => parseConfig(base, "[notify")).toThrow(/local\.toml is not valid TOML/);
+    expect(parseConfig(base, "  \n").notify.discord?.allowed_user_ids).toEqual(["1"]);
+    expect(parseConfig(base).notify.discord?.allowed_user_ids).toEqual(["1"]);
+  });
+});

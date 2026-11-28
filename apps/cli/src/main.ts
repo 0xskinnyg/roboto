@@ -322,7 +322,8 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
     .argument("[dir]", "the repository", ".")
     .option("--token-env <name>", "read the token from this environment variable instead of asking")
     .option("--channel <id>", "use this channel instead of choosing one")
-    .action(async (dir: string, o: { tokenEnv?: string; channel?: string }) => {
+    .option("--new-token", "enter a token even if one is already saved on this machine")
+    .action(async (dir: string, o: { tokenEnv?: string; channel?: string; newToken?: boolean }) => {
       const token = o.tokenEnv ? io.env[o.tokenEnv] : undefined;
       if (o.tokenEnv && !token) throw new UserError(`${o.tokenEnv} is not set.`);
       await discordSetup({
@@ -331,7 +332,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
         sleep: (ms) => (io.sleep ?? realSleep)(ms, new AbortController().signal),
         random: io.random ?? (() => randomInt(0, 1_000_000) / 1_000_000),
         prompt: io.prompt ?? terminalPrompter(process.stdin, (s) => void io.stdout.write(s)),
-        token, channel: o.channel,
+        token, channel: o.channel, newToken: o.newToken,
       });
     });
   discord.command("status").argument("[dir]", "the repository", ".").description("Is it set up, is the token found, how many owners").action((dir: string) => discordStatus(dir, robotoHome(io.env), io.env, out));
