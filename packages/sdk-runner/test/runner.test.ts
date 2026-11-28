@@ -1,7 +1,7 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { parseAgentFile } from "@roboto/shared";
 import { describe, expect, it } from "vitest";
-import { agentEnv, buildOptions, eventsFrom, resultFrom, usageFrom } from "../src/index.js";
+import { agentEnv, buildOptions, writeScopeHook, eventsFrom, resultFrom, usageFrom } from "../src/index.js";
 
 const agent = (front: string) => parseAgentFile(`---\nname: a\nmodel: sonnet\n${front}\n---\nDo the work.`, "a.md");
 const req = (front = "", extra = {}) => ({ role: "a", spec: agent(front), prompt: "go", cwd: "/repo", maxBudgetUsd: 0.25, ...extra });
@@ -119,5 +119,46 @@ describe("usageFrom", () => {
   it("is part of a step's result when present", () => {
     const base = { type: "result", subtype: "success", result: "ok", session_id: "s", num_turns: 1, total_cost_usd: 0.1 };
     expect(resultFrom(msg({ ...base, modelUsage: { m: u({ inputTokens: 7 }) } }) as never).usage).toMatchObject({ inputTokens: 7 });
+  });
+});
+
+describe("writeScopeHook", () => {
+  const call = (owns: string[] | undefined, tool: string, tool_input: unknown) =>
+    writeScopeHook(owns, "/repo")({ hook_event_name: "PreToolUse", tool_name: tool, tool_input, tool_use_id: "t" } as never, "t", { signal: new AbortController().signal });
+  const denied = async (r: ReturnType<typeof call>) => (await r as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput?.permissionDecision === "deny";
+
+  it("allows a path inside cwd", async () => {
+    expect(await denied(call([], "Edit", { file_path: "/repo/src/a.ts" }))).toBe(false);
+    expect(await denied(call(undefined, "Write", { file_path: "src/a.ts" }))).toBe(false);
+  });
+
+  it("denies .., absolute paths outside cwd and sneaky traversal", async () => {
+    for (const p of ["../x", "/etc/passwd", "sub/../../x", "/repo/../x"]) expect(await denied(call([], "Write", { file_path: p }))).toBe(true);
+  });
+
+  it("checks notebook_path for NotebookEdit and MultiEdit's file_path", async () => {
+    expect(await denied(call([], "NotebookEdit", { notebook_path: "/tmp/n.ipynb" }))).toBe(true);
+    expect(await denied(call([], "NotebookEdit", { notebook_path: "n.ipynb" }))).toBe(false);
+    expect(await denied(call([], "MultiEdit", { file_path: "../x" }))).toBe(true);
+  });
+
+  it("denies a write with no path", async () => {
+    expect(await denied(call([], "Edit", {}))).toBe(true);
+  });
+
+  it("limits writes to owns globs when listed", async () => {
+    expect(await denied(call(["src/**"], "Edit", { file_path: "/repo/src/a.ts" }))).toBe(false);
+    expect(await denied(call(["src/**"], "Edit", { file_path: "docs/a.md" }))).toBe(true);
+  });
+
+  it("passes other tools through", async () => {
+    expect(await denied(call(["src/**"], "Read", { file_path: "/etc/passwd" }))).toBe(false);
+    expect(await denied(call(["src/**"], "Bash", { command: "rm -rf /" }))).toBe(false);
+  });
+
+  it("is wired into buildOptions", () => {
+    const o = buildOptions(req("owns: [\"src/**\"]"), new AbortController(), {});
+    expect(o.hooks?.PreToolUse?.[0]?.matcher).toBe("Edit|Write|MultiEdit|NotebookEdit");
+    expect(o.hooks?.PreToolUse?.[0]?.hooks).toHaveLength(1);
   });
 });
