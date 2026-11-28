@@ -1,5 +1,6 @@
-import type { ModelUsage, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { clip, type AgentRunner, type StepEventBody, type StepRequest, type StepResult, type TokenUsage } from "@roboto/core";
+import { isAbsolute, relative, resolve } from "node:path";
+import type { HookCallback, ModelUsage, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { clip, matchesAny, type AgentRunner, type StepEventBody, type StepRequest, type StepResult, type TokenUsage } from "@roboto/core";
 
 type Body = Exclude<StepEventBody, { type: "step.started" | "step.finished" }>;
 
@@ -13,6 +14,28 @@ export function agentEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     out[name] = value;
   }
   return out;
+}
+
+const WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+
+/**
+ * A PreToolUse hook that denies file writes outside `cwd` and, when `owns` is non-empty, outside those globs.
+ * Paths are resolved lexically, so `..` and absolute paths are caught. Symlink escapes are out of scope.
+ */
+export function writeScopeHook(owns: readonly string[] | undefined, cwd: string): HookCallback {
+  const deny = (reason: string) => ({
+    hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "deny" as const, permissionDecisionReason: reason },
+  });
+  return async (input) => {
+    if (input.hook_event_name !== "PreToolUse" || !WRITE_TOOLS.has(input.tool_name)) return {};
+    const ti = (input.tool_input ?? {}) as { file_path?: unknown; notebook_path?: unknown };
+    const target = input.tool_name === "NotebookEdit" ? ti.notebook_path : ti.file_path;
+    if (typeof target !== "string" || target === "") return deny(`${input.tool_name} has no path to check`);
+    const rel = relative(resolve(cwd), resolve(cwd, target));
+    if (rel === ".." || rel.startsWith("../") || isAbsolute(rel)) return deny(`${target} is outside the working directory`);
+    if (owns && owns.length > 0 && !matchesAny(rel, owns)) return deny(`${target} is outside this role's write scope (${owns.join(", ")})`);
+    return {};
+  };
 }
 
 /** The SDK `Options` for one step. Pure, so a test can check it without the SDK running. */
@@ -31,6 +54,7 @@ export function buildOptions(req: StepRequest, abort: AbortController, env: Node
     systemPrompt: { type: "preset", preset: "claude_code", append: spec.prompt },
     abortController: abort,
     env: agentEnv(env),
+    hooks: { PreToolUse: [{ matcher: [...WRITE_TOOLS].join("|"), hooks: [writeScopeHook(spec.owns, req.cwd)] }] },
   };
   if (spec.effort) opts.effort = spec.effort;
   if (req.resume) opts.resume = req.resume;
