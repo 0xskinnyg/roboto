@@ -109,12 +109,16 @@ export class FileStore {
     appendFileSync(this.file("runs.jsonl"), JSON.stringify(run) + "\n");
   }
 
-  /** Earlier runs, newest first. */
-  recentRuns(n: number): RunEntry[] {
+  /** Every run, oldest first. */
+  runs(): RunEntry[] {
     const f = join(this.dir, "runs.jsonl");
     if (!existsSync(f)) return [];
-    const all = readFileSync(f, "utf8").split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as RunEntry);
-    return all.slice(-n).reverse();
+    return readFileSync(f, "utf8").split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as RunEntry);
+  }
+
+  /** Earlier runs, newest first. */
+  recentRuns(n: number): RunEntry[] {
+    return this.runs().slice(-n).reverse();
   }
 
   spentOn(day: string): number {

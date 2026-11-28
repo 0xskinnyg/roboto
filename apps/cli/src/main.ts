@@ -13,6 +13,7 @@ import { resetModel, setModel, showModels } from "./models.js";
 import type { ExecFn, Fetch } from "./channels.js";
 import { stepCommand } from "./step.js";
 import { logsCommand } from "./logs.js";
+import { report } from "./report.js";
 import { setConfig, showConfig } from "./config-cmd.js";
 import { stopCommand } from "./stop.js";
 import { RUN_LOG, detachRun, waitForInstance } from "./detach.js";
@@ -127,6 +128,13 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
         process.removeListener("SIGTERM", onSig);
       }
     });
+
+  program
+    .command("report")
+    .description("Print what Roboto did on a day: merges, stops, steps and cost by role, and the budget")
+    .argument("[dir]", "the repository", ".")
+    .option("--day <YYYY-MM-DD>", "the day, UTC (default: today)")
+    .action((dir: string, o: { day?: string }) => report(dir, io.now(), o.day, out));
 
   program
     .command("run")
