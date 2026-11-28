@@ -7,6 +7,7 @@ import {
   dayKey,
   ensureMayRestart,
   isStalled,
+  stallWindow,
   secondsUntilReset,
   stepCap,
 } from "../src/index.js";
@@ -78,5 +79,32 @@ describe("stall", () => {
   });
   it("only looks at the newest N", () => {
     expect(isStalled([r(false), r(false), r(true)], 2)).toBe(true);
+  });
+});
+
+describe("stallWindow", () => {
+  const run = (at: string, kind: "idle" | "merged" | "stopped", code?: string) => ({ at, taskKey: kind === "idle" ? "" : "T", merged: kind === "merged", kind, ...(code ? { code } : {}) });
+  const since = "2026-11-28T21:00:00Z";
+  it("idle runs are not failures", () => {
+    const runs = [run("2026-11-28T21:30:00Z", "idle"), run("2026-11-28T21:20:00Z", "idle"), run("2026-11-28T21:10:00Z", "idle")];
+    expect(isStalled(stallWindow(runs, since, 3), 3)).toBe(false);
+  });
+  it("an earlier stall stop is not another attempt", () => {
+    const runs = [run("2026-11-28T21:30:00Z", "stopped", "stall"), run("2026-11-28T21:20:00Z", "stopped", "stall"), run("2026-11-28T21:10:00Z", "stopped", "guard")];
+    expect(stallWindow(runs, since, 3)).toHaveLength(1);
+  });
+  it("runs from before this start do not count, so a restart is a fresh chance", () => {
+    const runs = [run("2026-11-28T21:05:00Z", "stopped", "human"), run("2026-11-28T20:59:00Z", "stopped", "guard"), run("2026-11-28T20:50:00Z", "stopped", "guard")];
+    expect(isStalled(stallWindow(runs, since, 3), 3)).toBe(false);
+  });
+  it("three real attempts in a row without a merge still stall, and one merge clears it", () => {
+    const fail = [run("2026-11-28T21:30:00Z", "stopped", "human"), run("2026-11-28T21:20:00Z", "stopped", "not_approved"), run("2026-11-28T21:10:00Z", "stopped", "guard")];
+    expect(isStalled(stallWindow(fail, since, 3), 3)).toBe(true);
+    expect(isStalled(stallWindow([fail[0]!, run("2026-11-28T21:25:00Z", "merged"), fail[2]!], since, 3), 3)).toBe(false);
+  });
+  it("takes at most `limit` and copes with limit 0", () => {
+    const runs = [run("2026-11-28T21:30:00Z", "merged"), run("2026-11-28T21:20:00Z", "merged"), run("2026-11-28T21:10:00Z", "merged")];
+    expect(stallWindow(runs, since, 2)).toHaveLength(2);
+    expect(stallWindow(runs, since, 0)).toEqual([]);
   });
 });

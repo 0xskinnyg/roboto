@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import {
   dayKey,
   ensureMayRestart,
+  stallWindow,
   RESTART_EXIT,
   needsPromotion,
   runOnce,
@@ -96,6 +97,8 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   clearStop(dir); // a stop asked for before this start is not for this run
   rmWake(dir);
   const store = new FileStore(dir);
+  /** Runs before this start do not count towards a stall: a restart is a fresh chance. */
+  const startedAt = opts.now().toISOString();
   const agentDirs = [opts.agentsDir ?? join(dir, STATE_DIR, "agents"), bundledAgentsDir()];
   const loadSpecs = () => ({ dispatcher: loadAgent("dispatcher", agentDirs, cfg.roles), executor: loadAgent("executor", agentDirs, cfg.roles), observer: loadAgent("observer", agentDirs, cfg.roles), planner: loadAgent("planner", agentDirs, cfg.roles) });
   const specs = loadSpecs();
@@ -137,7 +140,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     checks: new ShellChecks(),
     backlog,
     spentToday: () => store.spentOn(dayKey(opts.now())),
-    recentRuns: () => store.recentRuns(cfg.stall_runs).map((r) => ({ taskKey: r.taskKey, merged: r.merged })),
+    recentRuns: () => stallWindow(store.recentRuns(200), startedAt, cfg.stall_runs),
     record: ({ role, stepId, result, provider, model }) =>
       store.appendLedger({ at: opts.now().toISOString(), stepId, role, ...(provider ? { provider } : {}), ...(model ? { model } : {}), outcome: result.outcome, costUsd: result.costUsd, ...(result.estimated ? { estimated: true } : {}), ...(result.usage ? { usage: result.usage } : {}) }),
     emit: (e) => {
