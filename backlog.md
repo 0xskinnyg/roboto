@@ -6,20 +6,15 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 (the order is the priority), in your own commit.
 
 ## Next
-- [ ] P1 Many projects in parallel: the instance registry and `roboto ps`
-  Each live instance writes `~/.roboto/instances/<hash-of-dir>.json` ({dir, pid, startedAt, heartbeatAt, task})
-  when it takes its lock, refreshes it with the heartbeat, and removes it on release (put the pure parts in
-  packages/core, the file I/O in apps/cli/src/instance.ts; `ROBOTO_HOME` overrides `~/.roboto` so tests use a
-  temp dir). Add `roboto ps` listing every live instance (project folder, pid, uptime, current task, today's cost
-  from that project's ledger), skipping and cleaning entries whose pid is dead. Test with a temp ROBOTO_HOME and
-  a fake `pidAlive`.
-- [ ] P2 The machine-wide budget is enforced (after: P1)
-  `[budget] global_daily_usd` exists in the config but nothing enforces it. Every step's cost is also appended
-  to `~/.roboto/ledger.jsonl` (project, UTC day, usd). Before each step, the budget left is the smaller of the
-  project's daily cap and the machine's global cap minus what all projects spent today; when it is zero Roboto
-  waits for 00:00 UTC and says which cap it hit. Pure function in packages/core, tested with several projects'
-  entries; no real clock.
-- [ ] P3 `roboto up` starts several projects at once (after: P1)
+- [ ] S14 `roboto ps` (after: S13)
+  Each instance adds itself to `~/.roboto/instances/<hash of path>.json` (path, pid, started, heartbeat) and
+  removes itself on exit. `roboto ps` lists the live ones, dropping stale entries, with the workspace, the
+  task being worked on and today's spend. Take the home folder as a parameter so tests never touch the real one.
+- [ ] S16 A machine-wide spending cap (after: S14)
+  `[budget] global_daily_usd` already exists in the config but is not enforced across instances. Sum today's
+  spend of every live and recent instance from `~/.roboto/instances`, and stop a run with `budget_day` when the
+  machine total reaches the cap. Test with two temp workspaces sharing one fake home.
+- [ ] P3 `roboto up` starts several projects at once (after: S14)
   `roboto up <dir> [<dir>...]` starts each folder as its own detached instance (the same path `roboto run` uses),
   skips folders that already run, and prints one line per project. `roboto down [<dir>...]` stops them (all
   live instances when no dir is given). `roboto watch` with no folder shows the one most recently active.
@@ -69,7 +64,8 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   `roboto` user, installing Node 22 and pnpm, setting the git identity and an SSH deploy key with write
   access, putting ANTHROPIC_API_KEY in the environment file, running `roboto doctor`, and starting the
   service. Add a test that the unit file has the expected keys.
-- [ ] S11 A read-only HTTP API
+- [!] S11 A read-only HTTP API
+  Roboto stopped on a guard: the attempt touched backlog.md (protected). Branch roboto/s11-a-read-only-http-api-11281646 is kept. Reword so the change does not need backlog.md, then set back to [ ].
   Create `apps/api` with Hono: `GET /api/v1/status`, `GET /api/v1/events?limit=`, `GET /api/v1/runs`,
   reading the project's `.roboto/` files through the same store code the CLI uses (move `FileStore` to a
   shared package if needed). Test with `app.request`. No auth yet; bind to 127.0.0.1 by default.
@@ -79,20 +75,12 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   30 seconds). A second `roboto run` in the same workspace exits with "already running (pid N)"; a lock whose
   heartbeat is older than 2 minutes, or whose process is gone, is taken over. Pure lock rules in
   packages/core (taking `now` in), file handling in apps/cli. Test the rules, and a real second run.
-- [ ] S14 `roboto ps` (after: S13)
-  Each instance adds itself to `~/.roboto/instances/<hash of path>.json` (path, pid, started, heartbeat) and
-  removes itself on exit. `roboto ps` lists the live ones, dropping stale entries, with the workspace, the
-  task being worked on and today's spend. Take the home folder as a parameter so tests never touch the real one.
 - [ ] S15 Prompt and go (after: S13)
   `roboto "<prompt>"` with no subcommand: if `roboto.toml` is missing, write one from detected settings
   (default branch; checks from package.json scripts `typecheck`, `test`, `build` with the package manager that
   has a lockfile, else pyproject or Makefile targets); never enable push on a detected config. With no backlog, the planner of S18 plans from the repository and the prompt; otherwise `ask` the
   prompt, and start or attach to this workspace's instance, streaming events until Ctrl-C (which detaches).
   SPEC.md section 16 question 0 has the defaults to follow. Test detection on temp folders.
-- [ ] S16 A machine-wide spending cap (after: S14)
-  `[budget] global_daily_usd` already exists in the config but is not enforced across instances. Sum today's
-  spend of every live and recent instance from `~/.roboto/instances`, and stop a run with `budget_day` when the
-  machine total reaches the cap. Test with two temp workspaces sharing one fake home.
 - [ ] S17 Efficiency benchmark harness (after: S5, S12)
   `docs/BENCHMARK.md` and `scripts/benchmark.sh`: a fixed list of small tasks on a fixed repository, run with a
   stated model, and the report of tokens and dollars per passing task. Do not write any result into the README
