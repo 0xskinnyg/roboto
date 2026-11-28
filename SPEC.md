@@ -353,7 +353,7 @@ readable and diffable. `roboto import` reads a devloop `backlog.md`.
 - **REST (Hono)**, under `/api/v1`: projects, tasks, runs, steps, events (paged), inbox,
   `POST /projects/:id/{start,pause,resume,stop}`, budget. OpenAPI at `/api/v1/openapi.json`.
 - **WebSocket** `/api/v1/stream?project=`: live events.
-- **CLI** `roboto`: `roboto "<prompt>"` (prompt and go), `init`, `run`, `pause|resume|stop`, `status`,
+- **CLI** `roboto`: `roboto "<prompt>"` (prompt and go), `init`, `run`, `pause|resume|stop`, `status`, `watch`,
   `models [set|reset]`, `ask "..."`, `doctor`, `logs -f`, `report`, `ps` (instances on this machine),
   `task add|list|show`, `budget`, `import <backlog.md>`, `export`.
 - **MCP server** (`packages/mcp`): two uses. (a) In-process for the agents: backlog tools that

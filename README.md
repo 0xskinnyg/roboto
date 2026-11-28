@@ -56,6 +56,7 @@ Without installing: `pnpm install && pnpm roboto status <repo>`.
 | `roboto run [dir]` | Develops the repo from its `backlog.md`, one reviewed task at a time: worktree, checks, review, merge, push. `--once` does one run, `--fake` uses a demo agent |
 | `roboto models [set\|reset]` | See and change each role's provider and model, e.g. `roboto models set executor codex/<model>` |
 | `roboto ask "..."` | Adds a task at the top of the backlog before the next run (also `!ask` from Discord) |
+| `roboto watch [dir]` | Watch it work, live: an animated spider per role (reading, typing, reviewing, planning, checking, resting) and a line saying what it is doing right now. `--plain` prints one line per event; `--once` shows one frame |
 | `roboto pause` / `resume` | Hold the loop between runs, or continue |
 | `roboto spiders` | Meet the spiders |
 | `--no-spiders` | Plain output. `NO_COLOR=1` turns color off |

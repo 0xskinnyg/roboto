@@ -3,9 +3,10 @@ import { fileURLToPath } from "node:url";
 import { Command, CommanderError } from "commander";
 import { UserError, init } from "./commands.js";
 import { status } from "./status.js";
+import { watchCommand } from "./watch.js";
 import type { AgentRunner } from "@roboto/core";
 import { doctor, realExec, type Exec } from "./doctor.js";
-import { pause, resume, runCommand } from "./run.js";
+import { pause, realSleep, resume, runCommand } from "./run.js";
 import { appendInbox } from "./inbox.js";
 import { resetModel, setModel, showModels } from "./models.js";
 import type { ExecFn, Fetch } from "./channels.js";
@@ -32,6 +33,8 @@ export interface Env {
   notifyExec?: ExecFn;
   /** Whether a process id is alive; defaults to the real machine. */
   pidAlive?: (pid: number) => boolean;
+  /** The terminal width, for `watch`. */
+  columns?: () => number;
 }
 
 /** Runs the CLI; returns the exit code. Everything it touches comes in through `io`, so tests can drive it. */
@@ -124,6 +127,36 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
     .action((role: string, _o: unknown, cmd: Command) => resetModel(cmd.optsWithGlobals().dir as string, role, io.env, out));
 
   program
+    .command("watch")
+    .description("Watch Roboto work, live: an animated spider and what it is doing right now")
+    .argument("[dir]", "the repository", ".")
+    .option("--once", "show one frame and exit")
+    .option("--plain", "no animation: one line for each thing that happens")
+    .action(async (dir: string, o: { once?: boolean; plain?: boolean }) => {
+      const abort = new AbortController();
+      const onSig = () => abort.abort();
+      process.once("SIGINT", onSig);
+      process.once("SIGTERM", onSig);
+      try {
+        await watchCommand({
+          dir,
+          now: io.now,
+          signal: abort.signal,
+          sleep: io.sleep ?? realSleep,
+          write: (s) => void io.stdout.write(s),
+          paint: c,
+          once: o.once,
+          animate: Boolean(io.stdout.isTTY) && spiders && !o.plain,
+          width: () => io.columns?.() ?? 80,
+          pidAlive: io.pidAlive,
+        });
+      } finally {
+        process.removeListener("SIGINT", onSig);
+        process.removeListener("SIGTERM", onSig);
+      }
+    });
+
+  program
     .command("ask")
     .description("Tell Roboto what to do: it becomes a task at the top of the backlog before the next run")
     .argument("<text...>", "what you want done")
@@ -192,7 +225,7 @@ function invokedDirectly(): boolean {
 }
 
 if (invokedDirectly()) {
-  run(process.argv.slice(2), { stdout: process.stdout, stderr: process.stderr, env: process.env, now: () => new Date() }).then(
+  run(process.argv.slice(2), { stdout: process.stdout, stderr: process.stderr, env: process.env, now: () => new Date(), columns: () => process.stdout.columns || 80 }).then(
     (code) => process.exit(code),
     (e) => {
       process.stderr.write(`roboto: unexpected error: ${(e as Error).stack ?? e}\n`);

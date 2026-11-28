@@ -17,6 +17,16 @@ export interface LedgerEntry {
   usage?: TokenUsage;
 }
 
+/** What Roboto is doing between and around agent steps, for `roboto watch`. Stored beside the step events. */
+export interface Activity {
+  type: "activity";
+  at: string;
+  /** info: a phase. result: how a run ended. wait: resting until `until`. */
+  kind: "info" | "result" | "wait";
+  text: string;
+  until?: string;
+}
+
 export interface RunEntry {
   at: string;
   /** The task, or "" when the run chose none. */
@@ -40,6 +50,11 @@ export class FileStore {
 
   appendEvent(e: StepEvent): void {
     appendFileSync(this.file("events.jsonl"), JSON.stringify(e) + "\n");
+  }
+
+  appendActivity(a: Activity): void {
+    // The same file as the steps' events, so a watcher sees everything in the order it happened.
+    appendFileSync(this.file("events.jsonl"), JSON.stringify(a) + "\n");
   }
 
   appendLedger(entry: Omit<LedgerEntry, "day">): void {

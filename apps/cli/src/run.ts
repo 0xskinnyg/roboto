@@ -131,10 +131,20 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     },
     now: opts.now,
     newId: () => randomUUID(),
-    log: (line) => out.line(`  … ${line}`),
+    log: (line) => note(`  … ${line}`, "info", line),
     signal: opts.signal,
   };
 
+  /** Says it to the terminal, and records it for `roboto watch`. */
+  const note = (line: string, kind: "info" | "result" | "wait", text = line.trim(), until?: Date) => {
+    out.line(line);
+    store.appendActivity({ type: "activity", at: opts.now().toISOString(), kind, text, ...(until ? { until: until.toISOString() } : {}) });
+  };
+  /** Rests, and says until when, so a watcher can show it asleep with a countdown. */
+  const nap = async (seconds: number, why: string) => {
+    store.appendActivity({ type: "activity", at: opts.now().toISOString(), kind: "wait", text: why, until: new Date(opts.now().getTime() + seconds * 1000).toISOString() });
+    await sleep(seconds * 1000, opts.signal);
+  };
   out.line(`roboto run ${dir}${opts.fake ? " (demo agent: nothing is sent to Anthropic)" : ""}`);
   out.line(`  one step about every ${cfg.step_delay_seconds}s, daily budget $${cfg.budget.daily_usd.toFixed(2)}, ${cfg.push_after_merge ? "pushes after every merge" : "no push"}. Ctrl-C stops after the current step.`);
 
@@ -189,12 +199,12 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
       if (existsSync(join(dir, STATE_DIR, PAUSE_FILE))) {
         out.line("paused (roboto resume to continue).");
         if (opts.once) return 0;
-        await sleep(cfg.tick_seconds * 1000, opts.signal);
+        await nap(cfg.tick_seconds, "paused: waiting for `roboto resume`");
         continue;
       }
 
       const outcome = await runOnce(deps);
-      out.line(describe(outcome));
+      note(describe(outcome), "result");
       const message = messageFor(outcome, project);
       if (notifier && message && shouldSend(cfg.notify.events, message)) await notifier.send(message);
       store.appendRun({
@@ -206,19 +216,19 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
       });
       if (opts.once) return outcome.kind === "stopped" ? 1 : 0;
 
-      if (outcome.kind === "merged") await sleep(cfg.step_delay_seconds * 1000, opts.signal);
-      else if (outcome.kind === "idle") await sleep(cfg.tick_seconds * 1000, opts.signal);
+      if (outcome.kind === "merged") await nap(cfg.step_delay_seconds, "resting before the next task");
+      else if (outcome.kind === "idle") await nap(cfg.tick_seconds, "nothing to do: checking again soon");
       else if (outcome.code === "budget_day") {
         const wait = secondsUntilReset(opts.now()) + 60;
         out.line(`  waiting ${Math.round(wait / 60)} min for the budget to reset at 00:00 UTC.`);
-        await sleep(wait * 1000, opts.signal);
+        await nap(wait, "daily budget spent: waiting for 00:00 UTC");
       } else if (outcome.code === "human" && outcome.task) {
         // The task is marked [!] in the backlog; the next run picks another one.
-        await sleep(cfg.step_delay_seconds * 1000, opts.signal);
+        await nap(cfg.step_delay_seconds, "a task needs a person: moving on after a rest");
       } else if (STOPS[outcome.code].autoRestart && ensureMayRestart(outcome.code, restarts, opts.now())) {
         restarts.push(opts.now());
         out.line(`  ${outcome.code} is recoverable: trying again after the usual wait (restart ${restarts.length}).`);
-        await sleep(cfg.step_delay_seconds * 1000, opts.signal);
+        await nap(cfg.step_delay_seconds, `${outcome.code} is recoverable: trying again after a rest`);
       } else {
         out.line("  Roboto stops here. Fix the cause, then run `roboto run` again.");
         return 1;

@@ -1,0 +1,152 @@
+import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+import { dayKey, type StepEvent } from "@roboto/core";
+import { loadConfig, STATE_DIR } from "./commands.js";
+import { instanceView, realPidAlive, type PidAlive } from "./instance.js";
+import type { Paint } from "./status.js";
+import { FileStore, type Activity } from "./store.js";
+import { emptyState, reduce, renderFrame, type WatchInput, type WatchState } from "./watch-view.js";
+
+type Line = StepEvent | Activity;
+
+/** Reads what a file gained since last time, one complete line at a time. */
+export class Tail {
+  private offset = 0;
+  private partial = "";
+  constructor(private readonly file: string) {}
+
+  /** Skips what is already there. */
+  seekToEnd(): void {
+    this.offset = existsSync(this.file) ? statSync(this.file).size : 0;
+  }
+
+  /** The last `bytes` of the file as lines, and moves to the end. The first line may be cut, so it is dropped when we did not start at 0. */
+  tail(bytes: number): string[] {
+    if (!existsSync(this.file)) return [];
+    const size = statSync(this.file).size;
+    const start = Math.max(0, size - bytes);
+    const text = this.readRange(start, size);
+    this.offset = size;
+    this.partial = "";
+    const lines = text.split("\n");
+    if (start > 0) lines.shift();
+    return lines.filter((l) => l.trim());
+  }
+
+  /** New complete lines. A file that shrank started over. */
+  poll(): string[] {
+    if (!existsSync(this.file)) return [];
+    const size = statSync(this.file).size;
+    if (size < this.offset) {
+      this.offset = 0;
+      this.partial = "";
+    }
+    if (size === this.offset) return [];
+    const text = this.partial + this.readRange(this.offset, size);
+    this.offset = size;
+    const lines = text.split("\n");
+    this.partial = lines.pop() ?? "";
+    return lines.filter((l) => l.trim());
+  }
+
+  private readRange(from: number, to: number): string {
+    const fd = openSync(this.file, "r");
+    try {
+      const buf = Buffer.alloc(to - from);
+      readSync(fd, buf, 0, buf.length, from);
+      return buf.toString("utf8");
+    } finally {
+      closeSync(fd);
+    }
+  }
+}
+
+/** What each line of the file means: a step's event, or something Roboto did between steps. */
+const inputs = (lines: string[]): WatchInput[] =>
+  lines.flatMap((l): WatchInput[] => {
+    try {
+      const v = JSON.parse(l) as Line;
+      return v.type === "activity" ? [{ src: "activity", a: v }] : [{ src: "event", e: v }];
+    } catch {
+      return [];
+    }
+  });
+
+export interface WatchOptions {
+  dir: string;
+  now: () => Date;
+  signal: AbortSignal;
+  sleep: (ms: number, signal: AbortSignal) => Promise<void>;
+  write: (s: string) => void;
+  paint: Paint;
+  /** Show one frame and leave. */
+  once?: boolean;
+  /** Redraw the screen with animation. False prints one line per event. */
+  animate: boolean;
+  width: () => number;
+  pidAlive?: PidAlive;
+}
+
+const FRAME_MS = 125;
+const ENTER = "\u001b[?1049h\u001b[?25l";
+const LEAVE = "\u001b[?25h\u001b[?1049l";
+
+export async function watchCommand(o: WatchOptions): Promise<void> {
+  const dir = resolve(o.dir);
+  const cfg = loadConfig(dir);
+  const store = new FileStore(dir);
+  const log = new Tail(join(dir, STATE_DIR, "events.jsonl"));
+  const project = basename(dir);
+
+  // What has happened lately, so watching a run that is already going is not a blank screen.
+  let state: WatchState = emptyState();
+  for (const i of inputs(log.tail(300_000)).slice(-120)) state = reduce(state, i);
+
+  const view = (tick: number) => ({
+    tick,
+    now: o.now(),
+    width: o.width(),
+    instance: instanceView(dir, o.now(), o.pidAlive ?? realPidAlive),
+    project,
+    spentTodayUsd: store.spentOn(dayKey(o.now())),
+    dailyUsd: cfg.budget.daily_usd,
+    paint: o.paint,
+    art: o.animate,
+  });
+  const frame = (tick: number) => renderFrame(state, view(tick));
+  /** Takes in what is new, and returns the lines it added to the recent list. */
+  const advance = (): string[] => {
+    const before = state.count;
+    for (const i of inputs(log.poll())) state = reduce(state, i);
+    return state.count > before ? state.recent.slice(-(state.count - before)) : [];
+  };
+
+  if (o.once) {
+    o.write(frame(0).join("\n") + "\n");
+    return;
+  }
+
+  if (!o.animate) {
+    // A pipe or a log: say what changes, one line each.
+    const v = view(0);
+    o.write(`${v.instance.running ? (v.instance.paused ? "paused" : "running") : "not running"}: ${project}. ${state.doing}\n`);
+    while (!o.signal.aborted) {
+      await o.sleep(FRAME_MS * 2, o.signal);
+      for (const line of advance()) o.write(`${o.now().toISOString().slice(11, 19)} ${line}\n`);
+    }
+    return;
+  }
+
+  o.write(ENTER);
+  let tick = 0;
+  try {
+    while (!o.signal.aborted) {
+      if (tick % 2 === 0) advance();
+      o.write("\u001b[H" + frame(tick).map((l) => l + "\u001b[K").join("\n") + "\n\u001b[J");
+      tick++;
+      await o.sleep(FRAME_MS, o.signal);
+    }
+  } finally {
+    o.write(LEAVE);
+  }
+}
