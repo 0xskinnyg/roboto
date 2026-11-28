@@ -186,6 +186,8 @@ export interface FrameView {
   rows?: number;
   /** The last line: what Ctrl-C does here. */
   footer?: string;
+  /** The current task's title and description, from the backlog. Absent when unknown. */
+  taskInfo?: { title: string; description: string };
 }
 
 const mmss = (ms: number) => {
@@ -215,6 +217,20 @@ export function renderFrame(s: WatchState, v: FrameView): string[] {
   const elapsed = s.stepStartedAt && (mood === "building" || mood === "dispatching" || mood === "reviewing" || mood === "planning") ? `  ${mmss(v.now.getTime() - Date.parse(s.stepStartedAt))}` : "";
   const rest = mood === "resting" && s.restUntil ? `  wakes in ${mmss(Date.parse(s.restUntil) - v.now.getTime())}` : "";
   lines.push(`  ${s.task ? c.bold(`task ${s.task}`) + "  " : ""}${who ? c.dim(who) : ""}${c.dim(elapsed + rest)}`);
+  if (s.task && v.taskInfo) {
+    if (v.taskInfo.title) lines.push(`  ${v.taskInfo.title}`);
+    const room = Math.max(30, v.width || 80) - 4;
+    const desc = v.taskInfo.description.split("\n").map((l) => l.trim()).filter(Boolean).join(" ");
+    // at most two lines, cut at word edges, the last one ending in … when there is more
+    const words = desc.split(/\s+/).filter(Boolean);
+    for (let n = 0; words.length && n < 2; n++) {
+      let line = "";
+      while (words.length && (line ? line.length + 1 + words[0]!.length : words[0]!.length) <= room) line += (line ? " " : "") + words.shift();
+      if (!line) line = words.shift()!.slice(0, room);
+      if (n === 1 && words.length) line = clip(line, room - 1).replace(/…?$/, "") + "…";
+      lines.push(c.dim(`  ${line}`));
+    }
+  }
   const spin = mood === "resting" || mood === "away" || mood === "stopped" || mood === "celebrating" ? "•" : SPIN[v.tick % SPIN.length]!;
   lines.push(`  ${spin} ${c.bold(!inst.running ? (s.mood === "away" ? "waiting for Roboto to start (`roboto run`)" : s.doing) : s.mood === "away" ? "getting started" : moment && s.mood === "resting" ? s.doing : s.doing)}`);
   lines.push("");
