@@ -124,7 +124,7 @@ describe("commands without a folder, while Roboto runs on its own clone", () => 
     const f = twoFolders();
     lock(f.dev);
     const t = await go(f, ["status"]);
-    expect(t).toContain("running on its own clone");
+    expect(t).toContain("it is running");
     expect(t).toContain("● RUNNING");
     expect(t).toContain(f.dev);
   });
@@ -132,18 +132,31 @@ describe("commands without a folder, while Roboto runs on its own clone", () => 
   it("leaves things alone when a folder is named, when this folder runs, or when the clone does not", async () => {
     const f = twoFolders();
     lock(f.dev);
-    expect(await go(f, ["status", f.mine])).not.toContain("own clone");
+    expect(await go(f, ["status", f.mine])).not.toContain("Showing that");
     const g = twoFolders();
-    expect(await go(g, ["status"])).not.toContain("own clone"); // nothing runs on the clone
+    expect(await go(g, ["status"])).not.toContain("Showing that"); // nothing runs, and this is not a checkout of the same repository
     const h = twoFolders();
     lock(h.dev);
     lock(h.mine);
-    expect(await go(h, ["status"])).not.toContain("own clone"); // this folder runs itself
+    expect(await go(h, ["status"])).not.toContain("Showing that"); // this folder runs itself
   });
 
   it("works for the commands that take the folder as an option too", async () => {
     const f = twoFolders();
     lock(f.dev);
-    expect(await go(f, ["config"])).toContain("running on its own clone");
+    expect(await go(f, ["config"])).toContain("own clone");
+  });
+
+  it("after the clone stops, a checkout of the same repository still shows the clone, but another project does not", async () => {
+    const f = twoFolders();
+    const same = (dir: string, url: string) => { execFileSync("git", ["init", "-q"], { cwd: dir }); execFileSync("git", ["remote", "add", "origin", url], { cwd: dir }); };
+    same(f.mine, "git@github.com:0xskinnyg/roboto.git");
+    writeFileSync(join(f.home, "self.json"), JSON.stringify({ origin: "https://github.com/0xskinnyg/roboto", dev: f.dev, runner: join(f.home, "r") }));
+    const t = await go(f, ["status"]); // nothing runs anywhere
+    expect(t).toContain("Showing that");
+    expect(t).toContain(f.dev);
+    const other = twoFolders();
+    same(other.mine, "https://github.com/someone/else.git");
+    expect(await go(other, ["status"])).not.toContain("Showing that");
   });
 });

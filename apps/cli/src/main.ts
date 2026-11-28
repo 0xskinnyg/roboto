@@ -82,6 +82,10 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
    * Roboto running on its own clone is easy to lose: the checkout a person works in is a different folder. When a command
    * that takes a folder gets none, this folder has no Roboto running, and Roboto's own clone does, it uses the clone.
    */
+  const sameRepo = (a: string, b: string) => {
+    const norm = (u: string) => u.trim().replace(/\.git$/, "").replace(/\/+$/, "").replace(/^git@github\.com:/, "https://github.com/").toLowerCase();
+    return a.trim() !== "" && norm(a) === norm(b);
+  };
   const NEEDS_DIR = new Set(["status", "logs", "watch", "stop", "pause", "resume", "report", "ask", "config"]);
   const redirectToSelf = (action: Command) => {
     const top = action.parent === program ? action : action.parent?.parent === program ? action.parent : null;
@@ -92,8 +96,11 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
     if (!self) return;
     const here = resolve(io.cwd?.() ?? ".");
     const alive = io.pidAlive ?? realPidAlive;
-    if (here === self.dev || instanceView(here, io.now(), alive).running || !instanceView(self.dev, io.now(), alive).running) return;
-    out.line(`(Roboto is running on its own clone, ${self.dev}. Showing that. Give a folder to look somewhere else.)`);
+    if (here === self.dev || instanceView(here, io.now(), alive).running) return;
+    // The clone is the one to look at while it runs, and also after it stops, when this folder is a checkout of the same repository.
+    const running = instanceView(self.dev, io.now(), alive).running;
+    if (!running && !sameRepo(runGit(["remote", "get-url", "origin"], here).stdout, self.origin)) return;
+    out.line(`(Roboto's own clone is ${self.dev}${running ? ", and it is running" : ""}. Showing that. Give a folder to look somewhere else.)`);
     if (asOption) top.setOptionValue("dir", self.dev);
     else action.processedArgs[0] = self.dev;
   };
