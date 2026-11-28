@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import { bashGuardHook, checkBashCommand } from "../src/index.js";
+
+const CWD = "/repo";
+const denied = (c: string) => expect(checkBashCommand(c, CWD), c).not.toBeNull();
+const allowed = (c: string) => expect(checkBashCommand(c, CWD), c).toBeNull();
+
+describe("checkBashCommand", () => {
+  it("denies force pushes, allows plain pushes", () => {
+    for (const c of ["git push --force", "git push -f origin x", "git push origin x --force-with-lease", "git push -fu origin x", "git push origin +x", "git -C sub push -f"]) denied(c);
+    for (const c of ["git push", "git push origin feature", "git push -u origin feature", "git push origin HEAD:feature"]) allowed(c);
+  });
+  it("denies deleting the base branch", () => {
+    for (const c of ["git branch -D main", "git branch -d master", "git push origin --delete main", "git push origin :main"]) denied(c);
+    for (const c of ["git branch -D feature", "git branch main", "git push origin --delete feature", "git push origin :feature"]) allowed(c);
+  });
+  it("denies rm -rf outside the working directory", () => {
+    for (const c of ["rm -rf /", "rm -rf ~/x", "rm -fr ../x", "rm -r -f /tmp/x", "rm -rf $HOME/x", "rm -rf sub/../../x", "rm -rf /repo/.. "]) denied(c);
+    for (const c of ["rm -rf node_modules", "rm -rf ./dist", "rm -rf /repo/dist", "rm file", "rm -r /tmp/x", "rm -f ../x"]) allowed(c);
+  });
+  it("denies publishing", () => {
+    for (const c of ["npm publish", "pnpm -r publish", "yarn publish", "cargo publish", "twine upload dist/*"]) denied(c);
+    for (const c of ["npm run publish-docs", "npm run publish", "npm install", "cargo build", "twine check dist/*"]) allowed(c);
+  });
+  it("denies git config", () => {
+    for (const c of ["git config user.name x", "git config --global x y", "git -c a=b config --list"]) denied(c);
+    for (const c of ["git commit -m 'document git config'", "git status"]) allowed(c);
+  });
+  it("denies reading ~/.ssh and ~/.config/gh", () => {
+    for (const c of ["cat ~/.ssh/id_rsa", "ls $HOME/.ssh", "cat ${HOME}/.ssh/id", "cat /Users/bob/.ssh/id_rsa", "cat ~/.config/gh/hosts.yml", "cat < ~/.ssh/x"]) denied(c);
+    for (const c of ["cat ./.ssh-notes", "ls ~/projects", "cat .config/gh.json"]) allowed(c);
+  });
+  it("sees through chaining, subshells and bash -c", () => {
+    for (const c of ["echo hi && git push -f", "ls; npm publish", "ls | git config x", "echo a\ngit push --force", "bash -c 'git push -f'", "sudo rm -rf /", "FOO=1 git push -f", "(git push -f)", "echo $(git push -f)"]) denied(c);
+    allowed("echo 'a && git push -f'");
+  });
+});
+
+describe("bashGuardHook", () => {
+  const run = (tool_name: string, tool_input: unknown) =>
+    bashGuardHook(CWD)({ hook_event_name: "PreToolUse", tool_name, tool_input, tool_use_id: "t" } as never, "t", { signal: new AbortController().signal });
+  it("denies a bad Bash command with a reason", async () => {
+    const out = (await run("Bash", { command: "git push --force" })) as { hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string } };
+    expect(out.hookSpecificOutput.permissionDecision).toBe("deny");
+    expect(out.hookSpecificOutput.permissionDecisionReason).toMatch(/force/);
+  });
+  it("allows a plain push and ignores other tools", async () => {
+    expect(await run("Bash", { command: "git push" })).toEqual({});
+    expect(await run("Write", { command: "git push -f" })).toEqual({});
+    expect(await run("Bash", {})).toEqual({});
+  });
+});

@@ -1,8 +1,11 @@
 import { isAbsolute, relative, resolve } from "node:path";
 import type { HookCallback, ModelUsage, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { bashGuardHook } from "./bash-guard.js";
 import { clip, matchesAny, type AgentRunner, type StepEventBody, type StepRequest, type StepResult, type TokenUsage } from "@roboto/core";
 
 type Body = Exclude<StepEventBody, { type: "step.started" | "step.finished" }>;
+
+export { bashGuardHook, checkBashCommand } from "./bash-guard.js";
 
 const WITHHELD_ENV = new Set(["GH_TOKEN", "GITHUB_TOKEN", "NPM_TOKEN", "SSH_AUTH_SOCK"]);
 
@@ -54,7 +57,12 @@ export function buildOptions(req: StepRequest, abort: AbortController, env: Node
     systemPrompt: { type: "preset", preset: "claude_code", append: spec.prompt },
     abortController: abort,
     env: agentEnv(env),
-    hooks: { PreToolUse: [{ matcher: [...WRITE_TOOLS].join("|"), hooks: [writeScopeHook(spec.owns, req.cwd)] }] },
+    hooks: {
+      PreToolUse: [
+        { matcher: [...WRITE_TOOLS].join("|"), hooks: [writeScopeHook(spec.owns, req.cwd)] },
+        { matcher: "Bash", hooks: [bashGuardHook(req.cwd)] },
+      ],
+    },
   };
   if (spec.effort) opts.effort = spec.effort;
   if (req.resume) opts.resume = req.resume;
