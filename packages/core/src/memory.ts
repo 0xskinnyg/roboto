@@ -15,7 +15,7 @@ export function dreamDue(d: DreamDue): boolean {
   if (d.everyMerges > 0 && d.mergesSince >= d.everyMerges) return true;
   if (!d.activitySince) return false;
   if (d.idleMinutes <= 0) return false;
-  if (!d.lastAt) return d.mergesSince >= 1;
+  if (!d.lastAt) return false; // the first dream waits for enough merges
   return (d.now.getTime() - d.lastAt.getTime()) / 60_000 >= d.idleMinutes;
 }
 

@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 import {
   dayKey,
   ensureMayRestart,
+  RESTART_EXIT,
+  needsPromotion,
   runOnce,
   secondsUntilReset,
   STOPS,
@@ -24,7 +26,8 @@ import { acquireLock, heartbeatEveryMs, realPidAlive, type PidAlive } from "./in
 import { PAUSE_FILE } from "./pause.js";
 import { ShellChecks } from "./checks.js";
 import { DemoAgent } from "./demo-agent.js";
-import { GitCli } from "./git.js";
+import { GitCli, changedFiles, headSha } from "./git.js";
+import { maybeDream, noteMerge, withMemory } from "./dream.js";
 import { realRunner } from "./runner.js";
 import { loadAgent, bundledAgentsDir, show } from "./step.js";
 import { FileStore } from "./store.js";
@@ -51,6 +54,11 @@ export interface RunOptions {
   /** Replaced in tests. */
   pid?: number;
   pidAlive?: PidAlive;
+  /**
+   * Roboto working on its own repository: called after a merge that changed code Roboto runs, with the files.
+   * Returns "restart" when a new version was switched in, so this process should exit and be started again.
+   */
+  afterCodeMerge?: (files: string[]) => Promise<"restart" | "continue">;
 }
 
 export const realSleep = (ms: number, signal: AbortSignal) =>
@@ -91,7 +99,8 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   const agentDirs = [opts.agentsDir ?? join(dir, STATE_DIR, "agents"), bundledAgentsDir()];
   const loadSpecs = () => ({ dispatcher: loadAgent("dispatcher", agentDirs, cfg.roles), executor: loadAgent("executor", agentDirs, cfg.roles), observer: loadAgent("observer", agentDirs, cfg.roles), planner: loadAgent("planner", agentDirs, cfg.roles) });
   const specs = loadSpecs();
-  const runner = opts.runner ?? (opts.fake ? new DemoAgent() : await realRunner(cfg));
+  const baseRunner = opts.runner ?? (opts.fake ? new DemoAgent() : await realRunner(cfg));
+  const runner = withMemory(baseRunner, dir);
   const sleep = opts.sleep ?? realSleep;
   const env = opts.env ?? process.env;
   const doFetch = opts.fetch ?? ((url, init) => fetch(url, init) as ReturnType<Fetch>);
@@ -251,6 +260,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
         continue;
       }
 
+      const headBefore = headSha(dir);
       const outcome = await runOnce(deps);
       note(describe(outcome), "result");
       const message = messageFor(outcome, project);
@@ -262,6 +272,27 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
         kind: outcome.kind,
         code: outcome.kind === "stopped" ? outcome.code : undefined,
       });
+      if (outcome.kind === "merged") {
+        noteMerge(dir);
+        try {
+          const d = await maybeDream({ dir, cfg, runner: baseRunner, now: opts.now, agentsDir: opts.agentsDir, signal: opts.signal, log: (l) => note(l, "info") });
+          if (d.kind === "dreamed") note(`  … dreamed: memory is ${d.bytes} bytes`, "info", "memory updated");
+          else if (d.kind === "rejected") note(`  … the dream was not used: ${d.reason}`, "info", "the dream was not used");
+        } catch (e) {
+          note(`  … dream failed: ${e instanceof Error ? e.message : String(e)}`, "info", "the dream failed");
+        }
+        const files = opts.afterCodeMerge && headBefore ? changedFiles(dir, headBefore) : [];
+        if (opts.afterCodeMerge && cfg.self.auto_promote && needsPromotion(files)) {
+          try {
+            if ((await opts.afterCodeMerge(files)) === "restart") {
+              note("  … a new version of Roboto is in place: restarting", "result", "restarting on a new version");
+              return RESTART_EXIT;
+            }
+          } catch (e) {
+            note(`  … could not switch to the new version: ${e instanceof Error ? e.message : String(e)}`, "info", "switching versions failed: staying on the old one");
+          }
+        }
+      }
       if (opts.once) return outcome.kind === "stopped" ? 1 : 0;
 
       if (outcome.kind === "merged") await nap(cfg.step_delay_seconds, "resting before the next task");

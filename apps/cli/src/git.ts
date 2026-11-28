@@ -118,3 +118,14 @@ export class GitCli implements GitPort {
     return r.code === 0 ? { ok: true as const } : { ok: false as const, error: r.stderr || r.stdout };
   }
 }
+
+/** Files that changed between `from` and the current HEAD of `dir`. Empty when git cannot tell. */
+export function changedFiles(dir: string, from: string): string[] {
+  const r = git(["diff", "--name-only", `${from}..HEAD`], dir);
+  return r.code === 0 ? r.stdout.split("\n").filter((l) => l !== "") : [];
+}
+
+export function headSha(dir: string): string {
+  const r = git(["rev-parse", "HEAD"], dir);
+  return r.code === 0 ? r.stdout : "";
+}

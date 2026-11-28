@@ -9,9 +9,10 @@ describe("dreamDue", () => {
   it("does not dream on too few merges while busy", () => expect(dreamDue({ ...base, mergesSince: 2, activitySince: true, lastAt: new Date("2026-11-28T11:50:00Z") })).toBe(false));
   it("dreams when idle for long and something happened", () => expect(dreamDue({ ...base, activitySince: true })).toBe(true));
   it("does not dream when nothing happened", () => expect(dreamDue(base)).toBe(false));
-  it("the first dream waits for a first merge", () => {
+  it("the first dream waits for enough merges, not for idleness", () => {
     expect(dreamDue({ ...base, lastAt: null, activitySince: true, mergesSince: 0 })).toBe(false);
-    expect(dreamDue({ ...base, lastAt: null, activitySince: true, mergesSince: 1 })).toBe(true);
+    expect(dreamDue({ ...base, lastAt: null, activitySince: true, mergesSince: 1 })).toBe(false);
+    expect(dreamDue({ ...base, lastAt: null, activitySince: true, mergesSince: 5 })).toBe(true);
   });
   it("count and idle can each be turned off", () => {
     expect(dreamDue({ ...base, mergesSince: 99, everyMerges: 0 })).toBe(false);
