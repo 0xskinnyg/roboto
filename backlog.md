@@ -43,7 +43,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   from a command), stop with a `human` decision that names the service and the exact command or variable the owner
   must provide (for example `vercel login` or `export VERCEL_TOKEN=...`), never asking for the secret in
   chat. Detect by patterns in a pure function with tests; secrets stay in the environment and out of the ledger.
-- [ ] M1 External MCP servers for agents
+- [x] M1 External MCP servers for agents
   Config: `[[mcp.server]]` with `name`, `type = "http" | "stdio"`, `url` or `command` and `args`, `headers_env`
   (names of environment variables only, never values), `roles = [...]`, and `tools = [...]` (an allow-list, empty
   means read-only tools only). `buildOptions` in packages/sdk-runner passes the matching servers as `mcpServers`
