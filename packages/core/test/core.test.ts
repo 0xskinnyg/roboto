@@ -4,6 +4,8 @@ import {
   STOPS,
   canAutoRestart,
   checkBudget,
+  checkBudgets,
+  machineSpentToday,
   dayKey,
   ensureMayRestart,
   isStalled,
@@ -50,6 +52,25 @@ describe("budget", () => {
     expect(checkBudget({ spentTodayUsd: 4.99, capUsd: 5 })).toEqual({ ok: true, remainingUsd: 0.01 });
     expect(checkBudget({ spentTodayUsd: 5, capUsd: 5 })).toEqual({ ok: false, reason: "budget_day", overUsd: 0 });
     expect(checkBudget({ spentTodayUsd: 5.5, capUsd: 5 })).toEqual({ ok: false, reason: "budget_day", overUsd: 0.5 });
+  });
+
+  it("sums today's spend of the instances on the machine, leaving out the caller and other days", () => {
+    const now = new Date("2026-11-28T12:00:00Z");
+    const at = (heartbeat: string, spentUsd?: number, path = "/a") => ({ path, heartbeat, spentUsd });
+    expect(machineSpentToday([], now)).toBe(0);
+    expect(machineSpentToday([at("2026-11-28T01:00:00Z", 1.5, "/a"), at("2026-11-28T02:00:00Z", 2, "/b")], now)).toBe(3.5);
+    expect(machineSpentToday([at("2026-11-28T01:00:00Z", 1.5, "/a"), at("2026-11-28T02:00:00Z", 2, "/b")], now, "/a")).toBe(2);
+    expect(machineSpentToday([at("2026-11-27T23:59:59Z", 9, "/old"), at("nonsense", 9, "/bad"), at("2026-11-28T02:00:00Z", undefined, "/none")], now)).toBe(0);
+  });
+
+  it("stops on the machine cap below, at and over it, and ignores it when unset or 0", () => {
+    const s = { spentTodayUsd: 1, capUsd: 10, othersSpentTodayUsd: 3 };
+    expect(checkBudgets({ ...s, globalCapUsd: 5 })).toEqual({ ok: true, remainingUsd: 1 });
+    expect(checkBudgets({ ...s, globalCapUsd: 4 })).toEqual({ ok: false, reason: "budget_day", overUsd: 0 });
+    expect(checkBudgets({ ...s, globalCapUsd: 3 })).toEqual({ ok: false, reason: "budget_day", overUsd: 1 });
+    expect(checkBudgets({ ...s, globalCapUsd: 0 })).toEqual({ ok: true, remainingUsd: 9 });
+    expect(checkBudgets(s)).toEqual({ ok: true, remainingUsd: 9 });
+    expect(checkBudgets({ ...s, capUsd: 1, globalCapUsd: 50 })).toMatchObject({ ok: false, reason: "budget_day" });
   });
 
   it("never gives a step more than is left", () => {

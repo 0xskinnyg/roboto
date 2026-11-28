@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSyn
 import { join, resolve } from "node:path";
 import {
   dayKey,
+  machineSpentToday,
   ensureMayRestart,
   stallWindow,
   RESTART_EXIT,
@@ -23,7 +24,7 @@ import { loadConfig, excludeFromGit, STATE_DIR, type Out } from "./commands.js";
 import { buildNotifier, realExec, type ExecFn, type Fetch } from "./channels.js";
 import { controlLoop } from "./control.js";
 import { takeInbox } from "./inbox.js";
-import { acquireLock, heartbeatEveryMs, realPidAlive, registerInstance, unregisterInstance, type PidAlive } from "./instance.js";
+import { acquireLock, heartbeatEveryMs, readInstances, realPidAlive, registerInstance, unregisterInstance, type PidAlive } from "./instance.js";
 import { PAUSE_FILE } from "./pause.js";
 import { ShellChecks } from "./checks.js";
 import { DemoAgent } from "./demo-agent.js";
@@ -125,6 +126,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     maxReviewRounds: cfg.max_review_rounds,
     stallRuns: cfg.stall_runs,
     dailyUsd: cfg.budget.daily_usd,
+    globalDailyUsd: cfg.budget.global_daily_usd,
     pushAfterMerge: cfg.push_after_merge,
     setup: cfg.checks.setup,
     checks: cfg.checks.commands,
@@ -143,6 +145,14 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     checks: new ShellChecks(),
     backlog,
     spentToday: () => store.spentOn(dayKey(opts.now())),
+    othersSpentToday: () => {
+      if (!opts.home) return 0;
+      try {
+        return machineSpentToday(readInstances(opts.home), opts.now(), resolve(dir));
+      } catch {
+        return 0;
+      }
+    },
     recentRuns: () => stallWindow(store.recentRuns(200), startedAt, cfg.stall_runs),
     record: ({ role, stepId, result, provider, model }) =>
       store.appendLedger({ at: opts.now().toISOString(), stepId, role, ...(provider ? { provider } : {}), ...(model ? { model } : {}), outcome: result.outcome, costUsd: result.costUsd, ...(result.estimated ? { estimated: true } : {}), ...(result.usage ? { usage: result.usage } : {}) }),
@@ -183,6 +193,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
         maxReviewRounds: cfg.max_review_rounds,
         stallRuns: cfg.stall_runs,
         dailyUsd: cfg.budget.daily_usd,
+        globalDailyUsd: cfg.budget.global_daily_usd,
         pushAfterMerge: cfg.push_after_merge,
         setup: cfg.checks.setup,
         checks: cfg.checks.commands,
