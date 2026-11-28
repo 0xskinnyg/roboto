@@ -22,6 +22,7 @@ export const STOP_CODES = [
   "human",
   "merge_conflict",
   "bad_plan",
+  "timeout",
 ] as const;
 export type StopCode = (typeof STOP_CODES)[number];
 
@@ -36,6 +37,8 @@ export const ConfigSchema = z
     tick_seconds: z.number().int().min(10).default(600),
     max_review_rounds: z.number().int().min(1).max(10).default(3),
     stall_runs: z.number().int().min(1).default(4),
+    /** A step that runs longer than this is aborted, and the run stops with `timeout`. */
+    step_timeout_minutes: z.number().positive().default(30),
     budget: z
       .object({
         daily_usd: z.number().positive().default(5),
@@ -144,6 +147,7 @@ step_delay_seconds = 3600  # one step an hour, around the clock; lower it to go 
 tick_seconds = 600
 max_review_rounds = 3
 stall_runs = 4
+step_timeout_minutes = 30  # a step that runs longer is aborted
 
 [budget]
 daily_usd = 5.0            # this project, per UTC day

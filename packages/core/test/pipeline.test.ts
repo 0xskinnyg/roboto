@@ -344,6 +344,29 @@ describe("the dispatcher's choice", () => {
 });
 
 describe("failures", () => {
+  /** A runner that never finishes on its own; it ends only when its signal aborts. */
+  const hung: AgentRunner = {
+    // eslint-disable-next-line require-yield
+    async *run(req: StepRequest): AsyncGenerator<never, StepResult> {
+      await new Promise<void>((resolve) => (req.signal?.aborted ? resolve() : req.signal?.addEventListener("abort", () => resolve())));
+      return { outcome: "aborted", sessionId: null, numTurns: 0, costUsd: 0, text: null, errors: [] };
+    },
+  };
+
+  it("stops with `timeout` when a step runs past its time limit", async () => {
+    const w = world({}, { runner: hung, config: { ...CFG, stepTimeoutMs: 30 } });
+    const out = stopped(await runOnce(w.deps));
+    expect(out.code).toBe("timeout");
+    expect(out.message).toContain("time limit");
+  });
+
+  it("still stops with `paused` when the person aborts, not the timeout", async () => {
+    const ctl = new AbortController();
+    const w = world({}, { runner: hung, config: { ...CFG, stepTimeoutMs: 60_000 }, signal: ctl.signal });
+    setTimeout(() => ctl.abort(), 20);
+    expect(stopped(await runOnce(w.deps)).code).toBe("paused");
+  });
+
   it("maps an agent failure to its stop code, with the cost it still had", async () => {
     const w = world({ dispatcher: [{ outcome: "error_max_turns", costUsd: 0.25, errors: ["out of turns"] }] });
     const out = stopped(await runOnce(w.deps));

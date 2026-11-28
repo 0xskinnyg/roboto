@@ -109,6 +109,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     setup: cfg.checks.setup,
     checks: cfg.checks.commands,
     protectedGlobs: cfg.guard.protected,
+    stepTimeoutMs: Math.round(cfg.step_timeout_minutes * 60_000),
     cwd: dir,
   };
   const git = new GitCli(dir, join(dir, STATE_DIR, "worktrees"));
