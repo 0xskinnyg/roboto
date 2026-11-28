@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command, CommanderError } from "commander";
-import { UserError, init } from "./commands.js";
+import { UserError, init, ps } from "./commands.js";
 import { status } from "./status.js";
 import { LEAVE, watchCommand } from "./watch.js";
 import { shouldSupervise, type AgentRunner } from "@roboto/core";
@@ -131,6 +131,11 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
     .action((dir: string) => init(dir, out));
 
   program
+    .command("ps")
+    .description("List the Roboto instances running on this machine")
+    .action(() => ps(robotoHome(io.env), io.pidAlive ?? realPidAlive, out));
+
+  program
     .command("status")
     .description("Show a repository's Roboto config, budget and runs")
     .argument("[dir]", "the repository", ".")
@@ -251,7 +256,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
             return io.env.ROBOTO_SUPERVISED === "1" ? "restart" : "continue";
           }
         : undefined;
-      const go = () => runCommand({ dir, once: Boolean(o.once), fake: Boolean(o.fake), now: io.now, sleep: io.sleep, runner: io.runner, agentsDir: io.agentsDir, signal: abort.signal, env: withSecrets(io.env, home), fetch: io.fetch, notifyExec: io.notifyExec, pidAlive: io.pidAlive, afterCodeMerge }, runOut);
+      const go = () => runCommand({ dir, once: Boolean(o.once), fake: Boolean(o.fake), now: io.now, sleep: io.sleep, runner: io.runner, agentsDir: io.agentsDir, signal: abort.signal, env: withSecrets(io.env, home), fetch: io.fetch, notifyExec: io.notifyExec, pidAlive: io.pidAlive, home, afterCodeMerge }, runOut);
       try {
         if (selfRunner && shouldSupervise({ command: name, self: true, once: Boolean(o.once), fake: Boolean(o.fake), watching, attached, foreground: Boolean(o.foreground), alreadySupervised: (io.env.ROBOTO_SUPERVISED ?? process.env.ROBOTO_SUPERVISED) === "1" })) {
           // Foreground self mode (services, containers): keep it running here, with rollback.
