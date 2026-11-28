@@ -1,6 +1,6 @@
 import { mkdirSync, existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import type { GitPort } from "@roboto/core";
 
 export interface GitResult {
@@ -12,6 +12,20 @@ export interface GitResult {
 export function git(args: string[], cwd: string, timeoutMs = 60_000): GitResult {
   const r = spawnSync("git", args, { cwd, encoding: "utf8", timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
   return { code: r.status ?? 128, stdout: (r.stdout ?? "").trimEnd(), stderr: (r.stderr ?? "").trimEnd() };
+}
+
+/** For commands that can take long (the network): does not block the process while it runs. */
+function gitAsync(args: string[], cwd: string, timeoutMs: number): Promise<GitResult> {
+  return new Promise((done) => {
+    const child = spawn("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => (stdout += d));
+    child.stderr.on("data", (d) => (stderr += d));
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    child.on("error", (e) => (clearTimeout(timer), done({ code: 128, stdout: "", stderr: e.message })));
+    child.on("close", (code) => (clearTimeout(timer), done({ code: code ?? 128, stdout: stdout.trimEnd(), stderr: stderr.trimEnd() })));
+  });
 }
 
 function must(r: GitResult, what: string): GitResult {
@@ -98,7 +112,7 @@ export class GitCli implements GitPort {
   }
 
   async push(base: string) {
-    const r = git(["push", "origin", base], this.root, 120_000);
+    const r = await gitAsync(["push", "origin", base], this.root, 120_000);
     return r.code === 0 ? { ok: true as const } : { ok: false as const, error: r.stderr || r.stdout };
   }
 }
