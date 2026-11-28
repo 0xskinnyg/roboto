@@ -15,7 +15,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Add `roboto logs [dir] [-n <count>] [-f]`: print the last `count` (default 30) events from
   `.roboto/events.jsonl`, one line each, in the same format `roboto step` prints (reuse `show` from
   apps/cli/src/step.ts). `-f` keeps printing new events until Ctrl-C. Test it with a temp directory.
-- [ ] S3 A step has a time limit
+- [x] S3 A step has a time limit
   Add `step_timeout_minutes` (default 30) to the config in packages/shared, and pass it to the pipeline
   through `PipelineConfig`. In packages/core/src/pipeline.ts abort every step that runs longer: combine the
   run's signal with a timeout, and when the timeout fires, stop the run with a new restartable stop code
