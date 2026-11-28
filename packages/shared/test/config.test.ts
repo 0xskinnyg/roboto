@@ -48,3 +48,18 @@ describe("local settings", () => {
     expect(parseConfig(base).notify.discord?.allowed_user_ids).toEqual(["1"]);
   });
 });
+
+describe("[[mcp.server]]", () => {
+  const ok = `[[mcp.server]]\nname = "docs"\ntype = "http"\nurl = "https://x.example"\nheaders_env = { Authorization = "T" }\nroles = ["executor"]\n`;
+  it("parses http and stdio servers, with defaults", () => {
+    const c = parseConfig(`${ok}\n[[mcp.server]]\nname = "l"\ntype = "stdio"\ncommand = "npx"\n`);
+    expect(c.mcp.server[0]).toMatchObject({ name: "docs", tools: [], roles: ["executor"] });
+    expect(c.mcp.server[1]).toMatchObject({ name: "l", args: [], roles: [] });
+    expect(parseConfig("").mcp.server).toEqual([]);
+  });
+  it("rejects the wrong fields for the type", () => {
+    expect(() => parseConfig(`[[mcp.server]]\nname = "a"\ntype = "http"\ncommand = "x"\n`)).toThrow(/needs a url/);
+    expect(() => parseConfig(`[[mcp.server]]\nname = "a"\ntype = "stdio"\nurl = "https://x.example"\n`)).toThrow(/needs a command/);
+    expect(() => parseConfig(`[[mcp.server]]\nname = "a"\ntype = "stdio"\ncommand = "x"\nheaders_env = { A = "B" }\n`)).toThrow(/no headers/);
+  });
+});

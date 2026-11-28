@@ -1,7 +1,7 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { parseAgentFile } from "@roboto/shared";
+import { parseAgentFile, parseConfig } from "@roboto/shared";
 import { describe, expect, it } from "vitest";
-import { agentEnv, buildOptions, writeScopeHook, eventsFrom, resultFrom, usageFrom } from "../src/index.js";
+import { agentEnv, buildOptions, mcpOptionsFor, writeScopeHook, eventsFrom, resultFrom, usageFrom } from "../src/index.js";
 
 const agent = (front: string) => parseAgentFile(`---\nname: a\nmodel: sonnet\n${front}\n---\nDo the work.`, "a.md");
 const req = (front = "", extra = {}) => ({ role: "a", spec: agent(front), prompt: "go", cwd: "/repo", maxBudgetUsd: 0.25, ...extra });
@@ -162,5 +162,53 @@ describe("writeScopeHook", () => {
     expect(o.hooks?.PreToolUse?.[0]?.hooks).toHaveLength(1);
     expect(o.hooks?.PreToolUse?.[1]?.matcher).toBe("Bash");
     expect(o.hooks?.PreToolUse?.[1]?.hooks).toHaveLength(1);
+  });
+});
+
+describe("mcpOptionsFor", () => {
+  const servers = (toml: string) => parseConfig(toml).mcp.server;
+  const HTTP = `[[mcp.server]]\nname = "docs"\ntype = "http"\nurl = "https://mcp.example.com"\nheaders_env = { Authorization = "DOCS_TOKEN" }\nroles = ["executor"]\ntools = ["search", "fetch"]\n`;
+  const STDIO = `[[mcp.server]]\nname = "local"\ntype = "stdio"\ncommand = "npx"\nargs = ["-y", "some-mcp"]\nroles = ["executor", "planner"]\n`;
+
+  it("builds an http server with headers read from the environment", () => {
+    const m = mcpOptionsFor("executor", servers(HTTP), { DOCS_TOKEN: "Bearer t" });
+    expect(m.mcpServers).toEqual({ docs: { type: "http", url: "https://mcp.example.com", headers: { Authorization: "Bearer t" } } });
+    expect(m.skipped).toEqual([]);
+  });
+
+  it("builds a stdio server", () => {
+    expect(mcpOptionsFor("planner", servers(STDIO), {}).mcpServers).toEqual({ local: { command: "npx", args: ["-y", "some-mcp"] } });
+  });
+
+  it("allows exactly the tools on the allow-list, as mcp__<name>__<tool>", () => {
+    expect(mcpOptionsFor("executor", servers(HTTP), { DOCS_TOKEN: "x" }).allowedTools).toEqual(["mcp__docs__search", "mcp__docs__fetch"]);
+  });
+
+  it("an empty allow-list pre-approves no tool", () => {
+    expect(mcpOptionsFor("executor", servers(STDIO), {}).allowedTools).toEqual([]);
+  });
+
+  it("gives a role only the servers that list it", () => {
+    const all = servers(HTTP + STDIO);
+    expect(Object.keys(mcpOptionsFor("planner", all, { DOCS_TOKEN: "x" }).mcpServers)).toEqual(["local"]);
+    expect(mcpOptionsFor("observer", all, { DOCS_TOKEN: "x" }).mcpServers).toEqual({});
+  });
+
+  it("skips a server whose variable is missing, and says why without any value", () => {
+    const m = mcpOptionsFor("executor", servers(HTTP), {});
+    expect(m.mcpServers).toEqual({});
+    expect(m.allowedTools).toEqual([]);
+    expect(m.skipped).toEqual([{ name: "docs", reason: "environment variable DOCS_TOKEN is not set" }]);
+  });
+
+  it("buildOptions passes servers and merges allowed tools; the header comes from the original env, not agentEnv", () => {
+    const o = buildOptions(req("tools: [Read]", { role: "executor" }), new AbortController(), { DOCS_TOKEN: "Bearer t", FOO_SECRET: "s" }, servers(HTTP));
+    expect(o.mcpServers).toMatchObject({ docs: { headers: { Authorization: "Bearer t" } } });
+    expect(o.allowedTools).toEqual(["Read", "mcp__docs__search", "mcp__docs__fetch"]);
+    expect(o.env).toEqual({ DOCS_TOKEN: "Bearer t" });
+  });
+
+  it("buildOptions without servers leaves mcpServers unset", () => {
+    expect(buildOptions(req(), new AbortController(), {}).mcpServers).toBeUndefined();
   });
 });
