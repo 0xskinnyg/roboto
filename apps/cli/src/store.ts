@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { dayKey, type StepEvent } from "@roboto/core";
+import { dayKey, type StepEvent, type TokenUsage } from "@roboto/core";
 
 export interface LedgerEntry {
   at: string;
@@ -13,6 +13,8 @@ export interface LedgerEntry {
   costUsd: number;
   /** True when the cost is computed from token prices in roboto.toml, not reported by the provider. */
   estimated?: boolean;
+  /** Tokens, when the provider reported them. */
+  usage?: TokenUsage;
 }
 
 export interface RunEntry {

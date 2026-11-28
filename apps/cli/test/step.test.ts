@@ -122,3 +122,18 @@ describe("roboto step", () => {
     expect(h.err()).toContain("--prompt");
   });
 });
+
+describe("tokens in the ledger", () => {
+  it("a step's token usage is written to its ledger line, for measuring efficiency", async () => {
+    const dir = setup();
+    const usage = { inputTokens: 1000, cachedInputTokens: 400, outputTokens: 200, reasoningOutputTokens: 50 };
+    const h = harness({ runner: new FakeAgent(undefined, { usage }) });
+    expect(await run(["step", dir, "-a", "dispatcher", "-p", "go"], h.io)).toBe(0);
+    expect(ledger(dir)[0]).toMatchObject({ usage });
+  });
+  it("a step that reported none has no usage field, so nothing is invented", async () => {
+    const dir = setup();
+    await run(["step", dir, "--fake", "-p", "go"], harness().io);
+    expect(ledger(dir)[0]).not.toHaveProperty("usage");
+  });
+});

@@ -96,7 +96,7 @@ export async function stepCommand(opts: StepOptions, out: Out): Promise<number> 
     },
   );
 
-  store.appendLedger({ at: opts.now().toISOString(), stepId, role: spec.name, provider: spec.provider, model: spec.model, outcome: result.outcome, costUsd: result.costUsd, ...(result.estimated ? { estimated: true } : {}) });
+  store.appendLedger({ at: opts.now().toISOString(), stepId, role: spec.name, provider: spec.provider, model: spec.model, outcome: result.outcome, costUsd: result.costUsd, ...(result.estimated ? { estimated: true } : {}), ...(result.usage ? { usage: result.usage } : {}) });
   out.line();
   out.line(`${result.outcome === "success" ? "✓" : "✗"} ${result.outcome}, ${result.numTurns} turns, $${result.costUsd.toFixed(4)}${result.estimated ? " (estimated)" : ""}${result.sessionId ? `, session ${result.sessionId}` : ""}`);
   const code = stopCodeFor(result.outcome);

@@ -1,5 +1,5 @@
-import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { clip, type AgentRunner, type StepEventBody, type StepRequest, type StepResult } from "@roboto/core";
+import type { ModelUsage, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { clip, type AgentRunner, type StepEventBody, type StepRequest, type StepResult, type TokenUsage } from "@roboto/core";
 
 type Body = Exclude<StepEventBody, { type: "step.started" | "step.finished" }>;
 
@@ -50,8 +50,23 @@ export function eventsFrom(msg: SDKMessage): Body[] {
   return out;
 }
 
+/** Tokens over every model the step called, subagents included (`modelUsage`, which the SDK says is the right field to account with). */
+export function usageFrom(modelUsage: Record<string, ModelUsage> | undefined): TokenUsage | undefined {
+  const all = Object.values(modelUsage ?? {});
+  if (all.length === 0) return undefined;
+  const sum = (f: (u: ModelUsage) => number | undefined) => all.reduce((n, u) => n + (f(u) ?? 0), 0);
+  return {
+    inputTokens: sum((u) => u.inputTokens),
+    cachedInputTokens: sum((u) => u.cacheReadInputTokens),
+    cacheWriteInputTokens: sum((u) => u.cacheCreationInputTokens),
+    outputTokens: sum((u) => u.outputTokens),
+    reasoningOutputTokens: sum((u) => u.thinkingTokens),
+  };
+}
+
 export function resultFrom(msg: Extract<SDKMessage, { type: "result" }>): StepResult {
-  const base = { sessionId: msg.session_id, numTurns: msg.num_turns, costUsd: msg.total_cost_usd };
+  const usage = usageFrom(msg.modelUsage);
+  const base = { sessionId: msg.session_id, numTurns: msg.num_turns, costUsd: msg.total_cost_usd, ...(usage ? { usage } : {}) };
   if (msg.subtype === "success") return { ...base, outcome: "success", text: msg.result, errors: [] };
   return { ...base, outcome: msg.subtype, text: null, errors: msg.errors };
 }

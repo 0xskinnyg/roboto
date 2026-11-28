@@ -108,7 +108,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     spentToday: () => store.spentOn(dayKey(opts.now())),
     recentRuns: () => store.recentRuns(cfg.stall_runs).map((r) => ({ taskKey: r.taskKey, merged: r.merged })),
     record: ({ role, stepId, result, provider, model }) =>
-      store.appendLedger({ at: opts.now().toISOString(), stepId, role, ...(provider ? { provider } : {}), ...(model ? { model } : {}), outcome: result.outcome, costUsd: result.costUsd, ...(result.estimated ? { estimated: true } : {}) }),
+      store.appendLedger({ at: opts.now().toISOString(), stepId, role, ...(provider ? { provider } : {}), ...(model ? { model } : {}), outcome: result.outcome, costUsd: result.costUsd, ...(result.estimated ? { estimated: true } : {}), ...(result.usage ? { usage: result.usage } : {}) }),
     emit: (e) => {
       store.appendEvent(e);
       show(e, out);

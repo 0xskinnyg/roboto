@@ -1,8 +1,11 @@
+/** Tokens a step used. Reasoning tokens are reported apart for Codex; for Claude they are already inside `outputTokens`. */
 export interface TokenUsage {
   inputTokens: number;
   cachedInputTokens: number;
   outputTokens: number;
   reasoningOutputTokens: number;
+  /** Tokens written to the provider's cache, when it reports them. */
+  cacheWriteInputTokens?: number;
 }
 
 export interface Price {

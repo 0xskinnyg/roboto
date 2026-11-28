@@ -69,7 +69,7 @@ export interface CodexRunnerOptions {
 }
 
 const toUsage = (u: Usage | null) =>
-  u && { inputTokens: u.input_tokens, cachedInputTokens: u.cached_input_tokens, outputTokens: u.output_tokens, reasoningOutputTokens: u.reasoning_output_tokens };
+  u && { inputTokens: u.input_tokens, cachedInputTokens: u.cached_input_tokens, cacheWriteInputTokens: u.cache_write_input_tokens, outputTokens: u.output_tokens, reasoningOutputTokens: u.reasoning_output_tokens };
 
 /**
  * Runs a step as one Codex thread (GPT models). Codex reports tokens, not dollars, so cost is estimated
@@ -117,6 +117,7 @@ export class CodexRunner implements AgentRunner {
       numTurns: Math.max(1, turns),
       costUsd: failed && usage === null ? 0 : est.costUsd,
       estimated: true,
+      ...(usage ? { usage: toUsage(usage)! } : {}),
       text: failed ? null : text,
       errors: failed && errors.length === 0 ? ["Codex finished without an answer"] : errors,
     };

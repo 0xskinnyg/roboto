@@ -1,4 +1,5 @@
 import type { AgentSpec, StopCode } from "@roboto/shared";
+import type { TokenUsage } from "./cost.js";
 
 /** How an agent step ended. Mirrors the SDK's result subtypes, plus `aborted`. */
 export type StepOutcome =
@@ -19,6 +20,8 @@ export interface StepResult {
   errors: string[];
   /** True when `costUsd` is worked out from tokens and a price list rather than reported by the provider. */
   estimated?: boolean;
+  /** What the step used, when the provider said. This is what efficiency is measured from. */
+  usage?: TokenUsage;
 }
 
 /** The stop code a failed outcome maps to, or null for a step that succeeded. SPEC.md section 5. */

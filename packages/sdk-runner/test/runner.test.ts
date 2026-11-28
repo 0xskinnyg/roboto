@@ -1,7 +1,7 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { parseAgentFile } from "@roboto/shared";
 import { describe, expect, it } from "vitest";
-import { buildOptions, eventsFrom, resultFrom } from "../src/index.js";
+import { buildOptions, eventsFrom, resultFrom, usageFrom } from "../src/index.js";
 
 const agent = (front: string) => parseAgentFile(`---\nname: a\nmodel: sonnet\n${front}\n---\nDo the work.`, "a.md");
 const req = (front = "", extra = {}) => ({ role: "a", spec: agent(front), prompt: "go", cwd: "/repo", maxBudgetUsd: 0.25, ...extra });
@@ -75,5 +75,22 @@ describe("resultFrom", () => {
     for (const subtype of ["error_max_turns", "error_max_budget_usd", "error_during_execution"] as const) {
       expect(resultFrom(msg({ ...base, subtype, errors: ["boom"] }) as never)).toEqual({ outcome: subtype, sessionId: "s1", numTurns: 4, costUsd: 0.1234, text: null, errors: ["boom"] });
     }
+  });
+});
+
+describe("usageFrom", () => {
+  const u = (o: object) => ({ inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, ...o });
+  it("adds up every model the step called, subagents included", () => {
+    expect(usageFrom({ sonnet: u({ inputTokens: 100, outputTokens: 20, cacheReadInputTokens: 400, cacheCreationInputTokens: 50, thinkingTokens: 5 }), haiku: u({ inputTokens: 10, outputTokens: 2 }) } as never)).toEqual({
+      inputTokens: 110, cachedInputTokens: 400, cacheWriteInputTokens: 50, outputTokens: 22, reasoningOutputTokens: 5,
+    });
+  });
+  it("says nothing when the SDK reported nothing", () => {
+    expect(usageFrom(undefined)).toBeUndefined();
+    expect(usageFrom({})).toBeUndefined();
+  });
+  it("is part of a step's result when present", () => {
+    const base = { type: "result", subtype: "success", result: "ok", session_id: "s", num_turns: 1, total_cost_usd: 0.1 };
+    expect(resultFrom(msg({ ...base, modelUsage: { m: u({ inputTokens: 7 }) } }) as never).usage).toMatchObject({ inputTokens: 7 });
   });
 });

@@ -92,6 +92,7 @@ describe("CodexRunner", () => {
     expect(seen).toEqual([{ type: "assistant.text", text: "CHANGED: a.ts" }]);
     expect(result).toMatchObject({ outcome: "success", sessionId: "thr_1", numTurns: 1, text: "CHANGED: a.ts", estimated: true });
     expect(result.costUsd).toBeCloseTo(2 + 1, 6);
+    expect(result.usage).toEqual({ inputTokens: 1_000_000, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 100_000, reasoningOutputTokens: 0 });
     expect(f.log.started).toMatchObject({ model: "gpt-example", sandboxMode: "workspace-write", approvalPolicy: "never", workingDirectory: "/repo/wt" });
     expect(f.log.input).toBe("You implement.\n\n---\n\ndo the task");
     expect(f.log.ctor).toEqual({ env: { PATH: "/bin", OPENAI_API_KEY: "sk-test" }, apiKey: "sk-test" });

@@ -55,12 +55,6 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Create `apps/api` with Hono: `GET /api/v1/status`, `GET /api/v1/events?limit=`, `GET /api/v1/runs`,
   reading the project's `.roboto/` files through the same store code the CLI uses (move `FileStore` to a
   shared package if needed). Test with `app.request`. No auth yet; bind to 127.0.0.1 by default.
-- [ ] S12 Tokens in the ledger
-  Record token usage per step so efficiency can be measured (SPEC.md, "Measuring efficiency"). Add optional
-  `usage` (`inputTokens`, `cachedInputTokens`, `outputTokens`, `reasoningOutputTokens`) to `StepResult` in
-  packages/core/src/step.ts; fill it in packages/sdk-runner (from the SDK result's usage) and
-  packages/codex-runner (already has it); write it in the ledger entries in apps/cli (step.ts and run.ts).
-  Test each runner with its fake, and that a ledger line carries the numbers.
 - [ ] S13 One instance per workspace (after: S1)
   `roboto run` takes a lock in `.roboto/instance.lock` (process id and a heartbeat time rewritten every
   30 seconds). A second `roboto run` in the same workspace exits with "already running (pid N)"; a lock whose
