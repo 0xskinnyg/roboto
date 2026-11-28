@@ -160,5 +160,7 @@ describe("writeScopeHook", () => {
     const o = buildOptions(req("owns: [\"src/**\"]"), new AbortController(), {});
     expect(o.hooks?.PreToolUse?.[0]?.matcher).toBe("Edit|Write|MultiEdit|NotebookEdit");
     expect(o.hooks?.PreToolUse?.[0]?.hooks).toHaveLength(1);
+    expect(o.hooks?.PreToolUse?.[1]?.matcher).toBe("Bash");
+    expect(o.hooks?.PreToolUse?.[1]?.hooks).toHaveLength(1);
   });
 });

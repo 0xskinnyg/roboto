@@ -1,0 +1,132 @@
+import { isAbsolute, relative, resolve } from "node:path";
+import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
+
+const BASE_BRANCHES = new Set(["main", "master"]);
+const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);
+const WRAPPERS = new Set(["sudo", "command", "env", "nohup", "time", "exec", "xargs"]);
+const SECRET_PATH = /(~[^/\s]*|\$\{?HOME\}?|\/(Users|home)\/[^/\s]+|\/root)\/(\.ssh|\.config\/gh)(\/|$)/;
+
+/** Splits a command into simple commands, each a list of words. Quotes group words; `& ; |`, parentheses, backticks and newlines separate commands. */
+export function splitCommand(command: string): string[][] {
+  const segments: string[][] = [];
+  let words: string[] = [];
+  let word = "";
+  let inWord = false;
+  let quote: "'" | '"' | null = null;
+  const endWord = () => {
+    if (inWord) words.push(word);
+    word = "";
+    inWord = false;
+  };
+  const endSegment = () => {
+    endWord();
+    if (words.length > 0) segments.push(words);
+    words = [];
+  };
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i] as string;
+    if (quote) {
+      if (c === quote) quote = null;
+      else if (c === "\\" && quote === '"' && i + 1 < command.length) word += command[++i];
+      else word += c;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+      inWord = true;
+    } else if (c === "\\" && i + 1 < command.length) {
+      word += command[++i];
+      inWord = true;
+    } else if (c === "&" || c === ";" || c === "|" || c === "\n" || c === "(" || c === ")" || c === "`") endSegment();
+    else if (c === " " || c === "\t") endWord();
+    else {
+      word += c;
+      inWord = true;
+    }
+  }
+  endSegment();
+  return segments;
+}
+
+const isFlag = (w: string) => w.startsWith("-") && w !== "-";
+/** True when a short-flag cluster such as `-fu` contains `letter`. */
+const hasShort = (w: string, letter: string) => /^-[A-Za-z]+$/.test(w) && w.includes(letter);
+
+function checkGit(args: string[]): string | null {
+  // Skip global options: `git -C dir -c k=v push`.
+  let i = 0;
+  while (i < args.length && isFlag(args[i] as string)) i += args[i] === "-C" || args[i] === "-c" ? 2 : 1;
+  const sub = args[i];
+  const rest = args.slice(i + 1);
+  if (sub === "config") return "git config is not allowed";
+  if (sub === "push") {
+    for (const a of rest) {
+      if (a === "--force" || a === "--force-with-lease" || a.startsWith("--force-with-lease=") || a === "--force-if-includes" || hasShort(a, "f"))
+        return "force push is not allowed";
+      if (a.startsWith("+")) return "force push (+refspec) is not allowed";
+    }
+    const deleting = rest.includes("--delete") || rest.some((a) => hasShort(a, "d"));
+    for (const a of rest.filter((x) => !isFlag(x))) {
+      if (BASE_BRANCHES.has(a) && deleting) return "deleting the base branch is not allowed";
+      if (a.startsWith(":") && BASE_BRANCHES.has(a.slice(1))) return "deleting the base branch is not allowed";
+    }
+  }
+  if (sub === "branch") {
+    const deleting = rest.some((a) => a === "--delete" || hasShort(a, "d") || hasShort(a, "D"));
+    if (deleting && rest.some((a) => BASE_BRANCHES.has(a))) return "deleting the base branch is not allowed";
+  }
+  return null;
+}
+
+function outside(target: string, cwd: string): boolean {
+  if (target.startsWith("~") || target.startsWith("$")) return true;
+  const rel = relative(resolve(cwd), resolve(cwd, target));
+  return rel === ".." || rel.startsWith("../") || isAbsolute(rel);
+}
+
+function checkRm(args: string[], cwd: string): string | null {
+  const flags = args.filter(isFlag);
+  const recursive = flags.some((f) => f === "--recursive" || hasShort(f, "r") || hasShort(f, "R"));
+  const force = flags.some((f) => f === "--force" || hasShort(f, "f"));
+  if (!recursive || !force) return null;
+  const bad = args.filter((a) => !isFlag(a)).find((t) => outside(t, cwd));
+  return bad === undefined ? null : `rm -rf ${bad} is outside the working directory`;
+}
+
+function checkSegment(words: string[], cwd: string, depth: number): string | null {
+  for (const w of words) if (SECRET_PATH.test(w)) return "reading ~/.ssh or ~/.config/gh is not allowed";
+  // Drop `VAR=value` prefixes and wrappers such as `sudo` or `env`, with their flags.
+  let i = 0;
+  while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i] as string) || WRAPPERS.has(words[i] as string) || (i > 0 && isFlag(words[i] as string)))) i++;
+  const cmd = (words[i] ?? "").split("/").pop() ?? "";
+  const args = words.slice(i + 1);
+  if (SHELLS.has(cmd)) {
+    const c = args.findIndex((a) => hasShort(a, "c"));
+    const inner = c >= 0 ? args[c + 1] : undefined;
+    return inner !== undefined && depth < 4 ? checkBashCommand(inner, cwd, depth + 1) : null;
+  }
+  if (cmd === "git") return checkGit(args);
+  if (cmd === "rm") return checkRm(args, cwd);
+  if (["npm", "pnpm", "yarn", "cargo"].includes(cmd) && args.some((a, k) => a === "publish" && args[k - 1] !== "run")) return "publishing packages is not allowed";
+  if (cmd === "twine" && args.includes("upload")) return "publishing packages is not allowed";
+  return null;
+}
+
+/** The reason a Bash command must be denied, or `null` when it may run. Pure. */
+export function checkBashCommand(command: string, cwd: string, depth = 0): string | null {
+  for (const words of splitCommand(command)) {
+    const reason = checkSegment(words, cwd, depth);
+    if (reason) return reason;
+  }
+  return null;
+}
+
+/** A PreToolUse hook that denies irreversible or credential-touching Bash commands. */
+export function bashGuardHook(cwd: string): HookCallback {
+  return async (input) => {
+    if (input.hook_event_name !== "PreToolUse" || input.tool_name !== "Bash") return {};
+    const command = (input.tool_input as { command?: unknown } | undefined)?.command;
+    if (typeof command !== "string") return {};
+    const reason = checkBashCommand(command, cwd);
+    if (!reason) return {};
+    return { hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "deny" as const, permissionDecisionReason: reason } };
+  };
+}
