@@ -82,7 +82,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   has a lockfile, else pyproject or Makefile targets); never enable push on a detected config. With no backlog, the planner of S18 plans from the repository and the prompt; otherwise `ask` the
   prompt, and start or attach to this workspace's instance, streaming events until Ctrl-C (which detaches).
   SPEC.md section 16 question 0 has the defaults to follow. Test detection on temp folders.
-- [ ] S17 Efficiency benchmark harness (after: S5, S12)
+- [x] S17 Efficiency benchmark harness (after: S5, S12)
   `docs/BENCHMARK.md` and `scripts/benchmark.sh`: a fixed list of small tasks on a fixed repository, run with a
   stated model, and the report of tokens and dollars per passing task. Do not write any result into the README
   until a real run produced it.
