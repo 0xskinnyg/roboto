@@ -25,7 +25,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   `roboto report [dir] [--day YYYY-MM-DD]` (default: today, UTC) prints what Roboto did that day: tasks
   merged, runs that stopped and why, steps and cost by role, and the total against the daily budget. Put the
   formatting in a pure function in packages/core taking the ledger and run entries; test it.
-- [ ] S6 Write scope as an SDK hook (after: S1)
+- [x] S6 Write scope as an SDK hook (after: S1)
   In packages/sdk-runner add `writeScopeHook(owns, cwd)`, a PreToolUse hook that denies Edit, Write,
   MultiEdit and NotebookEdit calls whose path is outside `cwd` (watch for `..` and absolute paths) or, when
   the agent file lists `owns` globs, outside them (use `matchesAny` from @roboto/core). Wire it into
