@@ -1,6 +1,6 @@
-import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { dayKey, type StepEvent } from "@roboto/core";
+import { dayKey, parseBacklog, type StepEvent } from "@roboto/core";
 import { loadConfig, STATE_DIR } from "./commands.js";
 import { instanceView, realPidAlive, type PidAlive } from "./instance.js";
 import type { Paint } from "./status.js";
@@ -106,6 +106,22 @@ export async function watchCommand(o: WatchOptions): Promise<void> {
   let state: WatchState = emptyState();
   for (const i of inputs(log.tail(300_000)).slice(-120)) state = reduce(state, i);
 
+  // The task's title and description, read from the backlog once each time the task changes.
+  let info: { task?: string; value?: { title: string; description: string } } = {};
+  const taskInfo = () => {
+    if (info.task !== state.task) {
+      let value: { title: string; description: string } | undefined;
+      try {
+        const t = state.task ? parseBacklog(readFileSync(join(dir, cfg.backlog), "utf8")).find((x) => x.key === state.task) : undefined;
+        if (t) value = { title: t.title, description: t.body };
+      } catch {
+        /* no backlog file: show no description */
+      }
+      info = { task: state.task, value };
+    }
+    return info.value;
+  };
+
   const view = (tick: number) => ({
     tick,
     now: o.now(),
@@ -118,6 +134,7 @@ export async function watchCommand(o: WatchOptions): Promise<void> {
     paint: o.paint,
     art: o.animate,
     footer: o.footer?.(),
+    taskInfo: taskInfo(),
   });
   const frame = (tick: number) => renderFrame(state, view(tick));
   /** Takes in what is new, and returns the lines it added to the recent list. */
