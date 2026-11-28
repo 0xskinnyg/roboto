@@ -1,0 +1,82 @@
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { realSh, type Sh } from "./self.js";
+
+export const entryOf = (runner: string) => join(runner, "apps", "cli", "dist", "roboto.mjs");
+
+export interface PromoteOptions {
+  /** The dev clone with the merged code. */
+  dev: string;
+  /** The runner folder in use; `<runner>.next` and `<runner>.prev` sit beside it. */
+  runner: string;
+  sh?: Sh;
+  now: () => Date;
+  log?: (s: string) => void;
+}
+
+export type PromoteResult = { ok: true; version: string } | { ok: false; step: string; message: string };
+
+const fail = (step: string, message: string): PromoteResult => ({ ok: false, step, message });
+
+/**
+ * Builds the code in `dev` into `<runner>.next`, proves it starts, then swaps it in and keeps the old runner as `.prev`.
+ * Nothing in the running runner is touched until the new one has passed. Any failure leaves things as they were.
+ */
+export function promote(o: PromoteOptions): PromoteResult {
+  const sh = o.sh ?? realSh;
+  const say = o.log ?? (() => {});
+  const next = `${o.runner}.next`;
+  const prev = `${o.runner}.prev`;
+
+  say("  … building the new version");
+  const install = sh("pnpm", ["install", "--frozen-lockfile"], o.dev);
+  if (install.code !== 0) return fail("install", install.out);
+  const build = sh("pnpm", ["build"], o.dev);
+  if (build.code !== 0) return fail("build", build.out);
+
+  try {
+    rmSync(next, { recursive: true, force: true });
+    mkdirSync(join(next, "apps", "cli", "dist"), { recursive: true });
+    mkdirSync(join(next, "agents"), { recursive: true });
+    cpSync(join(o.dev, "apps", "cli", "dist"), join(next, "apps", "cli", "dist"), { recursive: true });
+    cpSync(join(o.dev, "agents"), join(next, "agents"), { recursive: true });
+    const deps = (JSON.parse(readFileSync(join(o.dev, "apps", "cli", "package.json"), "utf8")) as { dependencies?: Record<string, string> }).dependencies ?? {};
+    const keep = Object.fromEntries(Object.entries(deps).filter(([k]) => k === "@anthropic-ai/claude-agent-sdk" || k === "@openai/codex-sdk"));
+    writeFileSync(join(next, "package.json"), JSON.stringify({ name: "roboto-runner", private: true, type: "module", dependencies: keep }) + "\n");
+  } catch (e) {
+    return fail("copy", e instanceof Error ? e.message : String(e));
+  }
+  const modules = sh("npm", ["install", "--omit=dev", "--no-audit", "--no-fund", "--silent"], next);
+  if (modules.code !== 0) return fail("npm", modules.out);
+
+  // Prove the new build starts and can read this repository before it replaces anything.
+  const v = sh("node", [entryOf(next), "--version"], next);
+  if (v.code !== 0 || v.out.trim() === "") return fail("verify", v.out || "the new build printed no version");
+  const st = sh("node", [entryOf(next), "status", o.dev], next);
+  if (st.code !== 0) return fail("verify", `status failed: ${st.out}`);
+
+  try {
+    rmSync(prev, { recursive: true, force: true });
+    if (existsSync(o.runner)) renameSync(o.runner, prev);
+    renameSync(next, o.runner);
+    writeFileSync(join(o.runner, "promoted.json"), JSON.stringify({ at: o.now().toISOString(), version: v.out.trim() }) + "\n");
+  } catch (e) {
+    // Put the old one back if the second rename failed.
+    if (!existsSync(o.runner) && existsSync(prev)) renameSync(prev, o.runner);
+    return fail("swap", e instanceof Error ? e.message : String(e));
+  }
+  say(`  … switched to version ${v.out.trim()}`);
+  return { ok: true, version: v.out.trim() };
+}
+
+/** Puts the previous runner back. False when there is none to go back to. */
+export function rollback(runner: string, now: () => Date): boolean {
+  const prev = `${runner}.prev`;
+  if (!existsSync(prev)) return false;
+  const bad = `${runner}.bad`;
+  rmSync(bad, { recursive: true, force: true });
+  if (existsSync(runner)) renameSync(runner, bad);
+  renameSync(prev, runner);
+  writeFileSync(join(runner, "rolled-back.json"), JSON.stringify({ at: now().toISOString() }) + "\n");
+  return true;
+}
