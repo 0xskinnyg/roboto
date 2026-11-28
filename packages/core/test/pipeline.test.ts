@@ -227,6 +227,16 @@ describe("review rounds", () => {
     expect(w.git.calls).toContain("remove keep-branch");
   });
 
+  it("says the checks fail, not that it was unapproved, when approved work never passes them", async () => {
+    const w = world({ dispatcher: [DISPATCH], executor: [{}, {}, {}], observer: [APPROVE, APPROVE, APPROVE] });
+    const bad = { ok: false, output: "1 test failed" };
+    w.checks.results = [bad, bad, bad];
+    const out = stopped(await runOnce(w.deps));
+    expect(out).toMatchObject({ code: "human", task: "A1" });
+    expect(out.message).toContain("the checks still fail after 3 rounds");
+    expect(w.git.calls).not.toContain("merge");
+  });
+
   it("a block goes straight to a human", async () => {
     const w = world({ dispatcher: [DISPATCH], observer: [{ text: "VERDICT: block\nREASONS: the task deletes the database\nFEEDBACK: none" }] });
     const out = stopped(await runOnce(w.deps));

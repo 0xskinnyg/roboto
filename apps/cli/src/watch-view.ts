@@ -71,12 +71,12 @@ export function describeTool(tool: string, input: string): string {
   }
 }
 
-const push = (s: WatchState, line: string): string[] => [...s.recent, line].slice(-KEEP);
+const push = (s: WatchState, line: string, file?: string): string[] => [...s.recent, line, ...(file ? [`  ↳ full text: ${file}`] : [])].slice(-KEEP);
 
 /** One more thing happened: the new state. Pure, so a replay of the files gives the same picture as watching live. */
 export function reduce(s: WatchState, input: WatchInput): WatchState {
   const n = step(s, input);
-  return n.recent === s.recent ? n : { ...n, count: s.count + 1 };
+  return n.recent === s.recent ? n : { ...n, count: s.count + (n.recent[n.recent.length - 1]!.startsWith("  ↳ full text:") ? 2 : 1) };
 }
 
 function step(s: WatchState, input: WatchInput): WatchState {
@@ -89,7 +89,7 @@ function step(s: WatchState, input: WatchInput): WatchState {
       }
       case "assistant.text": {
         const line = clip(firstLine(e.text), 90);
-        return line ? { ...s, doing: `thinking: ${line}`, recent: push(s, `“${line}”`) } : s;
+        return line ? { ...s, doing: `thinking: ${line}`, recent: push(s, `“${line}”`, (e as { file?: string }).file) } : s;
       }
       case "tool.call": {
         const doing = describeTool(e.tool, e.input);
@@ -103,14 +103,14 @@ function step(s: WatchState, input: WatchInput): WatchState {
   }
   const a = input.a;
   const text = a.text.replace(/^\s*…\s*/, "");
-  if (a.kind === "wait") return { ...s, mood: "resting", doing: text, restUntil: a.until, recent: push(s, `z ${text}`) };
+  if (a.kind === "wait") return { ...s, mood: "resting", doing: text, restUntil: a.until, recent: push(s, `z ${text}`, a.file) };
   if (a.kind === "result") {
     const mood: Mood = text.startsWith("✓") ? "celebrating" : text.startsWith("✗") ? "stopped" : "resting";
-    return { ...s, mood, doing: text, restUntil: undefined, stepStartedAt: undefined, moment: mood === "celebrating" || mood === "stopped" ? { mood, at: a.at } : s.moment, recent: push(s, text) };
+    return { ...s, mood, doing: text, restUntil: undefined, stepStartedAt: undefined, moment: mood === "celebrating" || mood === "stopped" ? { mood, at: a.at } : s.moment, recent: push(s, text, a.file) };
   }
   const task = /^task (\S+?):/.exec(text)?.[1];
   const checking = /running checks|setting up|installing/i.test(text);
-  return { ...s, task: task ?? s.task, mood: checking ? "checking" : s.mood === "resting" || s.mood === "away" || s.mood === "celebrating" || s.mood === "stopped" ? "dispatching" : s.mood, doing: text, restUntil: undefined, recent: push(s, text) };
+  return { ...s, task: task ?? s.task, mood: checking ? "checking" : s.mood === "resting" || s.mood === "away" || s.mood === "celebrating" || s.mood === "stopped" ? "dispatching" : s.mood, doing: text, restUntil: undefined, recent: push(s, text, a.file) };
 }
 
 // ---------------------------------------------------------------- the spiders

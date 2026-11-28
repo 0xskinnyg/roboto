@@ -25,7 +25,12 @@ export interface Activity {
   kind: "info" | "result" | "wait";
   text: string;
   until?: string;
+  /** Where the whole text is, when it is too long for one line (relative to the project). */
+  file?: string;
 }
+
+/** Text that does not fit on one watch line is kept whole in `.roboto/notes/`. */
+export const needsNote = (text: string): boolean => text.includes("\n") || text.length > 80;
 
 export interface RunEntry {
   at: string;
@@ -48,13 +53,26 @@ export class FileStore {
     return join(this.dir, name);
   }
 
+  private notes = 0;
+
+  /** Writes the full text to a numbered file and returns its path, relative to the project. */
+  private note(title: string, text: string): string {
+    mkdirSync(join(this.dir, "notes"), { recursive: true });
+    const name = `${new Date().toISOString().replace(/[:.]/g, "-")}-${String(++this.notes).padStart(3, "0")}.md`;
+    writeFileSync(join(this.dir, "notes", name), `# ${title}\n\n${text}\n`);
+    return join(".roboto", "notes", name);
+  }
+
   appendEvent(e: StepEvent): void {
-    appendFileSync(this.file("events.jsonl"), JSON.stringify(e) + "\n");
+    const out: StepEvent & { file?: string } = { ...e };
+    if (e.type === "assistant.text" && needsNote(e.text)) out.file = this.note("What the agent said", e.text);
+    appendFileSync(this.file("events.jsonl"), JSON.stringify(out) + "\n");
   }
 
   appendActivity(a: Activity): void {
     // The same file as the steps' events, so a watcher sees everything in the order it happened.
-    appendFileSync(this.file("events.jsonl"), JSON.stringify(a) + "\n");
+    const out = a.kind !== "wait" && needsNote(a.text) ? { ...a, file: this.note(a.text.split("\n")[0]!.slice(0, 80), a.text) } : a;
+    appendFileSync(this.file("events.jsonl"), JSON.stringify(out) + "\n");
   }
 
   appendLedger(entry: Omit<LedgerEntry, "day">): void {

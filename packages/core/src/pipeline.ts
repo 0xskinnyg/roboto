@@ -207,6 +207,7 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
 
     let feedback: string | undefined;
     let sessionId: string | null = null;
+    let lastChecksFailed = false;
     for (let round = 1; round <= cfg.maxReviewRounds; round++) {
       log(`round ${round}: executing`);
       const e = await step("executor", executePrompt(task, plan, cfg.checks, feedback), wt, round > 1 ? (sessionId ?? undefined) : undefined);
@@ -228,6 +229,7 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
 
       log(`round ${round}: running checks`);
       const checks = cfg.checks.length ? await deps.checks.run(wt, cfg.checks) : null;
+      lastChecksFailed = !!checks && !checks.ok;
 
       log(`round ${round}: reviewing`);
       const diff = await git.diff(wt, cfg.baseBranch);
@@ -261,7 +263,8 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
       return { kind: "merged", task: task.key, sha: merged.sha, rounds: round, pushed, pushError, costUsd: usd(cost) };
     }
 
-    return await needsHuman(task, `it was not approved after ${cfg.maxReviewRounds} rounds. Last feedback: ${feedback ?? "none"}`, branch);
+    const why = lastChecksFailed ? "the checks still fail" : "it was not approved";
+    return await needsHuman(task, `${why} after ${cfg.maxReviewRounds} rounds. Last feedback: ${feedback ?? "none"}`, branch);
   } catch (e) {
     return stop("crash", (e as Error).message, task.key);
   } finally {

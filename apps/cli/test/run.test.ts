@@ -85,10 +85,10 @@ describe("roboto run --once --fake, on a real repository", () => {
     const h = harness();
     expect(await run(["run", dir, "--once", "--fake"], h.io)).toBe(1);
     expect(h.out()).toContain("stopped (human) on T1");
-    expect(h.out()).toContain("not approved after 2 rounds");
+    expect(h.out()).toContain("checks still fail after 2 rounds");
     expect(h.out()).toContain("The checks failed");
     // the task is marked for a human, with the reason, and its branch is kept for a look
-    expect(readFileSync(join(dir, "backlog.md"), "utf8")).toContain("- [!] T1 First task\n  Roboto: it was not approved after 2 rounds");
+    expect(readFileSync(join(dir, "backlog.md"), "utf8")).toContain("- [!] T1 First task\n  Roboto: the checks still fail after 2 rounds");
     expect(branches(dir).filter((b) => b.startsWith("roboto/t1-first-task"))).toHaveLength(1);
     expect(existsSync(join(dir, "DEMO.md"))).toBe(false);
     expect(git(dir, "status", "--porcelain")).toBe("");
