@@ -72,7 +72,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Each instance adds itself to `~/.roboto/instances/<hash of path>.json` (path, pid, started, heartbeat) and
   removes itself on exit. `roboto ps` lists the live ones, dropping stale entries, with the workspace, the
   task being worked on and today's spend. Take the home folder as a parameter so tests never touch the real one.
-- [ ] S16 A machine-wide spending cap (after: S14)
+- [x] S16 A machine-wide spending cap (after: S14)
   `[budget] global_daily_usd` already exists in the config but is not enforced across instances. Sum today's
   spend of every live and recent instance from `~/.roboto/instances`, and stop a run with `budget_day` when the
   machine total reaches the cap. Test with two temp workspaces sharing one fake home.
