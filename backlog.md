@@ -21,7 +21,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   run's signal with a timeout, and when the timeout fires, stop the run with a new restartable stop code
   `timeout` (add it to packages/shared and packages/core/src/stop.ts, with its message). Test it with a
   runner that never finishes and a very short timeout (tens of milliseconds, never real minutes).
-- [ ] S5 `roboto report`
+- [x] S5 `roboto report`
   `roboto report [dir] [--day YYYY-MM-DD]` (default: today, UTC) prints what Roboto did that day: tasks
   merged, runs that stopped and why, steps and cost by role, and the total against the daily budget. Put the
   formatting in a pure function in packages/core taking the ledger and run entries; test it.
