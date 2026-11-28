@@ -147,4 +147,14 @@ describe("doctor with a Codex role", () => {
     writeFileSync(join(home, ".codex", "auth.json"), "{}");
     expect(byId(doctor(c({ ANTHROPIC_API_KEY: "k" }, home)), "openai").ok).toBe(true);
   });
+
+  it("warns, never fails, about an MCP server with a missing variable", () => {
+    const dir = mkdtempSync(join(tmpdir(), "roboto-mcp-"));
+    writeFileSync(join(dir, "roboto.toml"), `[[mcp.server]]\nname = "docs"\ntype = "http"\nurl = "https://x.example"\nheaders_env = { Authorization = "DOCS_TOKEN" }\nroles = ["executor"]\n`);
+    const c = { ...ctx(READY), dir };
+    const bad = doctor(c);
+    expect(byId(bad, "mcp:docs")).toMatchObject({ ok: false, required: false, detail: "environment variable DOCS_TOKEN is not set" });
+    expect(failed(bad)).toBe(false);
+    expect(byId(doctor({ ...c, env: { ANTHROPIC_API_KEY: "k", DOCS_TOKEN: "v" } }), "mcp:docs").ok).toBe(true);
+  });
 });

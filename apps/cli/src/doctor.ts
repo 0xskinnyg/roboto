@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { parseConfig } from "@roboto/shared";
+import { parseConfig, type RobotoConfig } from "@roboto/shared";
 import { CONFIG_FILE } from "./commands.js";
 import { bundledAgentsDir, loadAgent } from "./step.js";
 
@@ -71,11 +71,13 @@ export function doctor(ctx: DoctorContext): Check[] {
   add({ id: "repo", label: "a git repository", required: true, ok: inRepo, detail: inRepo ? dir : `${dir} is not one`, fix: "Run git init, or point doctor at a repository: roboto doctor <dir>" });
 
   let push = true;
+  let mcp: RobotoConfig["mcp"]["server"] = [];
   const providers = new Set<string>(["claude"]);
   const cfgFile = join(dir, CONFIG_FILE);
   try {
     const cfg = parseConfig(existsSync(cfgFile) ? readFileSync(cfgFile, "utf8") : "");
     push = cfg.push_after_merge;
+    mcp = cfg.mcp.server;
     providers.clear();
     for (const role of ["dispatcher", "executor", "observer", "planner"]) {
       try {
@@ -139,6 +141,21 @@ export function doctor(ctx: DoctorContext): Check[] {
       id: "openai", label: "OpenAI access (Codex)", required: true, ok: openaiKey || login,
       detail: openaiKey ? "API key is set" : login ? "codex login found (sign-in not verified)" : "no key and no codex login",
       fix: "A role uses provider \"codex\". Set OPENAI_API_KEY (or CODEX_API_KEY), or run `codex login`.",
+    });
+  }
+
+  // External MCP servers never stop a run, so these are warnings (not required).
+  for (const s of mcp) {
+    const missing = Object.values(s.headers_env).filter((v) => !env[v]);
+    let detail = "ready";
+    if (missing.length) detail = `environment variable ${missing.join(", ")} is not set`;
+    else if (s.type === "stdio") {
+      const found = exec("which", [s.command!], dir);
+      if (found.code !== 0) detail = `command ${s.command} not found`;
+    }
+    add({
+      id: `mcp:${s.name}`, label: `MCP server ${s.name}`, required: false, ok: detail === "ready", detail,
+      fix: "Agents run without this server until it is fixed. Set the variable, or install the command.",
     });
   }
 
