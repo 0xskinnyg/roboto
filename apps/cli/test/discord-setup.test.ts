@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { parseConfig } from "@roboto/shared";
+import { loadConfig } from "../src/commands.js";
 import type { Fetch } from "../src/channels.js";
 import { discordRemove, discordSetup, discordStatus, inviteUrl, pairingCode, type Prompter, type SetupDeps } from "../src/discord-setup.js";
 import { terminalPrompter } from "../src/prompt.js";
@@ -59,17 +59,19 @@ function setup(o: Opts = {}, extra: Partial<SetupDeps> = {}, toml = "push_after_
   const d = discord(o);
   const lines: string[] = [];
   const deps: SetupDeps = { dir, home, fetch: d.fetch, sleep: async () => {}, random: () => 0.123456, env: {}, prompt: scripted(), out: { line: (s = "") => void lines.push(s) }, ...extra };
-  return { deps, dir, home, d, text: () => lines.join("\n"), toml: () => readFileSync(join(dir, "roboto.toml"), "utf8") };
+  return { deps, dir, home, d, text: () => lines.join("\n"), toml: () => readFileSync(join(dir, "roboto.toml"), "utf8"), cfg: () => loadConfig(dir), local: () => { try { return readFileSync(join(dir, ".roboto", "local.toml"), "utf8"); } catch { return ""; } } };
 }
 
 describe("discord setup", () => {
   it("connects in one go: checks the token, picks the channel, pairs the owner, keeps the token private", async () => {
     const s = setup();
     await discordSetup(s.deps);
-    const dc = parseConfig(s.toml()).notify.discord!;
+    const dc = s.cfg().notify.discord!;
     expect(dc).toMatchObject({ bot_token_env: "ROBOTO_DISCORD_TOKEN", channel_id: "c1", allowed_user_ids: ["42"] });
-    expect(s.toml()).toContain("# keep me");
-    expect(s.toml()).not.toContain(TOKEN);
+    // The repository's own file is untouched; the settings live in .roboto/local.toml, which git never sees.
+    expect(s.toml()).toBe("push_after_merge = false\n# keep me\n");
+    expect(s.local()).toContain('channel_id = "c1"');
+    expect(s.local()).not.toContain(TOKEN);
     expect(loadSecrets(s.home)).toEqual({ ROBOTO_DISCORD_TOKEN: TOKEN });
     expect(statSync(join(s.home, "secrets.env")).mode & 0o777).toBe(0o600);
     expect(statSync(s.home).mode & 0o777).toBe(0o700);
@@ -89,7 +91,7 @@ describe("discord setup", () => {
   it("a wrong token changes nothing and does not echo anything", async () => {
     const s = setup({ badToken: true });
     await expect(discordSetup(s.deps)).rejects.toThrow("does not accept that token");
-    expect(s.toml()).toBe("push_after_merge = false\n# keep me\n");
+    expect(s.local()).toBe("");
     expect(loadSecrets(s.home)).toEqual({});
   });
 
@@ -110,7 +112,7 @@ describe("discord setup", () => {
     for (const pair of ["wrong", "bot", "never"] as const) {
       const s = setup({ pair });
       await expect(discordSetup(s.deps)).rejects.toThrow("Nobody paired");
-      expect(s.toml()).toBe("push_after_merge = false\n# keep me\n");
+      expect(s.local()).toBe("");
       expect(loadSecrets(s.home)).toEqual({});
     }
   });
@@ -127,14 +129,14 @@ describe("discord setup", () => {
     expect(s.text()).toContain("server: A");
     const t = setup({}, { channel: "c9", prompt: { secret: async () => TOKEN, choose: async () => { throw new Error("should not ask"); } } });
     await discordSetup(t.deps);
-    expect(parseConfig(t.toml()).notify.discord!.channel_id).toBe("c9");
+    expect(t.cfg().notify.discord!.channel_id).toBe("c9");
     expect(t.d.calls.some((c) => c.path.includes("/guilds/"))).toBe(false);
   });
 
   it("adds an owner without removing the others, and reuses the token name already in the config", async () => {
     const s = setup({}, {}, '[notify.discord]\nbot_token_env = "MY_TOKEN"\nallowed_user_ids = ["1"]\n');
     await discordSetup(s.deps);
-    expect(parseConfig(s.toml()).notify.discord).toMatchObject({ bot_token_env: "MY_TOKEN", allowed_user_ids: ["1", "42"] });
+    expect(s.cfg().notify.discord).toMatchObject({ bot_token_env: "MY_TOKEN", allowed_user_ids: ["1", "42"] });
     expect(loadSecrets(s.home)).toEqual({ MY_TOKEN: TOKEN });
   });
 
@@ -143,6 +145,19 @@ describe("discord setup", () => {
     writeFileSync(join(s.dir, "roboto.toml"), "this is = not [valid");
     await expect(discordSetup(s.deps)).rejects.toThrow();
     expect(loadSecrets(s.home)).toEqual({});
+  });
+});
+
+describe("saved token", () => {
+  it("is reused without asking, unless a new one is asked for", async () => {
+    const s = setup({}, { prompt: { secret: async () => { throw new Error("should not ask"); }, choose: async () => 0 } });
+    saveSecret(s.home, "ROBOTO_DISCORD_TOKEN", TOKEN);
+    await discordSetup(s.deps);
+    expect(s.text()).toContain("Using the token saved");
+    const t = setup({}, { newToken: true, prompt: scripted([0, 0], "OTHER.token.value") });
+    saveSecret(t.home, "ROBOTO_DISCORD_TOKEN", TOKEN);
+    await discordSetup(t.deps);
+    expect(loadSecrets(t.home).ROBOTO_DISCORD_TOKEN).toBe("OTHER.token.value");
   });
 });
 
@@ -183,7 +198,7 @@ describe("discord status and remove", () => {
     expect(lines.join("\n")).not.toContain(TOKEN);
     discordRemove(s.dir, s.home, out);
     expect(loadSecrets(s.home)).toEqual({});
-    expect(parseConfig(s.toml()).notify.discord!.allowed_user_ids).toEqual([]);
+    expect(s.cfg().notify.discord!.allowed_user_ids).toEqual([]);
     lines.length = 0;
     discordStatus(s.dir, s.home, {}, out);
     expect(lines.join("\n")).toContain("NOT FOUND");
@@ -222,6 +237,6 @@ describe("roboto discord setup, through the CLI", () => {
     expect(out.join("")).toContain("paired with ricardo");
     expect(out.join("")).not.toContain(TOKEN);
     expect(withSecrets({}, s.home).ROBOTO_DISCORD_TOKEN).toBe(TOKEN);
-    expect(parseConfig(s.toml()).notify.discord!.allowed_user_ids).toEqual(["42"]);
+    expect(s.cfg().notify.discord!.allowed_user_ids).toEqual(["42"]);
   });
 });

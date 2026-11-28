@@ -1,8 +1,8 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseConfig } from "@roboto/shared";
 import { DISCORD_API, discordHeaders, type Fetch } from "./channels.js";
-import { UserError, loadConfig, type Out } from "./commands.js";
+import { LOCAL_FILE, STATE_DIR, UserError, loadConfig, type Out } from "./commands.js";
 import { setTomlValue } from "./config-cmd.js";
 import { HELP } from "./control.js";
 import { saveSecret, loadSecrets } from "./secrets.js";
@@ -26,6 +26,8 @@ export interface SetupDeps {
   /** Skip the questions that have an answer already. */
   token?: string;
   channel?: string;
+  /** Ask for a token even if one is saved. */
+  newToken?: boolean;
 }
 
 /** View Channel, Send Messages, Read Message History: nothing more. */
@@ -52,21 +54,27 @@ interface Msg { id: string; content: string; author: { id: string; bot?: boolean
 /** A 6 digit code, never starting with 0, from the injected random. */
 export const pairingCode = (random: () => number): string => String(100000 + Math.floor(random() * 900000));
 
-/** Sets the discord table in roboto.toml. Keeps every comment; refuses to leave a file that does not load. */
+/**
+ * Sets the discord table in `.roboto/local.toml`, which stays on this machine: channel and owner ids do not belong in git,
+ * and a repository with a changed roboto.toml is not a clean clone. Refuses to leave settings that do not load.
+ */
 export function writeDiscordConfig(dir: string, values: { bot_token_env: string; channel_id?: string; allowed_user_ids: string[] }): void {
-  const file = join(resolve(dir), "roboto.toml");
-  if (!existsSync(file)) throw new UserError(`No roboto.toml in ${resolve(dir)}. Run \`roboto init\` there first.`);
-  const before = readFileSync(file, "utf8");
+  const root = resolve(dir);
+  const toml = join(root, "roboto.toml");
+  if (!existsSync(toml)) throw new UserError(`No roboto.toml in ${root}. Run \`roboto init\` there first.`);
+  const file = join(root, STATE_DIR, LOCAL_FILE);
+  const before = existsSync(file) ? readFileSync(file, "utf8") : "";
   let t = before;
   t = setTomlValue(t, "notify.discord.bot_token_env", JSON.stringify(values.bot_token_env));
   if (values.channel_id) t = setTomlValue(t, "notify.discord.channel_id", JSON.stringify(values.channel_id));
   t = setTomlValue(t, "notify.discord.allowed_user_ids", `[${values.allowed_user_ids.map((x) => JSON.stringify(x)).join(", ")}]`);
   try {
-    parseConfig(t);
+    parseConfig(readFileSync(toml, "utf8"), t);
   } catch (e) {
-    throw new UserError(`I could not write the Discord settings without breaking roboto.toml (${e instanceof Error ? e.message : String(e)}). Nothing was changed.`);
+    throw new UserError(`I could not write the Discord settings without breaking the configuration (${e instanceof Error ? e.message : String(e)}). Nothing was changed.`);
   }
-  writeFileSync(file, t);
+  mkdirSync(join(root, STATE_DIR), { recursive: true });
+  writeFileSync(file, t.replace(/^\n+/, ""));
 }
 
 export async function discordSetup(d: SetupDeps): Promise<void> {
@@ -77,7 +85,10 @@ export async function discordSetup(d: SetupDeps): Promise<void> {
   say("Connect Roboto to Discord. Your token is kept in a private file, never in the repository.\n");
   say("1. https://discord.com/developers/applications → New Application → Bot → Reset Token.");
   say("   On the same Bot page turn on MESSAGE CONTENT INTENT. Roboto cannot read commands without it.\n");
-  const token = (d.token ?? (await d.prompt.secret("Paste the bot token (it will not be shown): "))).trim();
+  const savedName = loadConfig(dir).notify.discord?.bot_token_env ?? TOKEN_ENV;
+  const saved = d.newToken ? undefined : loadSecrets(d.home)[savedName];
+  if (saved && !d.token) say("Using the token saved on this machine (`--new-token` to enter another).");
+  const token = (d.token ?? saved ?? (await d.prompt.secret("Paste the bot token (it will not be shown): "))).trim();
   if (!token) throw new UserError("No token given.");
   const api = new Api(token, d.fetch);
   const me = await api.call<Me>("/users/@me");
@@ -131,7 +142,7 @@ export async function discordSetup(d: SetupDeps): Promise<void> {
   saveSecret(d.home, tokenEnv, token);
   writeDiscordConfig(dir, { bot_token_env: tokenEnv, channel_id: channel, allowed_user_ids: [...new Set([...existing, owner.id])] });
   await api.call(`/channels/${channel}/messages`, "POST", { content: `✅ Roboto is connected to this channel. You are the owner.\n${HELP}`, allowed_mentions: { parse: [] } });
-  say(`✓ saved. Token: ${join(d.home, "secrets.env")} (only you can read it). Settings: ${join(dir, "roboto.toml")}.`);
+  say(`✓ saved. Token: ${join(d.home, "secrets.env")} (only you can read it). Settings: ${join(dir, STATE_DIR, LOCAL_FILE)}, which git never sees.`);
   say("Roboto picks this up the next time it starts (`roboto stop` then `roboto start`).");
 }
 
