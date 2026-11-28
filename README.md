@@ -58,6 +58,8 @@ Without installing: `pnpm install && pnpm roboto status <repo>`.
 | `roboto ask "..."` | Adds a task at the top of the backlog before the next run (also `!ask` from Discord) |
 | `roboto watch [dir]` | Watch it work, live: an animated spider per role (reading, typing, reviewing, planning, checking, resting) and a line saying what it is doing right now. `--plain` prints one line per event; `--once` shows one frame |
 | `roboto pause` / `resume` | Hold the loop between runs, or continue |
+| `roboto stop [--now]` | Stop Roboto after the task it is on (`--now`: at once). Ctrl-C in `run --watch` only leaves the view: Roboto runs as its own background process and keeps going |
+| `roboto config [set <name> <value>]` | Change step delay, budget, review rounds and more while Roboto runs; a resting Roboto wakes and uses it at once. `roboto config set step_delay_seconds 0` is nonstop |
 | `roboto spiders` | Meet the spiders |
 | `--no-spiders` | Plain output. `NO_COLOR=1` turns color off |
 

@@ -45,8 +45,10 @@ export class GitCli implements GitPort {
     if (branch.code !== 0) return { ok: false as const, reason: `not a git repository with commits (${branch.stderr})` };
     if (branch.stdout !== base) return { ok: false as const, reason: `the checkout is on "${branch.stdout}", not "${base}". Roboto merges into ${base}.` };
     const st = git(["status", "--porcelain"], this.root);
-    if (st.stdout !== "") {
-      const files = st.stdout.split("\n").slice(0, 5).map((l) => l.slice(3)).join(", ");
+    // `roboto config set` and `roboto models set` edit roboto.toml while Roboto runs; that is not work in progress.
+    const dirty = st.stdout.split("\n").filter((l) => l !== "" && !/^\s*M\s+roboto\.toml$/.test(l));
+    if (dirty.length) {
+      const files = dirty.slice(0, 5).map((l) => l.replace(/^\s*\S+\s+/, "")).join(", ");
       return { ok: false as const, reason: `uncommitted changes: ${files}. Commit or stash them, or use a separate clone for Roboto.` };
     }
     return { ok: true as const };

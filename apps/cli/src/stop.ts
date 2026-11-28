@@ -1,0 +1,31 @@
+import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { STATE_DIR, type Out } from "./commands.js";
+import { instanceView, realPidAlive, type PidAlive } from "./instance.js";
+
+export const STOP_FILE = "STOP";
+
+/** roboto stop: ends the Roboto of this workspace. By default after the task it is on; with `now`, at once. */
+export function stopCommand(dir: string, o: { now: boolean }, at: Date, out: Out, alive: PidAlive = realPidAlive, kill: (pid: number, sig: NodeJS.Signals) => void = process.kill): void {
+  const root = resolve(dir);
+  const v = instanceView(root, at, alive);
+  if (!v.running) {
+    out.line("Roboto is not running here.");
+    return;
+  }
+  if (o.now) {
+    kill(v.pid, "SIGTERM");
+    out.line(`stopping Roboto (pid ${v.pid}) now. The task it was on is left for the next run.`);
+    return;
+  }
+  mkdirSync(join(root, STATE_DIR), { recursive: true });
+  writeFileSync(join(root, STATE_DIR, STOP_FILE), `stop ${at.toISOString()}\n`);
+  out.line(`Roboto (pid ${v.pid}) stops after the task it is on, or right away if it is resting. \`roboto stop --now\` does not wait.`);
+}
+
+export function clearStop(dir: string): boolean {
+  const f = join(resolve(dir), STATE_DIR, STOP_FILE);
+  if (!existsSync(f)) return false;
+  unlinkSync(f);
+  return true;
+}
