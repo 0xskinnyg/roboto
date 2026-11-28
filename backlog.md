@@ -6,6 +6,24 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 (the order is the priority), in your own commit.
 
 ## Next
+- [ ] P1 Many projects in parallel: the instance registry and `roboto ps`
+  Each live instance writes `~/.roboto/instances/<hash-of-dir>.json` ({dir, pid, startedAt, heartbeatAt, task})
+  when it takes its lock, refreshes it with the heartbeat, and removes it on release (put the pure parts in
+  packages/core, the file I/O in apps/cli/src/instance.ts; `ROBOTO_HOME` overrides `~/.roboto` so tests use a
+  temp dir). Add `roboto ps` listing every live instance (project folder, pid, uptime, current task, today's cost
+  from that project's ledger), skipping and cleaning entries whose pid is dead. Test with a temp ROBOTO_HOME and
+  a fake `pidAlive`.
+- [ ] P2 The machine-wide budget is enforced (after: P1)
+  `[budget] global_daily_usd` exists in the config but nothing enforces it. Every step's cost is also appended
+  to `~/.roboto/ledger.jsonl` (project, UTC day, usd). Before each step, the budget left is the smaller of the
+  project's daily cap and the machine's global cap minus what all projects spent today; when it is zero Roboto
+  waits for 00:00 UTC and says which cap it hit. Pure function in packages/core, tested with several projects'
+  entries; no real clock.
+- [ ] P3 `roboto up` starts several projects at once (after: P1)
+  `roboto up <dir> [<dir>...]` starts each folder as its own detached instance (the same path `roboto run` uses),
+  skips folders that already run, and prints one line per project. `roboto down [<dir>...]` stops them (all
+  live instances when no dir is given). `roboto watch` with no folder shows the one most recently active.
+  Test with the fake detach and fake `pidAlive`.
 - [x] S1 `roboto status` shows the backlog and the pause state
   Add to `roboto status` (apps/cli/src/commands.ts): a `backlog` line with the counts of open, done and
   human tasks read from the project's backlog file (use `parseBacklog` from @roboto/core; no line when the
