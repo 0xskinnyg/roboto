@@ -179,6 +179,19 @@ describe("commands without a folder, while Roboto runs on its own clone", () => 
     expect(await go(g, ["status"])).not.toContain("Showing that");
   });
 
+  it("in a checkout of Roboto's own repository shows that folder and points at the running clone", async () => {
+    const f = twoFolders();
+    lock(f.dev);
+    writeFileSync(join(f.mine, "roboto.toml"), "push_after_merge = false\n");
+    const sh = (...a: string[]) => execFileSync("git", a, { cwd: f.mine, stdio: "ignore" });
+    sh("init", "-q");
+    sh("remote", "add", "origin", "o");
+    const t = await go(f, ["status"]);
+    expect(t).not.toContain("Showing that");
+    expect(t).toContain(`roboto status ${f.dev}`);
+    expect(t).toMatch(/not running|NOT RUNNING|stopped/i);
+  });
+
   it("works for the commands that take the folder as an option too", async () => {
     const f = twoFolders();
     lock(f.dev);

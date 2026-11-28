@@ -97,12 +97,17 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
     const here = resolve(io.cwd?.() ?? ".");
     const alive = io.pidAlive ?? realPidAlive;
     if (here === self.dev || instanceView(here, io.now(), alive).running) return;
-    // A folder that is another project (a Roboto project of its own, or a checkout of another repository) is never redirected.
-    const hereOrigin = runGit(["remote", "get-url", "origin"], here).stdout.trim();
-    const same = sameRepo(hereOrigin, self.origin);
-    if (hereOrigin ? !same : existsSync(join(here, "roboto.toml"))) return;
-    // The clone is the one to look at while it runs, and also after it stops, when this folder is a checkout of the same repository.
+    // A folder that is a Roboto project (its own roboto.toml) always shows itself. When it is a checkout of Roboto's own repository
+    // and the clone runs, a hint says where the running one is. Only a folder that is no project at all is sent to the clone.
     const running = instanceView(self.dev, io.now(), alive).running;
+    if (existsSync(join(here, "roboto.toml"))) {
+      if (running && sameRepo(runGit(["remote", "get-url", "origin"], here).stdout, self.origin))
+        out.line(`(This is a checkout; Roboto itself runs on its own clone. To see it: roboto ${top.name()} ${self.dev})`);
+      return;
+    }
+    const hereOrigin = runGit(["remote", "get-url", "origin"], here).stdout;
+    const same = sameRepo(hereOrigin, self.origin);
+    if (hereOrigin.trim() && !same) return; // a checkout of another repository
     if (!running && !same) return;
     out.line(`(Roboto's own clone is ${self.dev}${running ? ", and it is running" : ""}. Showing that. Give a folder to look somewhere else.)`);
     if (asOption) top.setOptionValue("dir", self.dev);
