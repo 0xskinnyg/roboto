@@ -45,7 +45,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   `roboto repo create <owner/name> [--public]` creates a GitHub repository with the `gh` CLI, adds it as
   `origin` and pushes the current branch. Build the `gh` command line in a pure function and test it; run
   it through the `Exec` type from apps/cli/src/doctor.ts so tests can fake `gh`.
-- [ ] S10 Deploying to a VPS
+- [x] S10 Deploying to a VPS
   Add `scripts/roboto.service` (a systemd unit that runs `roboto run` for a dedicated clone, restarts on
   failure, and reads its environment from a file) and `docs/DEPLOY.md` explaining, step by step: creating a
   `roboto` user, installing Node 22 and pnpm, setting the git identity and an SSH deploy key with write
