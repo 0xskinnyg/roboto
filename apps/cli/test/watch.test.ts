@@ -10,7 +10,7 @@ import { runCommand } from "../src/run.js";
 import { color } from "../src/spiders.js";
 import { ENTER, LEAVE, Tail, watchCommand } from "../src/watch.js";
 import { run, type Env } from "../src/main.js";
-import { clipVisible, describeTool, emptyState, reduce, renderFrame, spiderFrame, type FrameView, type Mood, type WatchState } from "../src/watch-view.js";
+import { clipVisible, describeTool, emptyState, reduce, renderFrame, spiderFrame, spiderPicture, type FrameView, type Mood, type WatchState } from "../src/watch-view.js";
 
 const NOW = new Date("2026-11-27T12:00:30Z");
 const plain = color(false);
@@ -91,7 +91,7 @@ describe("the spiders", () => {
     }
   });
   it("is plain ASCII apart from a few marks, so it survives any terminal", () => {
-    for (const m of MOODS) for (let t = 0; t < 64; t += 4) expect(spiderFrame(m, t).join("\n")).toMatch(/^[\x20-\x7e▶‾\n]*$/);
+    for (const m of MOODS) for (let t = 0; t < 64; t += 4) expect(spiderFrame(m, t).join("\n")).toMatch(/^[\x20-\x7e▶‾°\n]*$/);
   });
   it("holds a pose for half a second, then changes", () => {
     expect(spiderFrame("building", 0)).toEqual(spiderFrame("building", 3));
@@ -110,7 +110,7 @@ describe("the screen", () => {
     expect(text).toContain("task T1  executor · sonnet");
     expect(text).toContain("0:30"); // the step started 30 seconds ago
     expect(text).toContain("editing src/p.ts");
-    expect(text).toContain("/\\ /\\"); // a spider
+    expect(text).toContain("(vvvvv)"); // a spider
   });
   it("shows it paused, and not running with the way to start it", () => {
     expect(renderFrame(working, view({ instance: { running: true, paused: true, pid: 77, since: "" } })).join("\n")).toContain("● PAUSED");
@@ -140,7 +140,7 @@ describe("the screen", () => {
     expect(renderFrame(working, view({ paint: p, instance: { running: false, paused: false } }))[0]).toContain("\u001b[31m○ not running");
   });
   it("no spider in plain mode, and never wider than the terminal", () => {
-    expect(renderFrame(working, view({ art: false })).join("\n")).not.toContain("/\\ /\\");
+    expect(renderFrame(working, view({ art: false })).join("\n")).not.toContain("(vvvvv)");
     for (const l of renderFrame(working, view({ width: 30 }))) expect([...l.replace(/\u001b\[[0-9;]*m/g, "")].length).toBeLessThanOrEqual(30);
   });
   it("a terminal that reports no width still gets a readable screen", () => {
@@ -329,5 +329,38 @@ describe("roboto run --watch", () => {
     const text = h.text();
     expect(text.lastIndexOf(LEAVE)).toBeGreaterThan(0);
     expect(text.slice(text.lastIndexOf(LEAVE))).toContain("already running in this workspace");
+  });
+});
+
+describe("the spider scene", () => {
+  const MOODS: Mood[] = ["dispatching", "building", "reviewing", "planning", "checking", "resting", "celebrating", "stopped", "away"];
+  it("every mood is a picture of one size that moves", () => {
+    for (const m of MOODS) {
+      const frames = new Set(Array.from({ length: 64 }, (_, t) => spiderPicture(m, t).join("\n")));
+      expect(frames.size, m).toBeGreaterThan(1);
+      for (let t = 0; t < 64; t++) {
+        const pic = spiderPicture(m, t);
+        expect(pic, `${m} ${t}`).toHaveLength(9);
+        for (const l of pic) expect([...l].length, `${m} ${t}`).toBeLessThanOrEqual(46 + 2 + 26);
+      }
+    }
+  });
+  it("has webs, a spider with legs, and only characters every terminal has", () => {
+    const pic = spiderPicture("building", 0).join("\n");
+    expect(pic).toContain("(vvvvv)");
+    expect(pic).toContain("|----.-----.----"); // the web
+    for (const m of MOODS) for (let t = 0; t < 64; t += 4) expect(spiderPicture(m, t).join("\n")).toMatch(/^[\x20-\x7e▶‾°\n]*$/);
+  });
+  it("a merge catches the fly; a stop tears the web", () => {
+    expect(spiderPicture("building", 0).join("\n")).toMatch(/[}<][{>]/);
+    expect(spiderPicture("celebrating", 0).join("\n")).not.toMatch(/[}<][{>]/);
+    expect(spiderPicture("stopped", 0).join("\n")).toContain("(x x)");
+  });
+  it("a short terminal gets the compact spider, a tall or unknown one the scene", () => {
+    const s = { ...emptyState(), mood: "building" as const, doing: "x" };
+    const base = { tick: 0, now: new Date("2026-11-27T12:00:00Z"), width: 80, instance: { running: true as const, paused: false, pid: 1, since: "" }, project: "p", spentTodayUsd: 0, dailyUsd: 5, paint: (x: string) => x, art: true };
+    const compact = renderFrame(s, { ...base, rows: 24, paint: { bold: (x: string) => x, dim: (x: string) => x, green: (x: string) => x, red: (x: string) => x, yellow: (x: string) => x } as FrameView["paint"] }).join("\n");
+    expect(compact).not.toContain("(vvvvv)");
+    expect(compact).toContain("/\\ /\\");
   });
 });
