@@ -14,6 +14,7 @@ describe("roboto.toml", () => {
     const cfg = parseConfig("");
     expect(cfg.max_review_rounds).toBe(3);
     expect(cfg.push_after_merge).toBe(true);
+    expect(cfg.step_timeout_minutes).toBe(30);
     expect(cfg.budget.global_daily_usd).toBe(8);
   });
 

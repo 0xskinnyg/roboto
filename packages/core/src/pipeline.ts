@@ -53,7 +53,11 @@ export interface PipelineConfig {
   cwd?: string;
   /** The most tasks one plan may add. */
   maxPlanTasks?: number;
+  /** The longest one step may run, in milliseconds. Default 30 minutes. */
+  stepTimeoutMs?: number;
 }
+
+const DEFAULT_STEP_TIMEOUT_MS = 30 * 60_000;
 
 /** Files no executor may change, whatever the config says: Roboto's own state. SPEC.md section 7, rail 2. */
 export const ALWAYS_PROTECTED = [".git/**", ".roboto/**", "roboto.toml"] as const;
@@ -122,22 +126,27 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
   const today = dayKey(deps.now());
   if (!checkBudget({ spentTodayUsd: deps.spentToday(), capUsd: cfg.dailyUsd }).ok) return stop("budget_day", `Spent today (${today} UTC) reached the $${cfg.dailyUsd.toFixed(2)} cap.`);
 
+  let timedOut = false;
   /** One agent step, with its cost capped by what is left today and written to the ledger. */
   const stepAs = async (role: "dispatcher" | "executor" | "observer" | "planner", spec: AgentSpec, prompt: string, cwd: string, resume?: string) => {
     const left = checkBudget({ spentTodayUsd: deps.spentToday(), capUsd: cfg.dailyUsd });
     if (!left.ok) return { blocked: true as const };
     let stepId = "";
+    const timeout = AbortSignal.timeout(cfg.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS);
+    const signal = deps.signal ? AbortSignal.any([deps.signal, timeout]) : timeout;
     const result = await executeStep(
-      { role, spec, prompt, cwd, maxBudgetUsd: stepCap(spec.maxBudgetUsd, left.remainingUsd), resume, signal: deps.signal },
+      { role, spec, prompt, cwd, maxBudgetUsd: stepCap(spec.maxBudgetUsd, left.remainingUsd), resume, signal },
       { runner: deps.runner, now: deps.now, newId: deps.newId, emit: (e) => ((stepId = e.stepId), deps.emit(e)) },
     );
     cost += result.costUsd;
+    // The timeout fired and the person did not abort: this step timed out.
+    timedOut = timeout.aborted && !deps.signal?.aborted;
     deps.record({ role, stepId, result, provider: spec.provider, model: spec.model });
     return { blocked: false as const, result };
   };
   const step = (role: "dispatcher" | "executor" | "observer", prompt: string, cwd: string, resume?: string) => stepAs(role, deps.specs[role], prompt, cwd, resume);
   const failed = (result: StepResult, role: string, task?: string): RunOutcome | null => {
-    const code = stopCodeFor(result.outcome);
+    const code = timedOut && result.outcome !== "success" ? "timeout" : stopCodeFor(result.outcome);
     return code ? stop(code, `${role}: ${result.outcome}${result.errors.length ? `: ${result.errors.join("; ")}` : ""}`, task) : null;
   };
 

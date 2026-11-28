@@ -20,6 +20,8 @@ describe("stop codes", () => {
   it("restarts only recoverable stops", () => {
     expect(canAutoRestart("sdk_error")).toBe(true);
     expect(canAutoRestart("crash")).toBe(true);
+    expect(canAutoRestart("timeout")).toBe(true);
+    expect(STOPS.timeout.message).toContain("time limit");
     for (const code of ["budget_day", "guard", "stall", "review_block", "paused"] as const) {
       expect(canAutoRestart(code)).toBe(false);
     }
