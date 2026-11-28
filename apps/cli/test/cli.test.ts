@@ -65,8 +65,7 @@ describe("roboto", () => {
     const h = harness();
     expect(await run([], h.io)).toBe(0);
     expect(h.out()).toContain("█▀█");
-    expect(h.out()).toContain(".:::':':':':::."); // the mother spider
-    expect(h.out()).toMatch(/\(:\)[oO]>/); // her young
+    expect(h.out()).toMatch(/[\u2800-\u28ff]{20}/); // the spider scene
     expect(h.out()).toContain("roboto init <repo>");
   });
 
