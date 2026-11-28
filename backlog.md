@@ -64,7 +64,8 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Document and test `roboto mcp serve` (stdio): exposes `status`, `tasks`, `ask` and `answer_decision` so any MCP
   client (Claude Code, the owner's other agents) can talk to a running Roboto the way the Discord commands do.
   Same permissions as the Discord `allowed_user_ids` model: off unless enabled in the config.
-- [ ] S14 `roboto ps` (after: S13)
+- [!] S14 `roboto ps` (after: S13)
+  Roboto: it was not approved after 3 rounds. Last feedback: 1. Once the scope is fixed, wire `run.ts` and `instance.ts`. Register on start. Refresh on the existing 30-second heartbeat with the current task and today's spend. Unregister on exit and on signals, passing the pid. Every call must stay best-effort. 2. Add the `ps` command in `commands.ts` and `main.ts`. It prints one line per live instance with workspace, task and today's spend, or a "no instances" line. It takes `home` as a parameter and uses a real `pidAlive` only at the CLI edge. 3. Add `apps/cli/test/ps.test.ts` with a temp home and a fake `pidAlive`. Cover register, list, stale entries dropped and their files removed, damaged files removed, unregister (including the pid-mismatch no-op), a failed write returning false without throwing, and the `ps` output. Nothing may touch the real `~/.roboto`. 4. Run `pnpm typecheck && pnpm test && pnpm build && node apps/cli/dist/roboto.mjs --version`, then commit with `feat(cli): roboto ps`. (branch roboto/s14-roboto-ps-11281957)
   Each instance adds itself to `~/.roboto/instances/<hash of path>.json` (path, pid, started, heartbeat) and
   removes itself on exit. `roboto ps` lists the live ones, dropping stale entries, with the workspace, the
   task being worked on and today's spend. Take the home folder as a parameter so tests never touch the real one.
@@ -133,13 +134,13 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   30 seconds). A second `roboto run` in the same workspace exits with "already running (pid N)"; a lock whose
   heartbeat is older than 2 minutes, or whose process is gone, is taken over. Pure lock rules in
   packages/core (taking `now` in), file handling in apps/cli. Test the rules, and a real second run.
-- [ ] S15 Prompt and go (after: S13)
+- [x] S15 Prompt and go (after: S13)
   `roboto "<prompt>"` with no subcommand: if `roboto.toml` is missing, write one from detected settings
   (default branch; checks from package.json scripts `typecheck`, `test`, `build` with the package manager that
   has a lockfile, else pyproject or Makefile targets); never enable push on a detected config. With no backlog, the planner of S18 plans from the repository and the prompt; otherwise `ask` the
   prompt, and start or attach to this workspace's instance, streaming events until Ctrl-C (which detaches).
   SPEC.md section 16 question 0 has the defaults to follow. Test detection on temp folders.
-- [ ] S17 Efficiency benchmark harness (after: S5, S12)
+- [x] S17 Efficiency benchmark harness (after: S5, S12)
   `docs/BENCHMARK.md` and `scripts/benchmark.sh`: a fixed list of small tasks on a fixed repository, run with a
   stated model, and the report of tokens and dollars per passing task. Do not write any result into the README
   until a real run produced it.
