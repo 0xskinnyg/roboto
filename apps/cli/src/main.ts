@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command, CommanderError } from "commander";
-import { UserError, init, ps } from "./commands.js";
+import { UserError, init, ps, up } from "./commands.js";
 import { status } from "./status.js";
 import { LEAVE, watchCommand } from "./watch.js";
 import { shouldSupervise, type AgentRunner } from "@roboto/core";
@@ -133,6 +133,20 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
     .description("Set up Roboto in a git repository (writes roboto.toml)")
     .argument("[dir]", "the repository", ".")
     .action((dir: string) => init(dir, out));
+
+  program
+    .command("up")
+    .description("Start several projects at once, each as its own background instance")
+    .argument("<dirs...>", "the project folders")
+    .action((dirs: string[]) => {
+      const home = robotoHome(io.env);
+      const detach = io.detach ?? detachRun;
+      const ok = up(dirs, { home, alive: io.pidAlive ?? realPidAlive, detach: (dir) => {
+        const runner = isSelfDir(home, dir) ? readSelf(home)?.runner : undefined;
+        detach({ dir, fake: false, ...(runner ? { entry: entryOf(runner), supervise: true } : {}) });
+      } }, out);
+      if (!ok) process.exitCode = 1;
+    });
 
   program
     .command("ps")
