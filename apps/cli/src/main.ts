@@ -207,7 +207,14 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
       const sh = io.sh ?? realSh;
       const alive0 = io.pidAlive ?? realPidAlive;
       let selfRunner: string | null = null;
-      if (dirArg === undefined && name === "start") {
+      // Inside a folder that is another Roboto project, "start" with no folder means that project, not Roboto itself.
+      const cwd = resolve(io.cwd?.() ?? ".");
+      const known = readSelf(home);
+      const cwdOrigin = runGit(["remote", "get-url", "origin"], cwd).stdout.trim();
+      const selfOrigin = known?.origin ?? runGit(["remote", "get-url", "origin"], resolve(bundledAgentsDir(), "..")).stdout;
+      const inOtherProject = name === "start" && dirArg === undefined && existsSync(join(cwd, "roboto.toml")) && cwd !== known?.dev && (cwdOrigin ? !sameRepo(cwdOrigin, selfOrigin) : true);
+      if (inOtherProject) dir = cwd;
+      if (dirArg === undefined && name === "start" && !inOtherProject) {
         // Roboto on Roboto: its own clone, its own runner, kept up to date and running.
         const found = readSelf(home);
         const origin = runGit(["remote", "get-url", "origin"], resolve(bundledAgentsDir(), "..")).stdout;
