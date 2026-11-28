@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { needsPromotion, RESTART_EXIT, superviseDecision, type SuperviseState } from "../src/index.js";
+import { needsPromotion, RESTART_EXIT, shouldSupervise, superviseDecision, type StartMode, type SuperviseState } from "../src/index.js";
 
 const st = (o: Partial<SuperviseState> = {}): SuperviseState => ({ quickCrashes: 0, unconfirmed: false, stopRequested: false, ...o });
 
@@ -44,5 +44,17 @@ describe("superviseDecision", () => {
   });
   it("a signal exit counts as a crash", () => {
     expect(superviseDecision({ code: null, ranMs: 1000 }, st())).toMatchObject({ action: "restart" });
+  });
+});
+
+describe("shouldSupervise", () => {
+  const base: StartMode = { command: "start", self: true, once: false, fake: false, watching: false, attached: false, foreground: true, alreadySupervised: false };
+  it("supervises `start` on Roboto's own clone, in the foreground", () => expect(shouldSupervise(base)).toBe(true));
+  it("never supervises `run`: that is what a supervisor starts, so it cannot start itself again and again", () => {
+    expect(shouldSupervise({ ...base, command: "run" })).toBe(false);
+  });
+  it("never supervises inside a supervised process", () => expect(shouldSupervise({ ...base, alreadySupervised: true })).toBe(false));
+  it.each([["self", false], ["foreground", false], ["once", true], ["fake", true], ["watching", true], ["attached", true]] as const)("does not when %s is %s", (k, v) => {
+    expect(shouldSupervise({ ...base, [k]: v })).toBe(false);
   });
 });

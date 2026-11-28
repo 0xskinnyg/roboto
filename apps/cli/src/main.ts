@@ -6,7 +6,7 @@ import { Command, CommanderError } from "commander";
 import { UserError, init } from "./commands.js";
 import { status } from "./status.js";
 import { LEAVE, watchCommand } from "./watch.js";
-import type { AgentRunner } from "@roboto/core";
+import { shouldSupervise, type AgentRunner } from "@roboto/core";
 import { doctor, realExec, type Exec } from "./doctor.js";
 import { repoCreate } from "./repo.js";
 import { pause, realSleep, resume, runCommand } from "./run.js";
@@ -244,7 +244,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
         : undefined;
       const go = () => runCommand({ dir, once: Boolean(o.once), fake: Boolean(o.fake), now: io.now, sleep: io.sleep, runner: io.runner, agentsDir: io.agentsDir, signal: abort.signal, env: withSecrets(io.env, home), fetch: io.fetch, notifyExec: io.notifyExec, pidAlive: io.pidAlive, afterCodeMerge }, runOut);
       try {
-        if (selfRunner && !o.once && !o.fake && !watching && (!attached) && o.foreground) {
+        if (selfRunner && shouldSupervise({ command: name, self: true, once: Boolean(o.once), fake: Boolean(o.fake), watching, attached, foreground: Boolean(o.foreground), alreadySupervised: (io.env.ROBOTO_SUPERVISED ?? process.env.ROBOTO_SUPERVISED) === "1" })) {
           // Foreground self mode (services, containers): keep it running here, with rollback.
           process.env.ROBOTO_SUPERVISED = "1";
           const code = await supervise({ dir: resolve(dir), runner: selfRunner, fake: false, sleep: io.sleep ?? realSleep, clock: () => Date.now(), now: io.now, signal: abort.signal, log: (l) => out.line(`[supervisor] ${l}`) });

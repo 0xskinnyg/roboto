@@ -24,7 +24,7 @@ export interface SuperviseOptions {
 }
 
 export const realStart = (entry: string, dir: string, fake: boolean): Child => {
-  const p = spawn(process.execPath, [entry, "--no-spiders", "run", dir, "--foreground", ...(fake ? ["--fake"] : [])], { cwd: dir, stdio: "inherit" });
+  const p = spawn(process.execPath, [entry, "--no-spiders", "run", dir, "--foreground", ...(fake ? ["--fake"] : [])], { cwd: dir, stdio: "inherit", env: { ...process.env, ROBOTO_SUPERVISED: "1" } });
   return { exited: new Promise((done) => (p.on("close", (c) => done(c)), p.on("error", () => done(1)))), kill: () => void p.kill("SIGTERM") };
 };
 

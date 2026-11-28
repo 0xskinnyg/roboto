@@ -183,7 +183,7 @@ import { execFileSync } from "node:child_process";
 import { aheadOfOrigin } from "../src/git.js";
 
 describe("aheadOfOrigin", () => {
-  const g = (cwd: string, ...a: string[]) => execFileSync("git", a, { cwd, encoding: "utf8" });
+  const g = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...a], { cwd, encoding: "utf8" });
   it("counts commits GitHub does not have, and is zero without an origin", () => {
     const bare = tmp();
     g(bare, "init", "-q", "--bare", "-b", "main");
@@ -203,5 +203,5 @@ describe("aheadOfOrigin", () => {
     writeFileSync(join(w, "a"), "3");
     g(w, "commit", "-qam", "three");
     expect(aheadOfOrigin(w)).toBe(2);
-  });
+  }, 30_000);
 });

@@ -48,3 +48,25 @@ export function superviseDecision(exit: ChildExit, s: SuperviseState): Supervisi
   const delay = Math.min(BACKOFF_MAX_MS, BACKOFF_MS * 2 ** (crashes - 1));
   return { action: "restart", delayMs: delay, why: `crashed (${exit.code === null ? "signal" : `code ${exit.code}`}); restarting`, quickCrashes: crashes };
 }
+
+export interface StartMode {
+  /** Which command was typed. Only `start` supervises; `run` is what the supervisor itself starts. */
+  command: "run" | "start";
+  /** The folder is Roboto's own clone. */
+  self: boolean;
+  once: boolean;
+  fake: boolean;
+  watching: boolean;
+  attached: boolean;
+  foreground: boolean;
+  /** This process was itself started by a supervisor (ROBOTO_SUPERVISED=1). */
+  alreadySupervised: boolean;
+}
+
+/**
+ * Whether this process should become the supervisor that keeps Roboto running.
+ * A supervisor starts `run`, never `start`, and nothing a supervisor started may supervise again,
+ * or each one would start another without end.
+ */
+export const shouldSupervise = (m: StartMode): boolean =>
+  m.command === "start" && m.self && m.foreground && !m.once && !m.fake && !m.watching && !m.attached && !m.alreadySupervised;
