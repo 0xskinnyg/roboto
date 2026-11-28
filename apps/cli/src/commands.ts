@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ConfigError, DEFAULT_CONFIG_TOML, parseConfig, type RobotoConfig } from "@roboto/shared";
-import { listInstances, type PidAlive } from "./instance.js";
+import { listInstances, readInstances, type PidAlive } from "./instance.js";
 import { SPIDER_TINY } from "./spiders.js";
 
 export const CONFIG_FILE = "roboto.toml";
@@ -69,4 +69,32 @@ export function ps(home: string, alive: PidAlive, out: Out): void {
     return;
   }
   for (const i of all) out.line(`${i.path}  pid ${i.pid}  task ${i.task || "-"}  today $${(i.spentUsd ?? 0).toFixed(2)}`);
+}
+
+/**
+ * roboto up: starts each folder as its own detached instance, skipping folders that already run.
+ * Reads the registry without pruning it. One line per folder; a folder that fails to start does not stop the others.
+ * Returns false when any folder failed.
+ */
+export function up(dirs: string[], deps: { home: string; alive: PidAlive; detach: (dir: string) => void }, out: Out): boolean {
+  const running = new Set(readInstances(deps.home).filter((i) => Number.isInteger(i.pid) && deps.alive(i.pid)).map((i) => resolve(i.path)));
+  let ok = true;
+  const seen = new Set<string>();
+  for (const dir of dirs) {
+    const path = resolve(dir);
+    if (seen.has(path)) continue;
+    seen.add(path);
+    if (running.has(path)) {
+      out.line(`already running ${path}`);
+      continue;
+    }
+    try {
+      deps.detach(path);
+      out.line(`started ${path}`);
+    } catch (e) {
+      ok = false;
+      out.line(`could not start ${path}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  return ok;
 }
