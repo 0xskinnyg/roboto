@@ -11,6 +11,7 @@ import { appendInbox } from "./inbox.js";
 import { resetModel, setModel, showModels } from "./models.js";
 import type { ExecFn, Fetch } from "./channels.js";
 import { stepCommand } from "./step.js";
+import { logsCommand } from "./logs.js";
 import { banner, color, crowd, wantsColor } from "./spiders.js";
 
 export const VERSION = "0.0.1";
@@ -87,6 +88,27 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
         if (code) process.exitCode = code;
       } finally {
         process.removeListener("SIGINT", onSig);
+      }
+    });
+
+  program
+    .command("logs")
+    .description("Print the last events Roboto recorded, in the format `roboto step` prints")
+    .argument("[dir]", "the repository", ".")
+    .option("-n, --count <count>", "how many events", "30")
+    .option("-f, --follow", "keep printing new events until Ctrl-C")
+    .action(async (dir: string, o: { count: string; follow?: boolean }) => {
+      const count = Number(o.count);
+      if (!Number.isInteger(count) || count < 0) throw new UserError(`-n must be a whole number, not "${o.count}"`);
+      const abort = new AbortController();
+      const onSig = () => abort.abort();
+      process.once("SIGINT", onSig);
+      process.once("SIGTERM", onSig);
+      try {
+        await logsCommand({ dir, count, follow: o.follow, signal: abort.signal, sleep: io.sleep }, out);
+      } finally {
+        process.removeListener("SIGINT", onSig);
+        process.removeListener("SIGTERM", onSig);
       }
     });
 
