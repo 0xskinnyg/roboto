@@ -8,7 +8,8 @@ import { DemoAgent } from "../src/demo-agent.js";
 import { acquireLock } from "../src/instance.js";
 import { runCommand } from "../src/run.js";
 import { color } from "../src/spiders.js";
-import { Tail, watchCommand } from "../src/watch.js";
+import { ENTER, LEAVE, Tail, watchCommand } from "../src/watch.js";
+import { run, type Env } from "../src/main.js";
 import { clipVisible, describeTool, emptyState, reduce, renderFrame, spiderFrame, type FrameView, type Mood, type WatchState } from "../src/watch-view.js";
 
 const NOW = new Date("2026-11-27T12:00:30Z");
@@ -277,5 +278,56 @@ describe("what a run leaves for the watcher", () => {
     expect(lines.find((l) => l.kind === "result")?.text).toContain("✓ merged T1");
     const wait = lines.find((l) => l.kind === "wait");
     expect(wait).toMatchObject({ text: "resting before the next task", until: "2026-11-27T13:00:00.000Z" });
+  });
+});
+
+describe("roboto run --watch", () => {
+  const harness = (tty: boolean) => {
+    const out: string[] = [];
+    const io: Env = {
+      stdout: { write: (s) => void out.push(s), isTTY: tty },
+      stderr: { write: (s) => void out.push(s) },
+      env: {},
+      now: () => new Date(),
+      sleep: (ms, signal) => new Promise((r) => { const t = setTimeout(r, Math.min(ms, 5)); signal.addEventListener("abort", () => (clearTimeout(t), r()), { once: true }); }),
+      columns: () => 80,
+    };
+    return { io, out, text: () => out.join("") };
+  };
+
+  it("in a terminal: shows the live picture while it works, then gives the screen back with what happened", async () => {
+    const dir = repo();
+    writeFileSync(join(dir, "roboto.toml"), 'push_after_merge = false\n[checks]\ncommands = ["sleep 0.5"]\n');
+    git(dir, "commit", "-qam", "chore: a check that takes a moment");
+    const h = harness(true);
+    expect(await run(["run", dir, "--once", "--fake", "--watch"], h.io)).toBe(0);
+    const text = h.text();
+    expect(h.out[0]).toBe(ENTER);
+    expect(text.split("\u001b[H").length).toBeGreaterThan(2); // frames were drawn
+    expect(text).toContain("Ctrl-C stops after this step.");
+    const leave = text.lastIndexOf(LEAVE);
+    expect(leave).toBeGreaterThan(0);
+    expect(text.slice(leave)).toContain("✓ merged T1"); // the result is left in the terminal
+    expect(text.slice(0, leave)).not.toContain("roboto run "); // the log is not mixed into the picture
+  });
+
+  it("without a terminal, or with --no-spiders, it is the usual log", async () => {
+    for (const [tty, extra] of [[false, []], [true, ["--no-spiders"]]] as const) {
+      const dir = repo();
+      const h = harness(tty);
+      expect(await run([...extra, "run", dir, "--once", "--fake", "--watch"], h.io)).toBe(0);
+      expect(h.text()).not.toContain(ENTER);
+      expect(h.text()).toContain("✓ merged T1");
+    }
+  });
+
+  it("a run that cannot start still gives the screen back and says why", async () => {
+    const dir = repo();
+    acquireLock(dir, new Date(), process.pid, () => true);
+    const h = harness(true);
+    expect(await run(["run", dir, "--once", "--fake", "--watch"], h.io)).toBe(1);
+    const text = h.text();
+    expect(text.lastIndexOf(LEAVE)).toBeGreaterThan(0);
+    expect(text.slice(text.lastIndexOf(LEAVE))).toContain("already running in this workspace");
   });
 });

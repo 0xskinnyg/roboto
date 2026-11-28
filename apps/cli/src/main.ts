@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { Command, CommanderError } from "commander";
 import { UserError, init } from "./commands.js";
 import { status } from "./status.js";
-import { watchCommand } from "./watch.js";
+import { LEAVE, watchCommand } from "./watch.js";
 import type { AgentRunner } from "@roboto/core";
 import { doctor, realExec, type Exec } from "./doctor.js";
 import { pause, realSleep, resume, runCommand } from "./run.js";
@@ -96,13 +96,52 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
     .argument("[dir]", "the repository (a dedicated clone, on the base branch, with a clean tree)", ".")
     .option("--once", "do one run and exit")
     .option("--fake", "use the demo agent: it edits and commits for real, but nothing is sent to Anthropic")
-    .action(async (dir: string, o: { once?: boolean; fake?: boolean }) => {
+    .option("--watch", "show the live spider view while it runs (in a terminal), instead of a log")
+    .action(async (dir: string, o: { once?: boolean; fake?: boolean; watch?: boolean }) => {
       const abort = new AbortController();
-      const onSig = () => abort.abort();
+      let interrupts = 0;
+      const onSig = () => {
+        // The first Ctrl-C stops after the current step; a second one stops now.
+        if (++interrupts > 1 && o.watch) {
+          io.stdout.write(LEAVE);
+          process.exit(130);
+        }
+        abort.abort();
+      };
       process.once("SIGINT", onSig);
       process.once("SIGTERM", onSig);
+      const watching = Boolean(o.watch) && Boolean(io.stdout.isTTY) && spiders;
+      const log: string[] = [];
+      const runOut = watching ? { line: (s = "") => void log.push(s) } : out;
+      const go = () => runCommand({ dir, once: Boolean(o.once), fake: Boolean(o.fake), now: io.now, sleep: io.sleep, runner: io.runner, agentsDir: io.agentsDir, signal: abort.signal, env: io.env, fetch: io.fetch, notifyExec: io.notifyExec, pidAlive: io.pidAlive }, runOut);
       try {
-        const code = await runCommand({ dir, once: Boolean(o.once), fake: Boolean(o.fake), now: io.now, sleep: io.sleep, runner: io.runner, agentsDir: io.agentsDir, signal: abort.signal, env: io.env, fetch: io.fetch, notifyExec: io.notifyExec, pidAlive: io.pidAlive }, out);
+        if (!watching) {
+          const code = await go();
+          if (code) process.exitCode = code;
+          return;
+        }
+        // The orchestrator and the picture in one process: the picture ends when the run does.
+        const done = new AbortController();
+        const running = go().finally(() => done.abort());
+        const picture = watchCommand({
+          dir,
+          now: io.now,
+          signal: done.signal,
+          sleep: io.sleep ?? realSleep,
+          write: (s) => void io.stdout.write(s),
+          paint: c,
+          animate: true,
+          width: () => io.columns?.() ?? 80,
+          pidAlive: io.pidAlive,
+          footer: () => (abort.signal.aborted ? "stopping after this step. Ctrl-C again to quit now." : "Ctrl-C stops after this step."),
+        }).catch(() => {}); // a picture that cannot be drawn must not stop the work
+        const code = await running.catch((e: unknown) => {
+          log.push(`roboto: ${e instanceof Error ? e.message : String(e)}`);
+          return 1;
+        });
+        await picture;
+        // The screen is given back; what the run said stays in the terminal.
+        for (const line of log.slice(-25)) out.line(line);
         if (code) process.exitCode = code;
       } finally {
         process.removeListener("SIGINT", onSig);

@@ -197,6 +197,8 @@ export interface FrameView {
   paint: Paint;
   /** Plain output has no animation of its own, only the words. */
   art: boolean;
+  /** The last line: what Ctrl-C does here. */
+  footer?: string;
 }
 
 const mmss = (ms: number) => {
@@ -231,7 +233,7 @@ export function renderFrame(s: WatchState, v: FrameView): string[] {
   lines.push("");
   for (const r of s.recent.slice(-KEEP)) lines.push(c.dim(`  ${r}`));
   lines.push("");
-  lines.push(c.dim("  Ctrl-C leaves; Roboto keeps running."));
+  lines.push(c.dim(`  ${v.footer ?? "Ctrl-C leaves; Roboto keeps running."}`));
   const width = Math.max(30, v.width || 80); // a terminal that reports no size is still given a screen
   return lines.map((l) => clipVisible(l, width));
 }

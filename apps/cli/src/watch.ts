@@ -85,11 +85,13 @@ export interface WatchOptions {
   animate: boolean;
   width: () => number;
   pidAlive?: PidAlive;
+  /** What the last line of the screen says Ctrl-C does. */
+  footer?: () => string;
 }
 
 const FRAME_MS = 125;
-const ENTER = "\u001b[?1049h\u001b[?25l";
-const LEAVE = "\u001b[?25h\u001b[?1049l";
+export const ENTER = "\u001b[?1049h\u001b[?25l";
+export const LEAVE = "\u001b[?25h\u001b[?1049l";
 
 export async function watchCommand(o: WatchOptions): Promise<void> {
   const dir = resolve(o.dir);
@@ -112,6 +114,7 @@ export async function watchCommand(o: WatchOptions): Promise<void> {
     dailyUsd: cfg.budget.daily_usd,
     paint: o.paint,
     art: o.animate,
+    footer: o.footer?.(),
   });
   const frame = (tick: number) => renderFrame(state, view(tick));
   /** Takes in what is new, and returns the lines it added to the recent list. */
