@@ -11,7 +11,7 @@ export function detachRun({ dir, fake }: { dir: string; fake: boolean }): void {
   const root = resolve(dir);
   mkdirSync(join(root, STATE_DIR), { recursive: true });
   const log = openSync(join(root, STATE_DIR, RUN_LOG), "a");
-  const child = spawn(process.execPath, [...process.execArgv, process.argv[1]!, "--no-spiders", "run", root, ...(fake ? ["--fake"] : [])], { cwd: root, detached: true, stdio: ["ignore", log, log] });
+  const child = spawn(process.execPath, [...process.execArgv, process.argv[1]!, "--no-spiders", "run", root, "--foreground", ...(fake ? ["--fake"] : [])], { cwd: root, detached: true, stdio: ["ignore", log, log] });
   child.unref();
 }
 

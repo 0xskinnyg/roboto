@@ -2,7 +2,7 @@ import type { StepEvent } from "@roboto/core";
 import type { Activity } from "./store.js";
 import type { InstanceView } from "./instance.js";
 import type { Paint } from "./status.js";
-import { SCENE_COLS, SCENE_ROWS, spiderScene } from "./spider-art.js";
+import { spiderScene } from "./spider-art.js";
 
 export type Mood = "dispatching" | "building" | "reviewing" | "planning" | "checking" | "resting" | "celebrating" | "stopped" | "away";
 
@@ -116,89 +116,57 @@ function step(s: WatchState, input: WatchInput): WatchState {
 
 // ---------------------------------------------------------------- the spiders
 
-const wide = (rows: readonly string[]) => {
-  const w = Math.max(...rows.map((r) => r.length));
-  return rows.map((r) => r.padEnd(w));
-};
-
-/** The body: eyes, and which way the legs step. Four rows. */
-const body = (eyes: string, legs: 0 | 1) =>
-  wide(
-    legs
-      ? [" /\\ /\\ ", "/ \\V/ \\", `( ${eyes} ) `, "/ \\^/ \\"]
-      : [" /\\ /\\ ", "//\\V/\\\\", `( ${eyes} ) `, "\\\\/^\\//"],
-  );
-
-const beside = (a: readonly string[], b: readonly string[], gap = 3) => {
-  const h = Math.max(a.length, b.length);
-  const aw = Math.max(...a.map((l) => l.length));
-  return Array.from({ length: h }, (_, i) => (a[i] ?? "").padEnd(aw) + " ".repeat(gap) + (b[i] ?? ""));
-};
-
-/** One row higher on the off beat: a little jump. */
-const hop = (rows: readonly string[], up: boolean) => (up ? [...rows, ""] : ["", ...rows]);
-
-const FRAME_ROWS = 6;
-const pad = (rows: string[]) => [...rows, ...Array<string>(Math.max(0, FRAME_ROWS - rows.length)).fill("")];
-
-/** What the spider is holding or looking at, and how it looks right now. `tick` runs about eight times a second; each pose lasts four ticks. */
-function parts(mood: Mood, tick: number): { eyes: string; legs: 0 | 1; prop: string[]; jump?: boolean } {
+/** Which prop goes with a mood. `tick` runs about eight times a second; each pose lasts four ticks. */
+function propFor(mood: Mood, tick: number): string[] {
   const t = Math.floor(tick / 4);
-  const legs = (t % 2) as 0 | 1;
-  const blink = t % 7 === 6;
   switch (mood) {
     case "dispatching": {
-      const eyes = blink ? "-.-" : (["o.o", "O.o", "o.o", "o.O"] as const)[t % 4]!;
       const list = [0, 1, 2].map((i) => `| ${i === t % 3 ? "▶" : " "} ===== |`);
-      return { eyes, legs, prop: [".---------.", ...list, "'---------'"] };
+      return [".---------.", ...list, "'---------'"];
     }
     case "building": {
       const key = ["[_#_#_#_]", "[#_#_#_#]"][t % 2]!;
       const spark = ["{ }", " { }", "{  }", " {} "][t % 4]!;
-      return { eyes: "o_o", legs, prop: [spark, "", key, "‾‾‾‾‾‾‾‾‾"] };
+      return [spark, "", key, "‾‾‾‾‾‾‾‾‾"];
     }
     case "reviewing": {
-      const eyes = blink ? "-.-" : (["o.o", "o.O", "O.O", "O.o"] as const)[t % 4]!;
       const glass = ["  ,--.", " (    )", "  '--'\\", "      \\"];
-      return { eyes, legs, prop: t % 2 ? glass : glass.map((l) => " " + l) };
+      return t % 2 ? glass : glass.map((l) => " " + l);
     }
     case "planning": {
       const dot = [" ", ".", "o", "O"][t % 4]!;
-      return { eyes: "o.o", legs, prop: [` ${dot}`, " .-~~~~~-.", "(  . . .  )", " '-~~~~~-'"] };
+      return [` ${dot}`, " .-~~~~~-.", "(  . . .  )", " '-~~~~~-'"];
     }
     case "checking": {
       const n = (t % 8) + 1;
-      return { eyes: "o_o", legs, prop: ["checks", `[${"#".repeat(n)}${"-".repeat(8 - n)}]`] };
+      return ["checks", `[${"#".repeat(n)}${"-".repeat(8 - n)}]`];
     }
     case "resting": {
       const z = [" z", "  z Z", "   z Z z", "    Z z"][t % 4]!;
-      return { eyes: "-.-", legs: 0, prop: [z, "", "resting"] };
+      return [z, "", "resting"];
     }
     case "celebrating": {
       const spark = t % 2 ? ["  *   .  *", "   .  *"] : ["  .  *   .", "    *  ."];
-      return { eyes: "^.^", legs, prop: [spark[0]!, spark[1]!, "merged!"], jump: t % 2 === 1 };
+      return [spark[0]!, spark[1]!, "merged!"];
     }
     case "stopped":
-      return { eyes: t % 2 ? "x.x" : "x_x", legs: 0, prop: ["!", "stopped"] };
+      return ["!", "stopped"];
     case "away":
-      return { eyes: "-.-", legs: 0, prop: [["z", " z", "  z", " z"][t % 4]! + "  Z", "", "not running"] };
+      return [["z", " z", "  z", " z"][t % 4]! + "  Z", "", "not running"];
   }
 }
 
-/** The compact picture: a small spider and its prop, six rows, for terminals too short for the scene. */
-export function spiderFrame(mood: Mood, tick: number): string[] {
-  const p = parts(mood, tick);
-  const b = body(p.eyes, p.legs);
-  return pad(beside(p.jump === undefined ? b : hop(b, p.jump), p.prop));
-}
-
-/** The full picture: the spider among its webs (see spider-art.ts) with its prop beside it. */
-export function spiderPicture(mood: Mood, tick: number): string[] {
-  const p = parts(mood, tick);
-  const scene = spiderScene(mood, tick);
-  const w = SCENE_COLS;
-  const prop = [...Array<string>(Math.max(0, 2)).fill(""), ...p.prop];
-  return Array.from({ length: SCENE_ROWS }, (_, i) => (scene[i] ?? "").padEnd(w) + "  " + (prop[i] ?? "")).map((l) => l.replace(/\s+$/, ""));
+/** The whole picture, `cols` by `rows`: the mother spider, her young, her web and her habitat, with the prop in the corner. */
+export function spiderPicture(mood: Mood, tick: number, cols: number, rows: number, paint: Paint, withProp = true): string[] {
+  const tint = mood === "stopped" || mood === "away" ? paint.red : mood === "celebrating" ? paint.green : (x: string) => x;
+  return spiderScene({
+    mood,
+    tick,
+    cols,
+    rows,
+    ...(withProp ? { prop: propFor(mood, tick) } : {}),
+    paint: (tag, text) => (tag === "web" || tag === "ground" ? paint.dim(text) : tag === "leaf" ? paint.green(text) : tag === "spider" ? tint(paint.bold(text)) : tag === "dew" ? paint.bold(text) : text),
+  });
 }
 
 // ---------------------------------------------------------------- the frame
@@ -238,9 +206,9 @@ export function renderFrame(s: WatchState, v: FrameView): string[] {
   const lines: string[] = [];
   lines.push(`${badge}  ${c.bold(v.project)}${inst.running ? c.dim(`  pid ${inst.pid}`) : ""}   ${c.dim(`today $${v.spentTodayUsd.toFixed(2)} of $${v.dailyUsd.toFixed(2)}`)}`);
   lines.push("");
-  const art = v.rows !== undefined && v.rows < 34 ? spiderFrame(mood, v.tick) : spiderPicture(mood, v.tick);
-  const tint = mood === "stopped" || mood === "away" ? c.red : mood === "celebrating" ? c.green : mood === "resting" ? c.dim : (x: string) => x;
-  if (v.art) for (const row of art) lines.push("   " + tint(row));
+  // the picture takes whatever height the words below do not
+  const sceneRows = Math.max(8, Math.min(30, (v.rows ?? 46) - 17));
+  if (v.art) for (const row of spiderPicture(mood, v.tick, Math.min(Math.max(30, v.width || 80) - 2, 140), sceneRows, c)) lines.push(" " + row);
   lines.push("");
 
   const who = s.role && mood !== "resting" && mood !== "away" ? `${s.role}${s.model ? ` · ${s.model}` : ""}` : "";

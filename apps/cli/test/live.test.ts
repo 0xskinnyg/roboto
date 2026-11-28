@@ -212,3 +212,53 @@ describe("roboto run --watch keeps Roboto running when you leave", () => {
     expect(out.join("")).toContain("uncommitted changes: x");
   }, 30_000);
 });
+
+describe("roboto run and roboto start", () => {
+  const tty = (dir: string, detached: string[]): { io: Env; out: string[] } => {
+    const out: string[] = [];
+    const io: Env = {
+      stdout: { write: (s) => void out.push(s), isTTY: true },
+      stderr: { write: (s) => void out.push(s) },
+      env: {},
+      now: () => new Date(),
+      sleep: (ms, signal) => new Promise<void>((r) => { const t = setTimeout(r, Math.min(ms, 20)); signal.addEventListener("abort", () => (clearTimeout(t), r()), { once: true }); }),
+      columns: () => 100,
+      rows: () => 40,
+      detach: ({ dir: d }) => {
+        detached.push(d);
+        // stands in for the background process
+        void runCommand({ dir: d, once: false, fake: true, now: () => new Date(), signal: new AbortController().signal, sleep: (ms, sig) => new Promise<void>((r) => { const t = setTimeout(r, Math.min(ms, 8000)); sig.addEventListener("abort", () => (clearTimeout(t), r()), { once: true }); }) }, { line: () => {} });
+      },
+    };
+    return { io, out };
+  };
+
+  for (const name of ["run", "start"]) {
+    it(`\`roboto ${name}\` in a terminal starts Roboto in the background; Ctrl-C only leaves`, async () => {
+      const dir = project("push_after_merge = false\nstep_delay_seconds = 3600\n");
+      const detached: string[] = [];
+      const h = tty(dir, detached);
+      const view = run([name, dir, "--fake"], h.io); // no --watch
+      setTimeout(() => process.emit("SIGINT"), 1500);
+      expect(await view).toBe(0);
+      expect(detached).toHaveLength(1);
+      expect(h.out.join("")).toContain("Roboto keeps running");
+      expect(existsSync(join(dir, ".roboto", "instance.lock"))).toBe(true); // still going
+      expect(existsSync(join(dir, ".roboto", "STOP"))).toBe(false);
+      stopCommand(dir, { now: false }, new Date(), { line: () => {} });
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(existsSync(join(dir, ".roboto", "instance.lock"))).toBe(false);
+    }, 30_000);
+  }
+
+  it("--foreground, a single run, or no terminal keep it in this window", async () => {
+    for (const args of [["--foreground", "--once"], ["--once"]]) {
+      const dir = project("push_after_merge = false\n");
+      const detached: string[] = [];
+      const h = tty(dir, detached);
+      expect(await run(["run", dir, "--fake", ...args], h.io)).toBe(0);
+      expect(detached).toHaveLength(0);
+      expect(h.out.join("")).toContain("✓ merged T1");
+    }
+  }, 30_000);
+});

@@ -17,7 +17,8 @@ import { setConfig, showConfig } from "./config-cmd.js";
 import { stopCommand } from "./stop.js";
 import { RUN_LOG, detachRun, waitForInstance } from "./detach.js";
 import { instanceView, realPidAlive } from "./instance.js";
-import { banner, color, crowd, wantsColor } from "./spiders.js";
+import { color, crowd, wantsColor, wordmark } from "./spiders.js";
+import { spiderPicture } from "./watch-view.js";
 
 const readTail = (file: string, chars: number): string => (existsSync(file) ? readFileSync(file, "utf8").slice(-chars).trim() : "");
 
@@ -56,6 +57,10 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
   const program = new Command();
   let spiders = true;
   const show = (s: string) => out.line(spiders ? s : s.replace(/[^\S\n]*$/gm, ""));
+
+  /** The picture is as wide and tall as the terminal lets it be. */
+  const sceneCols = () => Math.min(Math.max(30, (io.columns?.() ?? 80) - 1), 140);
+  const sceneRows = (reserved: number) => Math.max(8, Math.min(30, (io.rows?.() || 40) - reserved));
 
   program
     .name("roboto")
@@ -125,12 +130,14 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
 
   program
     .command("run")
-    .description("Develop the repository from its backlog, one reviewed task at a time, until stopped")
+    .alias("start")
+    .description("Start Roboto: it develops the repository from its backlog, one reviewed task at a time. In a terminal it runs in the background and this window only watches, so Ctrl-C never stops it")
     .argument("[dir]", "the repository (a dedicated clone, on the base branch, with a clean tree)", ".")
     .option("--once", "do one run and exit")
     .option("--fake", "use the demo agent: it edits and commits for real, but nothing is sent to Anthropic")
-    .option("--watch", "show the live spider view while it runs (in a terminal), instead of a log")
-    .action(async (dir: string, o: { once?: boolean; fake?: boolean; watch?: boolean }) => {
+    .option("--foreground", "stay in this terminal and print a log (for servers, systemd and containers); Ctrl-C then stops it after the current step")
+    .option("--watch", "show the live view in the same terminal for a single run (--once); otherwise the default")
+    .action(async (dir: string, o: { once?: boolean; fake?: boolean; watch?: boolean; foreground?: boolean }) => {
       const abort = new AbortController();
       let interrupts = 0;
       const onSig = () => {
@@ -143,17 +150,19 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
       };
       process.once("SIGINT", onSig);
       process.once("SIGTERM", onSig);
+      // In a terminal, Roboto runs as its own background process and this window only watches it.
+      const attached = Boolean(io.stdout.isTTY) && !o.once && !o.foreground;
       const watching = Boolean(o.watch) && Boolean(io.stdout.isTTY) && spiders;
       const log: string[] = [];
       const runOut = watching ? { line: (s = "") => void log.push(s) } : out;
       const go = () => runCommand({ dir, once: Boolean(o.once), fake: Boolean(o.fake), now: io.now, sleep: io.sleep, runner: io.runner, agentsDir: io.agentsDir, signal: abort.signal, env: io.env, fetch: io.fetch, notifyExec: io.notifyExec, pidAlive: io.pidAlive }, runOut);
       try {
-        if (!watching) {
+        if (!watching && !attached) {
           const code = await go();
           if (code) process.exitCode = code;
           return;
         }
-        if (!o.once) {
+        if (attached) {
           // Roboto runs as its own process; this terminal only looks at it, so Ctrl-C cannot pause or stop it.
           const alive = io.pidAlive ?? realPidAlive;
           if (instanceView(dir, io.now(), alive).running) out.line("Roboto is already running here; showing it.");
@@ -174,7 +183,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
             sleep: io.sleep ?? realSleep,
             write: (s) => void io.stdout.write(s),
             paint: c,
-            animate: true,
+            animate: spiders,
             width: () => io.columns?.() ?? 80,
             rows: () => io.rows?.() ?? 0,
             pidAlive: io.pidAlive,
@@ -310,11 +319,17 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
   program
     .command("spiders")
     .description("Meet the spiders")
-    .action(() => show(c.magenta(crowd())));
+    .action(() => {
+      if (!spiders) return show(c.magenta(crowd()));
+      for (const l of spiderPicture("celebrating", 4, sceneCols(), sceneRows(10), c, false)) out.line(l);
+    });
 
   program.action(() => {
     if (spiders) {
-      out.line(c.magenta(banner()));
+      const [top, bottom] = wordmark();
+      out.line(c.bold(top));
+      out.line(c.bold(bottom) + c.dim("   multi-agent dev orchestrator"));
+      for (const l of spiderPicture("dispatching", 0, sceneCols(), sceneRows(8), c, false)) out.line(l);
       out.line();
     }
     out.line(`roboto ${VERSION}. Next: roboto init <repo>, then roboto status. Try roboto --help.`);
