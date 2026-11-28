@@ -129,3 +129,9 @@ export function headSha(dir: string): string {
   const r = git(["rev-parse", "HEAD"], dir);
   return r.code === 0 ? r.stdout : "";
 }
+
+/** How many commits `dir` has that its `origin/<branch>` does not. Zero when there is no origin or git cannot tell. */
+export function aheadOfOrigin(dir: string, branch = "main"): number {
+  const r = git(["rev-list", "--count", `origin/${branch}..HEAD`], dir);
+  return r.code === 0 ? Number(r.stdout) || 0 : 0;
+}

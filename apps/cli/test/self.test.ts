@@ -178,3 +178,30 @@ describe("supervise", () => {
     expect(killed).toBe(true);
   });
 });
+
+import { execFileSync } from "node:child_process";
+import { aheadOfOrigin } from "../src/git.js";
+
+describe("aheadOfOrigin", () => {
+  const g = (cwd: string, ...a: string[]) => execFileSync("git", a, { cwd, encoding: "utf8" });
+  it("counts commits GitHub does not have, and is zero without an origin", () => {
+    const bare = tmp();
+    g(bare, "init", "-q", "--bare", "-b", "main");
+    const w = tmp();
+    g(w, "init", "-q", "-b", "main");
+    g(w, "config", "user.name", "T");
+    g(w, "config", "user.email", "t@example.com");
+    expect(aheadOfOrigin(w)).toBe(0);
+    writeFileSync(join(w, "a"), "1");
+    g(w, "add", "-A");
+    g(w, "commit", "-qm", "one");
+    g(w, "remote", "add", "origin", bare);
+    g(w, "push", "-q", "origin", "main");
+    expect(aheadOfOrigin(w)).toBe(0);
+    writeFileSync(join(w, "a"), "2");
+    g(w, "commit", "-qam", "two");
+    writeFileSync(join(w, "a"), "3");
+    g(w, "commit", "-qam", "three");
+    expect(aheadOfOrigin(w)).toBe(2);
+  });
+});

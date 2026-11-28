@@ -21,7 +21,7 @@ import { bundledAgentsDir } from "./step.js";
 import { defaultSelf, ensureDev, isSelfDir, readSelf, realSh, robotoHome, writeSelf, type Sh } from "./self.js";
 import { entryOf, promote, rollback } from "./promote.js";
 import { supervise } from "./supervise.js";
-import { git as runGit } from "./git.js";
+import { aheadOfOrigin, git as runGit } from "./git.js";
 import { readMemory } from "./dream.js";
 import { discordRemove, discordSetup, discordStatus, type Prompter } from "./discord-setup.js";
 import { terminalPrompter } from "./prompt.js";
@@ -199,6 +199,12 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
         const found = readSelf(home);
         const origin = runGit(["remote", "get-url", "origin"], resolve(bundledAgentsDir(), "..")).stdout;
         const cfg = found ?? defaultSelf(home, io.env, origin);
+        const here = resolve(bundledAgentsDir(), "..");
+        const ahead = aheadOfOrigin(here);
+        if (ahead > 0) {
+          out.line(`Careful: this checkout has ${ahead} commit${ahead > 1 ? "s" : ""} that GitHub does not have. Roboto's own clone comes from GitHub, so it will run WITHOUT them.`);
+          out.line(`  Push first:  git -C ${here} push origin main   (then \`roboto self promote\` and restart).`);
+        }
         if (!instanceView(cfg.dev, io.now(), alive0).running) out.line(ensureDev(cfg, sh));
         writeSelf(home, cfg);
         if (!existsSync(entryOf(cfg.runner))) {
