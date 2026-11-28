@@ -6,7 +6,11 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 (the order is the priority), in your own commit.
 
 ## Next
-- [ ] H1 Decision requests: when a task needs a person, Roboto offers clear choices
+- [x] ASK-3 Prompt UI for bare `roboto`: in a terminal it opens an interactive screen with a NEW ASCII art mother spider and her spiderlings (draw fresh art, not the existing spider-art.ts pictures; fits 80 columns; 2-3 frame animation; static with --no-spiders or no TTY), a status line, and a prompt: typed text goes to Roboto like `roboto ask`; /status /pause /resume /stop /tasks /help work. Esc or Ctrl-C leaves without stopping Roboto. No TTY keeps today's banner. readline only; tests with fake stdin/stdo
+- [x] ASK-2 Add a task description on the cli watch command
+- [x] ASK-1 Please update Github readme ignore the current cap priority 1
+- [!] H1 Decision requests: when a task needs a person, Roboto offers clear choices
+  Roboto: it was not approved after 3 rounds. Last feedback: Nothing changed: the branch has no commits. Make the change and commit it. (branch roboto/h1-decision-requests-when-a-task-needs-a-pe-11282105)
   Today a `human` stop only prints a reason. Add a pure `decisionFor(stop)` in packages/core that turns a stop
   into a request: `{id, task, question, options: [{key, label, action}], allowOther: true}`. Options by case,
   always ending with "Other: type a message to Roboto":
@@ -42,7 +46,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   from a command), stop with a `human` decision that names the service and the exact command or variable the owner
   must provide (for example `vercel login` or `export VERCEL_TOKEN=...`), never asking for the secret in
   chat. Detect by patterns in a pure function with tests; secrets stay in the environment and out of the ledger.
-- [ ] M1 External MCP servers for agents
+- [x] M1 External MCP servers for agents
   Config: `[[mcp.server]]` with `name`, `type = "http" | "stdio"`, `url` or `command` and `args`, `headers_env`
   (names of environment variables only, never values), `roles = [...]`, and `tools = [...]` (an allow-list, empty
   means read-only tools only). `buildOptions` in packages/sdk-runner passes the matching servers as `mcpServers`
@@ -64,12 +68,12 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Document and test `roboto mcp serve` (stdio): exposes `status`, `tasks`, `ask` and `answer_decision` so any MCP
   client (Claude Code, the owner's other agents) can talk to a running Roboto the way the Discord commands do.
   Same permissions as the Discord `allowed_user_ids` model: off unless enabled in the config.
-- [ ] S14 `roboto ps` (after: S13)
+- [x] S14 `roboto ps` (after: S13)
   Roboto: it was not approved after 3 rounds. Last feedback: 1. Once the scope is fixed, wire `run.ts` and `instance.ts`. Register on start. Refresh on the existing 30-second heartbeat with the current task and today's spend. Unregister on exit and on signals, passing the pid. Every call must stay best-effort. 2. Add the `ps` command in `commands.ts` and `main.ts`. It prints one line per live instance with workspace, task and today's spend, or a "no instances" line. It takes `home` as a parameter and uses a real `pidAlive` only at the CLI edge. 3. Add `apps/cli/test/ps.test.ts` with a temp home and a fake `pidAlive`. Cover register, list, stale entries dropped and their files removed, damaged files removed, unregister (including the pid-mismatch no-op), a failed write returning false without throwing, and the `ps` output. Nothing may touch the real `~/.roboto`. 4. Run `pnpm typecheck && pnpm test && pnpm build && node apps/cli/dist/roboto.mjs --version`, then commit with `feat(cli): roboto ps`. (branch roboto/s14-roboto-ps-11281957)
   Each instance adds itself to `~/.roboto/instances/<hash of path>.json` (path, pid, started, heartbeat) and
   removes itself on exit. `roboto ps` lists the live ones, dropping stale entries, with the workspace, the
   task being worked on and today's spend. Take the home folder as a parameter so tests never touch the real one.
-- [ ] S16 A machine-wide spending cap (after: S14)
+- [x] S16 A machine-wide spending cap (after: S14)
   `[budget] global_daily_usd` already exists in the config but is not enforced across instances. Sum today's
   spend of every live and recent instance from `~/.roboto/instances`, and stop a run with `budget_day` when the
   machine total reaches the cap. Test with two temp workspaces sharing one fake home.

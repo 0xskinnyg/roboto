@@ -8,7 +8,7 @@ max_review_rounds = 3
 stall_runs = 3
 
 [budget]
-daily_usd = 5.0
+daily_usd = 10
 global_daily_usd = 8.0
 
 [checks]

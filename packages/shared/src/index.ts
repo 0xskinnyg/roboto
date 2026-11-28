@@ -26,6 +26,35 @@ export const STOP_CODES = [
 ] as const;
 export type StopCode = (typeof STOP_CODES)[number];
 
+/** One `[[mcp.server]]`: an external MCP server some roles may use. Secrets are named by `headers_env`, never written. */
+export const McpServerSchema = z
+  .object({
+    name: z.string().regex(/^[A-Za-z0-9_-]+$/, "letters, digits, dashes and underscores"),
+    type: z.enum(["http", "stdio"]),
+    url: z.string().url().optional(),
+    command: z.string().min(1).optional(),
+    args: z.array(z.string()).default([]),
+    /** header name -> name of the environment variable that holds its value. */
+    headers_env: z.record(z.string(), z.string().min(1)).default({}),
+    roles: z.array(z.enum(STEP_ROLES)).default([]),
+    /** Tool names the roles may call without asking. Empty: none are pre-approved (read-only use needs a per-tool decision). */
+    tools: z.array(z.string().min(1)).default([]),
+  })
+  .strict()
+  .superRefine((s, ctx) => {
+    const bad = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+    if (s.type === "http") {
+      if (!s.url) bad("url", "an http server needs a url");
+      if (s.command !== undefined) bad("command", "an http server takes a url, not a command");
+      if (s.args.length) bad("args", "an http server takes no args");
+    } else {
+      if (!s.command) bad("command", "a stdio server needs a command");
+      if (s.url !== undefined) bad("url", "a stdio server takes a command, not a url");
+      if (Object.keys(s.headers_env).length) bad("headers_env", "a stdio server takes no headers");
+    }
+  });
+export type McpServerConfig = z.infer<typeof McpServerSchema>;
+
 /** roboto.toml, at the root of a target repository. See SPEC.md section 11. */
 export const ConfigSchema = z
   .object({
@@ -126,6 +155,10 @@ export const ConfigSchema = z
       .object({
         auto_promote: z.boolean().default(true),
       })
+      .strict()
+      .default({}),
+    mcp: z
+      .object({ server: z.array(McpServerSchema).default([]) })
       .strict()
       .default({}),
     guard: z

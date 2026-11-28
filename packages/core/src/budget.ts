@@ -27,6 +27,45 @@ export function secondsUntilReset(now: Date): number {
   return Math.ceil((next - now.getTime()) / 1000);
 }
 
+/** What one instance on this machine says it has spent: its workspace path, its last heartbeat and today's spend. */
+export interface MachineSpendEntry {
+  path: string;
+  heartbeat: string;
+  spentUsd?: number;
+}
+
+/**
+ * Today's (UTC) spend across the instances on this machine. An entry counts only when its last heartbeat is today,
+ * since its spend is as of then. `exceptPath` leaves the caller out: it knows its own spend better than its file does.
+ */
+export function machineSpentToday(entries: readonly MachineSpendEntry[], now: Date, exceptPath?: string): number {
+  const today = dayKey(now);
+  let total = 0;
+  for (const e of entries) {
+    if (e.path === exceptPath) continue;
+    const at = new Date(e.heartbeat);
+    if (Number.isNaN(at.getTime()) || dayKey(at) !== today) continue;
+    if (typeof e.spentUsd === "number" && Number.isFinite(e.spentUsd) && e.spentUsd > 0) total += e.spentUsd;
+  }
+  return round(total);
+}
+
+export interface MachineBudgetState extends BudgetState {
+  /** What the other instances spent today. */
+  othersSpentTodayUsd: number;
+  /** The machine-wide cap; unset or 0 means none. */
+  globalCapUsd?: number;
+}
+
+/** The project cap and the machine cap together: stops at whichever is reached first, and leaves what is left under both. */
+export function checkBudgets(s: MachineBudgetState): BudgetVerdict {
+  const project = checkBudget(s);
+  if (!project.ok || !s.globalCapUsd || s.globalCapUsd <= 0) return project;
+  const machine = checkBudget({ spentTodayUsd: s.spentTodayUsd + s.othersSpentTodayUsd, capUsd: s.globalCapUsd });
+  if (!machine.ok) return machine;
+  return { ok: true, remainingUsd: Math.min(project.remainingUsd, machine.remainingUsd) };
+}
+
 function round(n: number): number {
   return Math.round(n * 1e6) / 1e6;
 }

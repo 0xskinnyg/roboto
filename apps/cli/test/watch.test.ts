@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -144,6 +144,25 @@ describe("the screen", () => {
     expect(text).toContain("editing src/p.ts");
     expect(text).toMatch(/[\u2800-\u28ff]{20}/); // the spider and her web
   });
+  it("shows the task's title and description under it", () => {
+    const text = renderFrame(working, view({ taskInfo: { title: "Add a parser", description: "Parse the file.\nKeep it small." } })).join("\n");
+    expect(text).toContain("  Add a parser");
+    expect(text).toContain("  Parse the file. Keep it small.");
+  });
+  it("says nothing more when the task has no description or is unknown", () => {
+    const base = renderFrame(working, view()).length;
+    expect(renderFrame(working, view({ taskInfo: { title: "", description: "" } })).length).toBe(base);
+    expect(renderFrame(working, view({ taskInfo: undefined })).length).toBe(base);
+  });
+  it("cuts a long description to two lines that fit the width", () => {
+    const description = "word ".repeat(100);
+    const lines = renderFrame(working, view({ width: 40, taskInfo: { title: "", description } }));
+    const shown = lines.filter((l) => l.trim().startsWith("word"));
+    expect(shown).toHaveLength(2);
+    expect(shown[1]).toMatch(/…$/);
+    for (const l of lines) expect([...l].length).toBeLessThanOrEqual(40);
+  });
+
   it("shows it paused, and not running with the way to start it", () => {
     expect(renderFrame(working, view({ instance: { running: true, paused: true, pid: 77, since: "" } })).join("\n")).toContain("● PAUSED");
     const away = renderFrame(emptyState(), view({ instance: { running: false, paused: false } })).join("\n");
@@ -250,6 +269,33 @@ describe("roboto watch", () => {
     expect(text).toContain("○ not running");
     expect(text).toContain("merged T1");
     expect(text).toContain("■ observer success");
+  });
+
+  describe("the task's description", () => {
+    const once = async (dir: string) => {
+      mkdirSync(join(dir, ".roboto"), { recursive: true });
+      appendFileSync(join(dir, ".roboto", "events.jsonl"), JSON.stringify({ type: "activity", at: "2026-11-27T12:00:00Z", kind: "info", text: "  … task T1: First task" }) + "\n");
+      const { written, o } = opts(dir, { once: true, animate: false });
+      await watchCommand(o);
+      return written.join("");
+    };
+    it("is read from the backlog", async () => {
+      const dir = repo();
+      writeFileSync(join(dir, "backlog.md"), "# Backlog\n- [ ] T1 First task\n  Do the first thing.\n  Then the second.\n");
+      const text = await once(dir);
+      expect(text).toContain("  First task");
+      expect(text).toContain("Do the first thing. Then the second.");
+    });
+    it("is left out when the task has none", async () => {
+      const text = await once(repo());
+      expect(text).toContain("task T1");
+      expect(text).not.toContain("Do the first thing");
+    });
+    it("is left out when the backlog file is missing", async () => {
+      const dir = repo();
+      rmSync(join(dir, "backlog.md"));
+      expect(await once(dir)).toContain("task T1");
+    });
   });
 
   it("follows a run as it happens, in plain lines", async () => {

@@ -1,6 +1,7 @@
 import { isAbsolute, relative, resolve } from "node:path";
 import type { HookCallback, ModelUsage, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { bashGuardHook } from "./bash-guard.js";
+import type { McpServerConfig } from "@roboto/shared";
 import { clip, matchesAny, type AgentRunner, type StepEventBody, type StepRequest, type StepResult, type TokenUsage } from "@roboto/core";
 
 type Body = Exclude<StepEventBody, { type: "step.started" | "step.finished" }>;
@@ -41,8 +42,45 @@ export function writeScopeHook(owns: readonly string[] | undefined, cwd: string)
   };
 }
 
+export interface McpOptions {
+  mcpServers: NonNullable<Options["mcpServers"]>;
+  /** `mcp__<server>__<tool>` for each tool a server's allow-list names. */
+  allowedTools: string[];
+  /** Servers left out, and why. Never contains a header value. */
+  skipped: { name: string; reason: string }[];
+}
+
+/**
+ * The MCP servers one role may use. `env` is the original environment: header values are read from it and nowhere else.
+ * A server whose header variable is unset is skipped, never an error.
+ */
+export function mcpOptionsFor(role: string, servers: readonly McpServerConfig[], env: NodeJS.ProcessEnv): McpOptions {
+  const out: McpOptions = { mcpServers: {}, allowedTools: [], skipped: [] };
+  for (const s of servers) {
+    if (!(s.roles as readonly string[]).includes(role)) continue;
+    if (s.type === "http") {
+      const headers: Record<string, string> = {};
+      const missing: string[] = [];
+      for (const [header, variable] of Object.entries(s.headers_env)) {
+        const v = env[variable];
+        if (v === undefined || v === "") missing.push(variable);
+        else headers[header] = v;
+      }
+      if (missing.length) {
+        out.skipped.push({ name: s.name, reason: `environment variable ${missing.join(", ")} is not set` });
+        continue;
+      }
+      out.mcpServers[s.name] = { type: "http", url: s.url!, ...(Object.keys(headers).length ? { headers } : {}) };
+    } else {
+      out.mcpServers[s.name] = { command: s.command!, args: s.args };
+    }
+    for (const t of s.tools) out.allowedTools.push(`mcp__${s.name}__${t}`);
+  }
+  return out;
+}
+
 /** The SDK `Options` for one step. Pure, so a test can check it without the SDK running. */
-export function buildOptions(req: StepRequest, abort: AbortController, env: NodeJS.ProcessEnv): Options {
+export function buildOptions(req: StepRequest, abort: AbortController, env: NodeJS.ProcessEnv, mcp: readonly McpServerConfig[] = []): Options {
   const { spec } = req;
   const opts: Options = {
     cwd: req.cwd,
@@ -64,6 +102,11 @@ export function buildOptions(req: StepRequest, abort: AbortController, env: Node
       ],
     },
   };
+  const m = mcpOptionsFor(req.role, mcp, env);
+  if (Object.keys(m.mcpServers).length) {
+    opts.mcpServers = m.mcpServers;
+    opts.allowedTools = [...spec.tools, ...m.allowedTools];
+  }
   if (spec.effort) opts.effort = spec.effort;
   if (req.resume) opts.resume = req.resume;
   // bypassPermissions needs this flag in the SDK; only roles that asked for it get it.
@@ -117,7 +160,10 @@ export function resultFrom(msg: Extract<SDKMessage, { type: "result" }>): StepRe
 
 /** Runs a step as one Claude Agent SDK `query()`. */
 export class SdkRunner implements AgentRunner {
-  constructor(private readonly env: NodeJS.ProcessEnv = process.env) {}
+  constructor(
+    private readonly env: NodeJS.ProcessEnv = process.env,
+    private readonly mcp: readonly McpServerConfig[] = [],
+  ) {}
 
   async *run(req: StepRequest): AsyncGenerator<Body, StepResult> {
     // Loaded on first use, so commands that never run an agent do not need the SDK.
@@ -126,7 +172,7 @@ export class SdkRunner implements AgentRunner {
     const onAbort = () => abort.abort();
     req.signal?.addEventListener("abort", onAbort, { once: true });
     try {
-      for await (const msg of query({ prompt: req.prompt, options: buildOptions(req, abort, this.env) })) {
+      for await (const msg of query({ prompt: req.prompt, options: buildOptions(req, abort, this.env, this.mcp) })) {
         if (msg.type === "result") return resultFrom(msg);
         yield* eventsFrom(msg);
       }

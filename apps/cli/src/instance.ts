@@ -1,4 +1,5 @@
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { LOCK_HEARTBEAT_SECONDS, lockState, parseLock, renderLock, type LockInfo, type LockState } from "@roboto/core";
 import { STATE_DIR, UserError } from "./commands.js";
@@ -72,4 +73,90 @@ export function instanceView(dir: string, now: Date, alive: PidAlive = realPidAl
   const paused = existsSync(join(resolve(dir), STATE_DIR, PAUSE_FILE));
   const s = readLock(dir, now, alive);
   return s.state === "held" ? { running: true, paused, pid: s.info.pid, since: s.info.startedAt } : { running: false, paused };
+}
+
+/** What one running instance says about itself in `<home>/instances/<hash of path>.json`, for `roboto ps`. */
+export interface InstanceEntry {
+  path: string;
+  pid: number;
+  started: string;
+  heartbeat: string;
+  /** The task being worked on, "" when none. */
+  task?: string;
+  /** Today's spend in USD. */
+  spentUsd?: number;
+}
+
+const instancesDir = (home: string) => join(home, "instances");
+const entryFile = (home: string, path: string) => join(instancesDir(home), `${createHash("sha1").update(resolve(path)).digest("hex").slice(0, 16)}.json`);
+
+/** Writes (or refreshes) this instance's entry. Best-effort: false when it could not, never throws. */
+export function registerInstance(home: string, entry: InstanceEntry): boolean {
+  try {
+    mkdirSync(instancesDir(home), { recursive: true });
+    writeFileSync(entryFile(home, entry.path), JSON.stringify({ ...entry, path: resolve(entry.path) }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Removes the entry, but only when it is still this pid's: a newer instance of the same path keeps its own. */
+export function unregisterInstance(home: string, path: string, pid: number): void {
+  try {
+    const file = entryFile(home, path);
+    const e = JSON.parse(readFileSync(file, "utf8")) as Partial<InstanceEntry>;
+    if (e.pid === pid) unlinkSync(file);
+  } catch {
+    /* nothing to remove, or not readable */
+  }
+}
+
+/** Every entry in the registry, read-only: damaged ones are skipped and nothing is removed. Best-effort, [] on failure. */
+export function readInstances(home: string): InstanceEntry[] {
+  let names: string[];
+  try {
+    names = readdirSync(instancesDir(home)).filter((n) => n.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  const all: InstanceEntry[] = [];
+  for (const name of names.sort()) {
+    try {
+      const e = JSON.parse(readFileSync(join(instancesDir(home), name), "utf8")) as Partial<InstanceEntry> | null;
+      if (e && typeof e === "object" && typeof e.path === "string" && typeof e.heartbeat === "string") all.push(e as InstanceEntry);
+    } catch {
+      /* damaged: skip */
+    }
+  }
+  return all;
+}
+
+/** The live instances. Entries of dead processes and damaged files are dropped, and their files removed. */
+export function listInstances(home: string, alive: PidAlive): InstanceEntry[] {
+  let names: string[];
+  try {
+    names = readdirSync(instancesDir(home)).filter((n) => n.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  const live: InstanceEntry[] = [];
+  for (const name of names.sort()) {
+    const file = join(instancesDir(home), name);
+    let e: Partial<InstanceEntry> | null = null;
+    try {
+      e = JSON.parse(readFileSync(file, "utf8")) as Partial<InstanceEntry>;
+    } catch {
+      e = null;
+    }
+    const ok = e !== null && typeof e === "object" && typeof e.path === "string" && Number.isInteger(e.pid) && typeof e.started === "string" && typeof e.heartbeat === "string";
+    if (ok && alive(e!.pid!)) live.push(e as InstanceEntry);
+    else
+      try {
+        unlinkSync(file);
+      } catch {
+        /* already gone */
+      }
+  }
+  return live;
 }

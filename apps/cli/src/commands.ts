@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ConfigError, DEFAULT_CONFIG_TOML, parseConfig, type RobotoConfig } from "@roboto/shared";
+import { listInstances, type PidAlive } from "./instance.js";
 import { SPIDER_TINY } from "./spiders.js";
 
 export const CONFIG_FILE = "roboto.toml";
@@ -58,4 +59,14 @@ export function init(target: string, out: Out): void {
   const hidden = excludeFromGit(dir);
   out.line(`   state folder: ${join(dir, STATE_DIR)}${hidden ? " (hidden from git through .git/info/exclude, so your tree stays clean)" : " (add it to .gitignore: it holds events and costs)"}`);
   out.line("   next: edit the [checks] commands, then `roboto status`.");
+}
+
+/** roboto ps: the live instances of Roboto on this machine, one line each. */
+export function ps(home: string, alive: PidAlive, out: Out): void {
+  const all = listInstances(home, alive);
+  if (all.length === 0) {
+    out.line("no instances running.");
+    return;
+  }
+  for (const i of all) out.line(`${i.path}  pid ${i.pid}  task ${i.task || "-"}  today $${(i.spentUsd ?? 0).toFixed(2)}`);
 }

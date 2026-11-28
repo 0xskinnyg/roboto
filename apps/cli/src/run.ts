@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSyn
 import { join, resolve } from "node:path";
 import {
   dayKey,
+  machineSpentToday,
   ensureMayRestart,
   stallWindow,
   RESTART_EXIT,
@@ -23,7 +24,7 @@ import { loadConfig, excludeFromGit, STATE_DIR, type Out } from "./commands.js";
 import { buildNotifier, realExec, type ExecFn, type Fetch } from "./channels.js";
 import { controlLoop } from "./control.js";
 import { takeInbox } from "./inbox.js";
-import { acquireLock, heartbeatEveryMs, realPidAlive, type PidAlive } from "./instance.js";
+import { acquireLock, heartbeatEveryMs, readInstances, realPidAlive, registerInstance, unregisterInstance, type PidAlive } from "./instance.js";
 import { PAUSE_FILE } from "./pause.js";
 import { ShellChecks } from "./checks.js";
 import { DemoAgent } from "./demo-agent.js";
@@ -55,6 +56,8 @@ export interface RunOptions {
   /** Replaced in tests. */
   pid?: number;
   pidAlive?: PidAlive;
+  /** Where `roboto ps` entries live (Roboto's home). Without it the run is not listed. */
+  home?: string;
   /**
    * Roboto working on its own repository: called after a merge that changed code Roboto runs, with the files.
    * Returns "restart" when a new version was switched in, so this process should exit and be started again.
@@ -109,6 +112,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   const doFetch = opts.fetch ?? ((url, init) => fetch(url, init) as ReturnType<Fetch>);
   const notifyError = (e: unknown) => out.line(`  … could not reach a notification channel: ${e instanceof Error ? e.message : String(e)}`);
   const notifier = buildNotifier(cfg.notify, { env, fetch: doFetch, exec: opts.notifyExec ?? realExec, onError: notifyError });
+  let currentTask = "";
   const project = dir.split("/").filter(Boolean).at(-1) ?? "roboto";
 
   const backlogFile = join(dir, cfg.backlog);
@@ -122,6 +126,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     maxReviewRounds: cfg.max_review_rounds,
     stallRuns: cfg.stall_runs,
     dailyUsd: cfg.budget.daily_usd,
+    globalDailyUsd: cfg.budget.global_daily_usd,
     pushAfterMerge: cfg.push_after_merge,
     setup: cfg.checks.setup,
     checks: cfg.checks.commands,
@@ -140,6 +145,14 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     checks: new ShellChecks(),
     backlog,
     spentToday: () => store.spentOn(dayKey(opts.now())),
+    othersSpentToday: () => {
+      if (!opts.home) return 0;
+      try {
+        return machineSpentToday(readInstances(opts.home), opts.now(), resolve(dir));
+      } catch {
+        return 0;
+      }
+    },
     recentRuns: () => stallWindow(store.recentRuns(200), startedAt, cfg.stall_runs),
     record: ({ role, stepId, result, provider, model }) =>
       store.appendLedger({ at: opts.now().toISOString(), stepId, role, ...(provider ? { provider } : {}), ...(model ? { model } : {}), outcome: result.outcome, costUsd: result.costUsd, ...(result.estimated ? { estimated: true } : {}), ...(result.usage ? { usage: result.usage } : {}) }),
@@ -149,7 +162,14 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     },
     now: opts.now,
     newId: () => randomUUID(),
-    log: (line) => note(`  … ${line}`, "info", line),
+    log: (line) => {
+      const m = /^task (\S+):/.exec(line);
+      if (m) {
+        currentTask = m[1]!;
+        listed(); // show the new task at once, not at the next heartbeat
+      }
+      note(`  … ${line}`, "info", line);
+    },
     signal: opts.signal,
   };
 
@@ -173,6 +193,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
         maxReviewRounds: cfg.max_review_rounds,
         stallRuns: cfg.stall_runs,
         dailyUsd: cfg.budget.daily_usd,
+        globalDailyUsd: cfg.budget.global_daily_usd,
         pushAfterMerge: cfg.push_after_merge,
         setup: cfg.checks.setup,
         checks: cfg.checks.commands,
@@ -218,8 +239,33 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
 
   // One instance per workspace: a second start says who is running instead of competing for the same repository.
   const lock = acquireLock(dir, opts.now(), opts.pid ?? process.pid, opts.pidAlive ?? realPidAlive);
-  const beat = setInterval(() => lock.beat(opts.now()), heartbeatEveryMs);
+  const pid = opts.pid ?? process.pid;
+  const startedIso = opts.now().toISOString();
+  /** Best-effort: being listed by `roboto ps` must never stop a run. */
+  const listed = () => {
+    if (!opts.home) return;
+    try {
+      registerInstance(opts.home, { path: dir, pid, started: startedIso, heartbeat: opts.now().toISOString(), task: currentTask, spentUsd: store.spentOn(dayKey(opts.now())) });
+    } catch {
+      /* ignore */
+    }
+  };
+  const unlisted = () => {
+    if (!opts.home) return;
+    try {
+      unregisterInstance(opts.home, dir, pid);
+    } catch {
+      /* ignore */
+    }
+  };
+  listed();
+  const beat = setInterval(() => {
+    lock.beat(opts.now());
+    listed();
+  }, heartbeatEveryMs);
   beat.unref();
+  process.once("SIGINT", unlisted);
+  process.once("SIGTERM", unlisted);
 
   // Listening for commands is opt-in twice: a bot and a channel, and a list of people allowed to speak.
   const listen = new AbortController();
@@ -238,6 +284,9 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     return await loop();
   } finally {
     clearInterval(beat);
+    process.removeListener("SIGINT", unlisted);
+    process.removeListener("SIGTERM", unlisted);
+    unlisted();
     lock.release();
     listen.abort();
     opts.signal.removeEventListener("abort", stopListening);
@@ -266,6 +315,8 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
 
       const headBefore = headSha(dir);
       const outcome = await runOnce(deps);
+      currentTask = ""; // the task is over (merged, stopped or idle): `roboto ps` must not keep showing it
+      listed();
       note(describe(outcome), "result");
       const message = messageFor(outcome, project);
       if (notifier && message && shouldSend(cfg.notify.events, message)) await notifier.send(message);
