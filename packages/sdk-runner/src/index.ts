@@ -3,6 +3,18 @@ import { clip, type AgentRunner, type StepEventBody, type StepRequest, type Step
 
 type Body = Exclude<StepEventBody, { type: "step.started" | "step.finished" }>;
 
+const WITHHELD_ENV = new Set(["GH_TOKEN", "GITHUB_TOKEN", "NPM_TOKEN", "SSH_AUTH_SOCK"]);
+
+/** `env` without git, GitHub and npm credentials or other secrets. ANTHROPIC_API_KEY stays: the SDK needs it. */
+export function agentEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (WITHHELD_ENV.has(name) || name.endsWith("_SECRET") || name.endsWith("_PASSWORD")) continue;
+    out[name] = value;
+  }
+  return out;
+}
+
 /** The SDK `Options` for one step. Pure, so a test can check it without the SDK running. */
 export function buildOptions(req: StepRequest, abort: AbortController, env: NodeJS.ProcessEnv): Options {
   const { spec } = req;
@@ -18,7 +30,7 @@ export function buildOptions(req: StepRequest, abort: AbortController, env: Node
     settingSources: ["project"],
     systemPrompt: { type: "preset", preset: "claude_code", append: spec.prompt },
     abortController: abort,
-    env: { ...env },
+    env: agentEnv(env),
   };
   if (spec.effort) opts.effort = spec.effort;
   if (req.resume) opts.resume = req.resume;

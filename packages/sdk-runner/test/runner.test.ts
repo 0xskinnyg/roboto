@@ -1,7 +1,7 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { parseAgentFile } from "@roboto/shared";
 import { describe, expect, it } from "vitest";
-import { buildOptions, eventsFrom, resultFrom, usageFrom } from "../src/index.js";
+import { agentEnv, buildOptions, eventsFrom, resultFrom, usageFrom } from "../src/index.js";
 
 const agent = (front: string) => parseAgentFile(`---\nname: a\nmodel: sonnet\n${front}\n---\nDo the work.`, "a.md");
 const req = (front = "", extra = {}) => ({ role: "a", spec: agent(front), prompt: "go", cwd: "/repo", maxBudgetUsd: 0.25, ...extra });
@@ -15,6 +15,11 @@ describe("buildOptions", () => {
     expect(o.env).toEqual({ PATH: "/bin" });
   });
 
+  it("gives the agent no GitHub token but keeps the API key", () => {
+    const o = buildOptions(req(), new AbortController(), { GH_TOKEN: "x", ANTHROPIC_API_KEY: "k" });
+    expect(o.env).toEqual({ ANTHROPIC_API_KEY: "k" });
+  });
+
   it("only a role that asks for bypassPermissions skips permission prompts", () => {
     expect(buildOptions(req("permissionMode: dontAsk"), new AbortController(), {}).allowDangerouslySkipPermissions).toBeUndefined();
     const b = buildOptions(req("permissionMode: bypassPermissions"), new AbortController(), {});
@@ -25,6 +30,28 @@ describe("buildOptions", () => {
   it("resumes a session when asked", () => {
     expect(buildOptions(req("", { resume: "sess-1" }), new AbortController(), {}).resume).toBe("sess-1");
     expect(buildOptions(req(), new AbortController(), {}).resume).toBeUndefined();
+  });
+});
+
+describe("agentEnv", () => {
+  it("removes git, GitHub and npm credentials", () => {
+    const env = { GH_TOKEN: "a", GITHUB_TOKEN: "b", NPM_TOKEN: "c", SSH_AUTH_SOCK: "/s", PATH: "/bin" };
+    expect(agentEnv(env)).toEqual({ PATH: "/bin" });
+  });
+
+  it("removes names ending in _SECRET or _PASSWORD", () => {
+    expect(agentEnv({ FOO_SECRET: "a", DB_PASSWORD: "b", HOME: "/h" })).toEqual({ HOME: "/h" });
+  });
+
+  it("keeps ANTHROPIC_API_KEY, PATH and names that merely contain SECRET", () => {
+    const env = { ANTHROPIC_API_KEY: "k", PATH: "/bin", SECRET_FOO: "v" };
+    expect(agentEnv(env)).toEqual(env);
+  });
+
+  it("does not change its input", () => {
+    const env = { GH_TOKEN: "a", PATH: "/bin" };
+    agentEnv(env);
+    expect(env).toEqual({ GH_TOKEN: "a", PATH: "/bin" });
   });
 });
 
