@@ -1,0 +1,20 @@
+# Roboto as a systemd service. See docs/DEPLOY.md for the install steps.
+# Edit the two paths below if your clone is not at /home/roboto/roboto.
+[Unit]
+Description=Roboto autonomous development pipeline
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=roboto
+WorkingDirectory=/home/roboto/roboto
+EnvironmentFile=/etc/roboto/roboto.env
+ExecStart=/usr/bin/node /home/roboto/roboto/apps/cli/dist/roboto.mjs run --foreground
+Restart=on-failure
+RestartSec=30
+# Let the current step finish before systemd gives up on a stop.
+TimeoutStopSec=300
+
+[Install]
+WantedBy=multi-user.target
