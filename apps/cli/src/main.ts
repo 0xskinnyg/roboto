@@ -7,6 +7,7 @@ import { status } from "./status.js";
 import { LEAVE, watchCommand } from "./watch.js";
 import type { AgentRunner } from "@roboto/core";
 import { doctor, realExec, type Exec } from "./doctor.js";
+import { repoCreate } from "./repo.js";
 import { pause, realSleep, resume, runCommand } from "./run.js";
 import { appendInbox } from "./inbox.js";
 import { resetModel, setModel, showModels } from "./models.js";
@@ -322,6 +323,18 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
       out.line();
       out.line(bad ? c.red(`${bad} required check${bad > 1 ? "s" : ""} failed. Roboto cannot run on its own here yet.`) : c.green("Ready: Roboto can commit and push on its own from this machine."));
       if (bad) process.exitCode = 1;
+    });
+
+  const repo = program.command("repo").description("GitHub repository helpers");
+  repo
+    .command("create")
+    .description("Create a GitHub repository with gh, add it as origin and push the current branch (private unless --public)")
+    .argument("<owner/name>", "for example acme/widgets")
+    .option("--public", "make the repository public")
+    .option("-d, --dir <dir>", "the repository", ".")
+    .action((slug: string, o: { public?: boolean; dir: string }) => {
+      const url = repoCreate(o.dir, slug, { public: o.public }, io.exec ?? realExec);
+      out.line(`created ${slug} and pushed to origin.${url ? ` ${url}` : ""}`);
     });
 
   program
