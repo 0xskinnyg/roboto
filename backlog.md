@@ -32,7 +32,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   `buildOptions` through the SDK's `hooks` option; read the types in
   node_modules/@anthropic-ai/claude-agent-sdk/sdk.d.ts first. Unit-test the hook function with sample
   tool inputs; do not call the real API.
-- [ ] S7 Irreversible shell commands are denied by a hook (after: S6)
+- [x] S7 Irreversible shell commands are denied by a hook (after: S6)
   In packages/sdk-runner add `bashGuardHook()`, a PreToolUse hook for Bash that denies: force pushes,
   deleting the base branch, `rm -rf` outside the working directory, package publishing, `git config`, and
   reading `~/.ssh` or `~/.config/gh`. Plain `git push` is allowed. Wire it in `buildOptions`. Unit-test each
