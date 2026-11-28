@@ -6,7 +6,8 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 (the order is the priority), in your own commit.
 
 ## Next
-- [ ] S14 `roboto ps` (after: S13)
+- [!] S14 `roboto ps` (after: S13)
+  Roboto: it was not approved after 3 rounds. Last feedback: 1. Once the scope is fixed, wire `run.ts` and `instance.ts`. Register on start. Refresh on the existing 30-second heartbeat with the current task and today's spend. Unregister on exit and on signals, passing the pid. Every call must stay best-effort. 2. Add the `ps` command in `commands.ts` and `main.ts`. It prints one line per live instance with workspace, task and today's spend, or a "no instances" line. It takes `home` as a parameter and uses a real `pidAlive` only at the CLI edge. 3. Add `apps/cli/test/ps.test.ts` with a temp home and a fake `pidAlive`. Cover register, list, stale entries dropped and their files removed, damaged files removed, unregister (including the pid-mismatch no-op), a failed write returning false without throwing, and the `ps` output. Nothing may touch the real `~/.roboto`. 4. Run `pnpm typecheck && pnpm test && pnpm build && node apps/cli/dist/roboto.mjs --version`, then commit with `feat(cli): roboto ps`. (branch roboto/s14-roboto-ps-11281957)
   Each instance adds itself to `~/.roboto/instances/<hash of path>.json` (path, pid, started, heartbeat) and
   removes itself on exit. `roboto ps` lists the live ones, dropping stale entries, with the workspace, the
   task being worked on and today's spend. Take the home folder as a parameter so tests never touch the real one.
