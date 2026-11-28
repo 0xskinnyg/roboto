@@ -5,7 +5,7 @@ import { PROVIDERS, SANDBOXES } from "./agent.js";
 export const TASK_STATUSES = ["open", "in_progress", "review", "blocked", "human", "done"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
-export const STEP_ROLES = ["dispatcher", "executor", "observer", "planner"] as const;
+export const STEP_ROLES = ["dispatcher", "executor", "observer", "planner", "dreamer"] as const;
 export type StepRole = (typeof STEP_ROLES)[number];
 
 export const STOP_CODES = [
@@ -33,7 +33,8 @@ export const ConfigSchema = z
     /** The task list, relative to the repository root. */
     backlog: z.string().min(1).default("backlog.md"),
     push_after_merge: z.boolean().default(true),
-    step_delay_seconds: z.number().int().min(0).default(3600),
+    /** Rest between tasks. 0 means non-stop: the daily budget is the brake. */
+    step_delay_seconds: z.number().int().min(0).default(0),
     tick_seconds: z.number().int().min(10).default(600),
     max_review_rounds: z.number().int().min(1).max(10).default(3),
     stall_runs: z.number().int().min(1).default(4),
@@ -108,6 +109,25 @@ export const ConfigSchema = z
       })
       .strict()
       .default({}),
+    /** The dream worker: turns what happened into a short memory file the next tasks read. */
+    dream: z
+      .object({
+        enabled: z.boolean().default(true),
+        /** Dream after this many merged tasks. 0 turns the count off. */
+        every_merges: z.number().int().min(0).default(5),
+        /** Or after this many idle minutes when something happened since the last dream. 0 turns it off. */
+        idle_minutes: z.number().int().min(0).default(60),
+        memory_max_bytes: z.number().int().min(500).default(6000),
+      })
+      .strict()
+      .default({}),
+    /** Roboto working on its own repository: build, test, switch and restart after a merge. */
+    self: z
+      .object({
+        auto_promote: z.boolean().default(true),
+      })
+      .strict()
+      .default({}),
     guard: z
       .object({
         /** Files the executor must not change, as globs. A change that touches one never merges. */
@@ -143,7 +163,7 @@ export const DEFAULT_CONFIG_TOML = `# Roboto config for this repository. See SPE
 base_branch = "main"
 backlog = "backlog.md"
 push_after_merge = true    # Roboto pushes every merged task to the remote
-step_delay_seconds = 3600  # one step an hour, around the clock; lower it to go faster
+step_delay_seconds = 0     # no rest between tasks: non-stop. Raise it to go slower; the daily budget is the brake
 tick_seconds = 600
 max_review_rounds = 3
 stall_runs = 4

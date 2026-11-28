@@ -1,0 +1,115 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { FakeAgent } from "@roboto/core";
+import { parseConfig } from "@roboto/shared";
+import { maybeDream, noteMerge, pruneNotes, readDreamState, readMemory, withMemory, writeDreamState } from "../src/dream.js";
+import { FileStore } from "../src/store.js";
+
+const cfg = (extra = "") => parseConfig(extra === "" ? "" : extra);
+const NOW = new Date("2026-11-28T12:00:00Z");
+const proj = () => mkdtempSync(join(tmpdir(), "roboto-dream-"));
+const say = (text: string) => new FakeAgent([{ type: "assistant.text", text }]);
+const GOOD = "MEMORY:\n## Conventions\n- tests first\n## Pitfalls\n- none yet";
+
+const merges = (dir: string, n: number) => {
+  const s = new FileStore(dir);
+  for (let i = 0; i < n; i++) { s.appendRun({ at: "2026-11-28T11:00:00Z", taskKey: `T${i}`, merged: true, kind: "merged" }); noteMerge(dir); }
+};
+
+describe("the dream worker", () => {
+  it("does nothing until enough tasks merged", async () => {
+    const dir = proj();
+    merges(dir, 2);
+    writeDreamState(dir, { mergesSince: 2, lastAt: "2026-11-28T11:50:00.000Z" });
+    const a = say(GOOD);
+    expect(await maybeDream({ dir, cfg: cfg(), runner: a, now: () => NOW })).toEqual({ kind: "skipped" });
+    expect(a.requests).toHaveLength(0);
+  });
+
+  it("writes the memory after enough merges, resets the counter and records the cost", async () => {
+    const dir = proj();
+    merges(dir, 5);
+    const r = await maybeDream({ dir, cfg: cfg(), runner: say(GOOD), now: () => NOW });
+    expect(r).toMatchObject({ kind: "dreamed" });
+    expect(readMemory(dir)).toContain("## Pitfalls");
+    expect(readDreamState(dir)).toEqual({ mergesSince: 0, lastAt: NOW.toISOString() });
+    expect(new FileStore(dir).ledger().some((l) => l.role === "dreamer")).toBe(true);
+  });
+
+  it("keeps the old memory when the answer is bad, a secret or has no heading", async () => {
+    for (const bad of ["MEMORY:\njust words", "MEMORY:\n## A\nkey sk-abcdefghijklmnopqrstuvwx", "no memory", "MEMORY:\n"]) {
+      const dir = proj();
+      mkdirSync(join(dir, ".roboto"), { recursive: true });
+      writeFileSync(join(dir, ".roboto", "memory.md"), "## Old\n- keep\n");
+      merges(dir, 5);
+      const r = await maybeDream({ dir, cfg: cfg(), runner: say(bad), now: () => NOW });
+      expect(r.kind).toBe("rejected");
+      expect(readMemory(dir)).toBe("## Old\n- keep\n");
+      expect(readDreamState(dir).mergesSince).toBe(0);
+    }
+  });
+
+  it("rejects an answer over the size limit", async () => {
+    const dir = proj();
+    merges(dir, 5);
+    const r = await maybeDream({ dir, cfg: cfg("[dream]\nmemory_max_bytes = 500\n"), runner: say("MEMORY:\n## A\n" + "x".repeat(900)), now: () => NOW });
+    expect(r).toMatchObject({ kind: "rejected" });
+    expect(readMemory(dir)).toBe("");
+  });
+
+  it("is off when disabled, unless forced", async () => {
+    const dir = proj();
+    merges(dir, 9);
+    const c = cfg("[dream]\nenabled = false\n");
+    expect(await maybeDream({ dir, cfg: c, runner: say(GOOD), now: () => NOW })).toEqual({ kind: "skipped" });
+    expect((await maybeDream({ dir, cfg: c, runner: say(GOOD), now: () => NOW, force: true })).kind).toBe("dreamed");
+  });
+
+  it("does not dream when the daily budget is spent", async () => {
+    const dir = proj();
+    merges(dir, 5);
+    new FileStore(dir).appendLedger({ at: NOW.toISOString(), stepId: "x", role: "executor", provider: "claude", model: "m", outcome: "success", costUsd: 999 });
+    expect(await maybeDream({ dir, cfg: cfg(), runner: say(GOOD), now: () => NOW })).toEqual({ kind: "skipped" });
+  });
+
+  it("a failed dream step changes nothing", async () => {
+    const dir = proj();
+    merges(dir, 5);
+    const r = await maybeDream({ dir, cfg: cfg(), runner: new FakeAgent([], { outcome: "error_max_turns" as never }), now: () => NOW });
+    expect(r.kind).toBe("rejected");
+    expect(readMemory(dir)).toBe("");
+  });
+});
+
+describe("pruneNotes", () => {
+  it("keeps the newest notes", () => {
+    const dir = proj();
+    const nd = join(dir, ".roboto", "notes");
+    mkdirSync(nd, { recursive: true });
+    for (let i = 0; i < 12; i++) writeFileSync(join(nd, `2026-11-${String(10 + i)}T00-00-00-001.md`), "x");
+    expect(pruneNotes(dir, 5)).toBe(7);
+    expect(readdirSync(nd)).toHaveLength(5);
+    expect(existsSync(join(nd, "2026-11-21T00-00-00-001.md"))).toBe(true);
+  });
+});
+
+describe("withMemory", () => {
+  const drain = async (r: FakeAgent, role: string, dir: string) => {
+    const wrapped = withMemory(r, dir);
+    const g = wrapped.run({ role, spec: {} as never, prompt: "DO IT", cwd: dir, maxBudgetUsd: 1 });
+    for (let x = await g.next(); !x.done; x = await g.next());
+    return r.requests[0]!.prompt;
+  };
+  it("prepends memory for the executor and not for the observer", async () => {
+    const dir = proj();
+    mkdirSync(join(dir, ".roboto"), { recursive: true });
+    writeFileSync(join(dir, ".roboto", "memory.md"), "## Pitfalls\n- watch out\n");
+    expect(await drain(new FakeAgent(), "executor", dir)).toMatch(/watch out[\s\S]*DO IT/);
+    expect(await drain(new FakeAgent(), "observer", dir)).toBe("DO IT");
+  });
+  it("leaves prompts alone when there is no memory", async () => {
+    expect(await drain(new FakeAgent(), "executor", proj())).toBe("DO IT");
+  });
+});

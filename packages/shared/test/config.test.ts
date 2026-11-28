@@ -5,7 +5,7 @@ describe("roboto.toml", () => {
   it("the default file is valid", () => {
     const cfg = parseConfig(DEFAULT_CONFIG_TOML);
     expect(cfg.base_branch).toBe("main");
-    expect(cfg.step_delay_seconds).toBe(3600);
+    expect(cfg.step_delay_seconds).toBe(0);
     expect(cfg.budget.daily_usd).toBe(5);
     expect(cfg.checks.commands).toEqual([]);
   });

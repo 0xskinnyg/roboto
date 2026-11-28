@@ -6,12 +6,12 @@ import { instanceView, type PidAlive } from "./instance.js";
 
 export const RUN_LOG = "run.log";
 
-/** Starts `roboto run <dir>` as its own process, so closing or interrupting this terminal does not end it. Its output goes to `.roboto/run.log`. */
-export function detachRun({ dir, fake }: { dir: string; fake: boolean }): void {
+/** Starts `roboto run <dir>` (or, for Roboto itself, `roboto start <dir>`, which supervises it) as its own process, so closing or interrupting this terminal does not end it. Its output goes to `.roboto/run.log`. */
+export function detachRun({ dir, fake, entry, supervise }: { dir: string; fake: boolean; entry?: string; supervise?: boolean }): void {
   const root = resolve(dir);
   mkdirSync(join(root, STATE_DIR), { recursive: true });
   const log = openSync(join(root, STATE_DIR, RUN_LOG), "a");
-  const child = spawn(process.execPath, [...process.execArgv, process.argv[1]!, "--no-spiders", "run", root, "--foreground", ...(fake ? ["--fake"] : [])], { cwd: root, detached: true, stdio: ["ignore", log, log] });
+  const child = spawn(process.execPath, [...process.execArgv, entry ?? process.argv[1]!, "--no-spiders", supervise ? "start" : "run", root, "--foreground", ...(fake ? ["--fake"] : [])], { cwd: root, detached: true, stdio: ["ignore", log, log] });
   child.unref();
 }
 

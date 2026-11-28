@@ -228,7 +228,7 @@ function repo() {
   git(dir, "init", "-q", "-b", "main");
   git(dir, "config", "user.name", "T");
   git(dir, "config", "user.email", "t@example.com");
-  writeFileSync(join(dir, "roboto.toml"), "push_after_merge = false\n");
+  writeFileSync(join(dir, "roboto.toml"), "push_after_merge = false\nstep_delay_seconds = 3600\n");
   writeFileSync(join(dir, "backlog.md"), "# Backlog\n- [ ] T1 First task\n");
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "chore: start");
