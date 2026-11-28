@@ -6,6 +6,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 (the order is the priority), in your own commit.
 
 ## Next
+- [ ] ASK-2 Add a task description on the cli watch command
 - [x] ASK-1 Please update Github readme ignore the current cap priority 1
 - [!] H1 Decision requests: when a task needs a person, Roboto offers clear choices
   Roboto: it was not approved after 3 rounds. Last feedback: Nothing changed: the branch has no commits. Make the change and commit it. (branch roboto/h1-decision-requests-when-a-task-needs-a-pe-11282105)
