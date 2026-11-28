@@ -6,6 +6,64 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 (the order is the priority), in your own commit.
 
 ## Next
+- [ ] H1 Decision requests: when a task needs a person, Roboto offers clear choices
+  Today a `human` stop only prints a reason. Add a pure `decisionFor(stop)` in packages/core that turns a stop
+  into a request: `{id, task, question, options: [{key, label, action}], allowOther: true}`. Options by case,
+  always ending with "Other: type a message to Roboto":
+  `guard` or write-scope block: show the exact blocked path and the rule, then "Show me the change to widen the
+  scope" (writes `.roboto/decisions/<id>.patch` for the owner to review and apply; Roboto never edits protected
+  files itself), "Skip this task", "Reword the task";
+  not approved after N rounds: "Retry with the reviewer's feedback", "Skip", "Reword";
+  budget: "Raise today's cap by $X" (owner edits the config), "Wait for 00:00 UTC";
+  auth needed (see H5): "I have signed in, retry".
+  Store each request in `.roboto/decisions/<id>.json` with status open, answered or expired. `answerDecision`
+  applies an option (reopen, skip, append the owner's free text as an instruction under the task) and records
+  who answered and how. Tests for every case, for answering twice, and for free text.
+- [ ] H2 The terminal asks the question (after: H1)
+  When a run stops with an open decision, `roboto run` output, `roboto watch` and `roboto status` print it as a
+  short numbered menu ("1) ... 2) ... 0) Other: type a message to Roboto") and the exact command to answer.
+  `roboto decide [dir]` shows open decisions and, in a terminal, reads the choice with readline (a number, or
+  any text after 0, which is sent to Roboto as an instruction); outside a terminal it prints the menu and
+  accepts `roboto decide <id> <number|"text">`. Test with a fake stdin and stdout.
+- [ ] H3 Discord asks the owner (after: H1)
+  Extend the Discord channel (docs/NOTIFY.md, poll based, no gateway): an open decision is posted with its numbered
+  options and "reply with a number, or with any text for Other". A reply from an `allowed_user_ids` member to that
+  message (by message reference) answers it through `answerDecision`; Roboto confirms in the channel. Unanswered
+  decisions are re-posted once after `notify.remind_minutes` (default 120) and then left open. Test with the
+  existing fake Discord fetch: numbers, free text, replies from strangers ignored, double replies.
+- [ ] H4 Agents can ask the owner: an in-process `ask_owner` MCP tool (after: H1, M1)
+  Give the executor and planner roles an SDK in-process MCP server (use createSdkMcpServer from the Agent SDK;
+  read the types in node_modules/@anthropic-ai/claude-agent-sdk/sdk.d.ts first) with one tool,
+  `ask_owner({question, options?})`. It creates a decision (H1), notifies through every channel (terminal and
+  Discord), and returns the owner's answer to the agent, waiting at most `ask_timeout_minutes` (default 60, then
+  it returns "no answer yet, continue with the safest option or stop"). Tests with a fake runner and fake clock.
+- [ ] H5 Sign-in and secrets requests (after: H1)
+  When a step fails with an authentication error (Vercel, AWS, GitHub, Anthropic, or any "401/403/not logged in"
+  from a command), stop with a `human` decision that names the service and the exact command or variable the owner
+  must provide (for example `vercel login` or `export VERCEL_TOKEN=...`), never asking for the secret in
+  chat. Detect by patterns in a pure function with tests; secrets stay in the environment and out of the ledger.
+- [ ] M1 External MCP servers for agents
+  Config: `[[mcp.server]]` with `name`, `type = "http" | "stdio"`, `url` or `command` and `args`, `headers_env`
+  (names of environment variables only, never values), `roles = [...]`, and `tools = [...]` (an allow-list, empty
+  means read-only tools only). `buildOptions` in packages/sdk-runner passes the matching servers as `mcpServers`
+  and adds `mcp__<name>__<tool>` entries to `allowedTools` for the role. Servers that fail to start are reported
+  in `roboto doctor` and never stop a run. Unit-test the options for http and stdio, allow-lists, role filtering,
+  and a missing environment variable.
+- [ ] M2 Vercel: knowledge and deploys (after: M1, H1)
+  1. Knowledge: let the executor and observer run `npx vercel@latest docs search *`, `docs inspect *`, `kb search *`
+  and `kb inspect *` (no login needed) and add a short section to the executor prompt telling it to use them before
+  changing CI/CD or deploy configuration. Nothing else from the Vercel CLI is allowed to agents.
+  2. Optional MCP: a documented preset for `https://mcp.vercel.com` (official, OAuth, Streamable HTTP) for read
+  access to projects, deployments and logs. It needs one interactive sign-in by the owner, so `roboto doctor`
+  reports it as "needs sign-in" instead of failing.
+  3. Deploys are done by Roboto, not by the agent: `roboto deploy [dir] [--prod]` runs
+  `npx vercel@latest deploy [--prod] --yes` with `VERCEL_TOKEN` from the environment, prints the URL, and for
+  `--prod` first opens a decision (H1) asking the owner to approve, unless `deploy.vercel.auto_prod = true`.
+  Test with a fake exec: token missing gives an H5 request, approval gate, URL parsing.
+- [ ] M3 Discord as an MCP tool for chat-driven work (after: M1, H3)
+  Document and test `roboto mcp serve` (stdio): exposes `status`, `tasks`, `ask` and `answer_decision` so any MCP
+  client (Claude Code, the owner's other agents) can talk to a running Roboto the way the Discord commands do.
+  Same permissions as the Discord `allowed_user_ids` model: off unless enabled in the config.
 - [ ] S14 `roboto ps` (after: S13)
   Each instance adds itself to `~/.roboto/instances/<hash of path>.json` (path, pid, started, heartbeat) and
   removes itself on exit. `roboto ps` lists the live ones, dropping stale entries, with the workspace, the
