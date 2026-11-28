@@ -124,6 +124,13 @@ describe("roboto status says whether Roboto is running", () => {
     expect(h.text()).toContain(`${RED}● PAUSED\u001b[0m`);
   });
 
+  it("not running is red too: every state has a color", async () => {
+    const dir = repo();
+    const h = harness(true);
+    await run(["status", dir], h.io);
+    expect(h.text()).toContain(`${RED}○ not running\u001b[0m`);
+  });
+
   it("no color codes when color is off", async () => {
     const dir = repo();
     acquireLock(dir, NOW, 100, () => true);

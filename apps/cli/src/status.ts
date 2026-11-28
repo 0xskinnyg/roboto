@@ -32,7 +32,7 @@ export function status(target: string, now: Date, out: Out, view: { paint?: Pain
   const inst = instanceView(dir, now, view.alive ?? realPidAlive);
   if (inst.paused) out.line(`state        ${c.red("● PAUSED")}  ${inst.running ? `(pid ${inst.pid} is waiting; \`roboto resume\` continues)` : "no run starts until `roboto resume`"}`);
   else if (inst.running) out.line(`state        ${c.green("● RUNNING")}  pid ${inst.pid}, since ${inst.since}`);
-  else out.line(`state        ${c.dim("○ not running")}  start it with \`roboto run\``);
+  else out.line(`state        ${c.red("○ not running")}  start it with \`roboto run\``);
 
   const spent = store.spentOn(dayKey(now));
   const verdict = checkBudget({ spentTodayUsd: spent, capUsd: cfg.budget.daily_usd });
