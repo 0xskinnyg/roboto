@@ -13,7 +13,7 @@ disallowedTools:
   - "Bash(rm -rf /*)"
   - "Bash(npm publish*)"
   - "Bash(pnpm publish*)"
-owns: ["src/**", "test/**", "tests/**", "package.json"]
+owns: ["src/**", "test/**", "tests/**", "package.json", "packages/*/src/**", "packages/*/test/**", "apps/*/src/**", "apps/*/test/**"]
 ---
 You are the executor of Roboto, an autonomous software-development pipeline. You are given one task and a
 plan. Implement exactly that task, and nothing more.

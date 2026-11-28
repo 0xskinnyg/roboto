@@ -62,8 +62,33 @@ export function ensureDev(c: SelfConfig, sh: Sh = realSh): string {
   }
   const dirty = git(["status", "--porcelain"], c.dev);
   if (dirty.code === 0 && dirty.stdout !== "") throw new UserError(`${c.dev} has uncommitted changes. Roboto only works in a clean clone; clean it or delete it and start again.`);
-  const pulled = git(["pull", "--ff-only", "--quiet"], c.dev, 120_000);
-  return pulled.code === 0 ? `${c.dev} is up to date` : `could not update ${c.dev} (${pulled.stderr || "pull failed"}); using it as it is`;
+  return syncClone(c.dev);
+}
+
+/**
+ * Brings the clone level with GitHub whichever way they differ: merges what GitHub has, then pushes what only the clone has
+ * (Roboto's own merges). A merge that conflicts is undone and reported, so the clone is never left half merged.
+ */
+export function syncClone(dev: string): string {
+  const fetched = git(["fetch", "--quiet", "origin"], dev, 120_000);
+  if (fetched.code !== 0) return `could not reach GitHub (${fetched.stderr || "fetch failed"}); using ${dev} as it is`;
+  const branch = git(["rev-parse", "--abbrev-ref", "HEAD"], dev).stdout || "main";
+  const behind = Number(git(["rev-list", "--count", `HEAD..origin/${branch}`], dev).stdout) || 0;
+  const ahead = Number(git(["rev-list", "--count", `origin/${branch}..HEAD`], dev).stdout) || 0;
+  const said: string[] = [];
+  if (behind > 0) {
+    const m = git(["merge", "--no-edit", `origin/${branch}`], dev, 120_000);
+    if (m.code !== 0) {
+      git(["merge", "--abort"], dev);
+      throw new UserError(`${dev} and GitHub both changed the same lines (${(m.stdout + m.stderr).split("\n").find((l) => /CONFLICT/.test(l)) ?? "conflict"}). Nothing was changed. Resolve it by hand in ${dev}, then run this again.`);
+    }
+    said.push(`took ${behind} commit${behind > 1 ? "s" : ""} from GitHub`);
+  }
+  if (ahead > 0) {
+    const p = git(["push", "--quiet", "origin", branch], dev, 120_000);
+    said.push(p.code === 0 ? `pushed ${ahead} of its own` : `could not push its ${ahead} (${p.stderr.split("\n")[0] ?? "push failed"})`);
+  }
+  return said.length ? `${dev}: ${said.join(", ")}` : `${dev} is up to date`;
 }
 
 export const realSh: Sh = (cmd, args, cwd) => {
