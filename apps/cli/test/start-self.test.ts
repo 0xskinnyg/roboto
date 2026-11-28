@@ -107,7 +107,7 @@ describe("commands without a folder, while Roboto runs on its own clone", () => 
     const home = mkdtempSync(join(tmpdir(), "roboto-home-"));
     const mine = mkdtempSync(join(tmpdir(), "roboto-mine-"));
     const dev = mkdtempSync(join(tmpdir(), "roboto-dev-"));
-    for (const d of [mine, dev]) writeFileSync(join(d, "roboto.toml"), "push_after_merge = false\n");
+    writeFileSync(join(dev, "roboto.toml"), "push_after_merge = false\n");
     writeFileSync(join(home, "self.json"), JSON.stringify({ origin: "o", dev, runner: join(home, "r") }));
     return { home, mine, dev };
   }
@@ -139,6 +139,21 @@ describe("commands without a folder, while Roboto runs on its own clone", () => 
     lock(h.dev);
     lock(h.mine);
     expect(await go(h, ["status"])).not.toContain("Showing that"); // this folder runs itself
+  });
+
+  it("does not redirect from another Roboto project or another repository", async () => {
+    const f = twoFolders();
+    lock(f.dev);
+    writeFileSync(join(f.mine, "roboto.toml"), "push_after_merge = false\n"); // another project, nothing running in it
+    const t = await go(f, ["status"]);
+    expect(t).not.toContain("Showing that");
+    expect(t).not.toContain(f.dev);
+    const g = twoFolders();
+    lock(g.dev);
+    const sh = (...a: string[]) => execFileSync("git", a, { cwd: g.mine, stdio: "ignore" });
+    sh("init", "-q");
+    sh("remote", "add", "origin", "https://github.com/someone/cinderpit.git");
+    expect(await go(g, ["status"])).not.toContain("Showing that");
   });
 
   it("works for the commands that take the folder as an option too", async () => {
