@@ -76,7 +76,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   30 seconds). A second `roboto run` in the same workspace exits with "already running (pid N)"; a lock whose
   heartbeat is older than 2 minutes, or whose process is gone, is taken over. Pure lock rules in
   packages/core (taking `now` in), file handling in apps/cli. Test the rules, and a real second run.
-- [ ] S15 Prompt and go (after: S13)
+- [x] S15 Prompt and go (after: S13)
   `roboto "<prompt>"` with no subcommand: if `roboto.toml` is missing, write one from detected settings
   (default branch; checks from package.json scripts `typecheck`, `test`, `build` with the package manager that
   has a lockfile, else pyproject or Makefile targets); never enable push on a detected config. With no backlog, the planner of S18 plans from the repository and the prompt; otherwise `ask` the
