@@ -50,6 +50,7 @@ function harness(env: NodeJS.ProcessEnv) {
     sleep: async () => {},
     columns: () => 80,
     rows: () => 24,
+    cwd: () => mkdtempSync(join(tmpdir(), "roboto-cwd-")), // a plain folder: no project here
   };
   return { io, text: () => out.join(""), detached };
 }
@@ -69,6 +70,28 @@ describe("roboto start with no folder", () => {
     expect(JSON.parse(readFileSync(join(home, "self.json"), "utf8"))).toMatchObject({ dev: join(home, "dev"), runner: join(home, "runner") });
     expect(h.detached).toHaveLength(1);
     expect(h.detached[0]).toMatchObject({ dir: join(home, "dev"), supervise: true, entry: join(home, "runner", "apps/cli/dist/roboto.mjs") });
+  }, 30_000);
+
+  it("starts the project in the current folder when it is another Roboto project, not Roboto itself", async () => {
+    const home = mkdtempSync(join(tmpdir(), "roboto-home-"));
+    const proj = mkdtempSync(join(tmpdir(), "roboto-proj-"));
+    git(proj, "init", "-q", "-b", "main");
+    git(proj, "config", "user.email", "a@b.c");
+    git(proj, "config", "user.name", "a");
+    git(proj, "config", "commit.gpgsign", "false");
+    writeFileSync(join(proj, "roboto.toml"), "push_after_merge = false\n");
+    git(proj, "add", "-A");
+    git(proj, "commit", "-q", "-m", "init");
+    git(proj, "remote", "add", "origin", "https://github.com/someone/cinderpit.git");
+    const h = harness({ ROBOTO_HOME: home });
+    h.io.cwd = () => proj;
+    const base = h.io.detach!;
+    h.io.detach = (a) => { base(a); mkdirSync(join(proj, ".roboto"), { recursive: true }); writeFileSync(join(proj, ".roboto", "instance.lock"), JSON.stringify({ pid: process.pid, startedAt: "2026-11-28T11:59:59Z", heartbeat: "2026-11-28T12:00:00Z" })); };
+    await run(["start", "--no-spiders"], h.io);
+    expect(h.detached).toHaveLength(1);
+    expect(h.detached[0]).toMatchObject({ dir: proj });
+    expect(h.detached[0]!.supervise).toBeFalsy();
+    expect(existsSync(join(home, "self.json"))).toBe(false);
   }, 30_000);
 
   it("says what it cannot do without an origin", async () => {
