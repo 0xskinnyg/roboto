@@ -1,7 +1,7 @@
 import type { AgentSpec, StopCode } from "@roboto/shared";
 import { findTask, parseBacklog, ready, setStatus, type Task } from "./backlog.js";
 import { MAX_PLAN_TASKS, parsePlan, planPrompt, renderPlan, type PlanContext } from "./plan.js";
-import { checkBudget, dayKey } from "./budget.js";
+import { checkBudgets, dayKey } from "./budget.js";
 import { matchesAny } from "./glob.js";
 import { dispatchPrompt, executePrompt, parseDispatch, parseVerdict, reviewPrompt, slug } from "./prompts.js";
 import { STOPS } from "./stop.js";
@@ -45,6 +45,8 @@ export interface PipelineConfig {
   maxReviewRounds: number;
   stallRuns: number;
   dailyUsd: number;
+  /** The machine-wide cap over all instances; unset or 0 means none. */
+  globalDailyUsd?: number;
   pushAfterMerge: boolean;
   setup: readonly string[];
   checks: readonly string[];
@@ -86,6 +88,8 @@ export interface PipelineDeps {
   backlog: BacklogPort;
   /** What was spent today (UTC), read fresh before every step. */
   spentToday(): number;
+  /** What the other instances on this machine spent today. Best-effort; absent means 0. */
+  othersSpentToday?(): number;
   /** Earlier runs, newest first, for stall detection. */
   recentRuns(): RunSummary[];
   /** A step finished: write its cost to the ledger. */
@@ -124,12 +128,13 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
   if (!rdy.ok) return stop("dirty_tree", rdy.reason);
   if (isStalled(deps.recentRuns(), cfg.stallRuns)) return stop("stall", `The last ${cfg.stallRuns} runs ended without a merge.`);
   const today = dayKey(deps.now());
-  if (!checkBudget({ spentTodayUsd: deps.spentToday(), capUsd: cfg.dailyUsd }).ok) return stop("budget_day", `Spent today (${today} UTC) reached the $${cfg.dailyUsd.toFixed(2)} cap.`);
+  const budget = () => checkBudgets({ spentTodayUsd: deps.spentToday(), capUsd: cfg.dailyUsd, othersSpentTodayUsd: deps.othersSpentToday?.() ?? 0, globalCapUsd: cfg.globalDailyUsd });
+  if (!budget().ok) return stop("budget_day", `Spent today (${today} UTC) reached the $${cfg.dailyUsd.toFixed(2)} cap, or the machine's $${(cfg.globalDailyUsd ?? 0).toFixed(2)} cap.`);
 
   let timedOut = false;
   /** One agent step, with its cost capped by what is left today and written to the ledger. */
   const stepAs = async (role: "dispatcher" | "executor" | "observer" | "planner", spec: AgentSpec, prompt: string, cwd: string, resume?: string) => {
-    const left = checkBudget({ spentTodayUsd: deps.spentToday(), capUsd: cfg.dailyUsd });
+    const left = budget();
     if (!left.ok) return { blocked: true as const };
     let stepId = "";
     const timeout = AbortSignal.timeout(cfg.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS);

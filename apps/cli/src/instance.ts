@@ -112,6 +112,26 @@ export function unregisterInstance(home: string, path: string, pid: number): voi
   }
 }
 
+/** Every entry in the registry, read-only: damaged ones are skipped and nothing is removed. Best-effort, [] on failure. */
+export function readInstances(home: string): InstanceEntry[] {
+  let names: string[];
+  try {
+    names = readdirSync(instancesDir(home)).filter((n) => n.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  const all: InstanceEntry[] = [];
+  for (const name of names.sort()) {
+    try {
+      const e = JSON.parse(readFileSync(join(instancesDir(home), name), "utf8")) as Partial<InstanceEntry> | null;
+      if (e && typeof e === "object" && typeof e.path === "string" && typeof e.heartbeat === "string") all.push(e as InstanceEntry);
+    } catch {
+      /* damaged: skip */
+    }
+  }
+  return all;
+}
+
 /** The live instances. Entries of dead processes and damaged files are dropped, and their files removed. */
 export function listInstances(home: string, alive: PidAlive): InstanceEntry[] {
   let names: string[];
