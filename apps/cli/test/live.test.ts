@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { UserError } from "../src/commands.js";
+import { loadConfig } from "../src/commands.js";
 import { setConfig, setTomlValue, toTomlValue } from "../src/config-cmd.js";
 import { run, type Env } from "../src/main.js";
 import { runCommand } from "../src/run.js";
@@ -69,6 +70,18 @@ describe("changing roboto.toml in place", () => {
     expect(() => setConfig(dir, "tick_seconds", "5", NOW(), sink().out)).toThrow(/not saved/); // the minimum is 10
     expect(() => setConfig(dir, "base_branch", "dev", NOW(), sink().out)).toThrow(/cannot be changed here/);
     expect(readFileSync(join(dir, "roboto.toml"), "utf8")).toBe(before);
+  });
+
+  it("budget settings go to this machine's local.toml and leave roboto.toml alone; enforce = false removes every cap", () => {
+    const dir = project();
+    const before = readFileSync(join(dir, "roboto.toml"), "utf8");
+    setConfig(dir, "budget.daily_usd", "10", NOW(), sink().out);
+    setConfig(dir, "budget.enforce", "false", NOW(), sink().out);
+    expect(readFileSync(join(dir, "roboto.toml"), "utf8")).toBe(before);
+    expect(readFileSync(join(dir, ".roboto", "local.toml"), "utf8")).toMatch(/daily_usd = 10[\s\S]*enforce = false/);
+    const cfg = loadConfig(dir);
+    expect(cfg.budget.daily_usd).toBe(Infinity);
+    expect(cfg.budget.global_daily_usd).toBe(Infinity);
   });
 
   it("the CLI sets it and says whether a Roboto will pick it up", async () => {

@@ -1,7 +1,7 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ConfigError, parseConfig } from "@roboto/shared";
-import { CONFIG_FILE, STATE_DIR, UserError, loadConfig, type Out } from "./commands.js";
+import { CONFIG_FILE, LOCAL_FILE, STATE_DIR, UserError, loadConfig, type Out } from "./commands.js";
 import { instanceView, type PidAlive, realPidAlive } from "./instance.js";
 
 export const WAKE_FILE = "WAKE";
@@ -17,6 +17,7 @@ export const SETTINGS: Readonly<Record<string, Setting>> = {
   step_delay_seconds: { kind: "seconds", what: "the rest between tasks (0 = nonstop)" },
   tick_seconds: { kind: "seconds", what: "how often it looks again when there is nothing to do" },
   "budget.daily_usd": { kind: "usd", what: "the most it may spend each day (UTC)" },
+  "budget.enforce": { kind: "bool", what: "false = no spending limit at all (this machine only)" },
   max_review_rounds: { kind: "int", what: "review rounds before a task goes to a person" },
   stall_runs: { kind: "int", what: "runs without a merge before it stops as stalled" },
   push_after_merge: { kind: "bool", what: "push every merged task to the remote" },
@@ -81,7 +82,7 @@ export function setTomlValue(text: string, key: string, raw: string): string {
 }
 
 const valueOf = (cfg: ReturnType<typeof loadConfig>, key: string): string => {
-  const v = key === "budget.daily_usd" ? cfg.budget.daily_usd : (cfg as unknown as Record<string, unknown>)[key];
+  const v = key === "budget.daily_usd" ? cfg.budget.daily_usd : key === "budget.enforce" ? cfg.budget.enforce : (cfg as unknown as Record<string, unknown>)[key];
   return String(v);
 };
 
@@ -98,10 +99,14 @@ export function setConfig(dir: string, key: string, value: string, now: Date, ou
   if (!SETTINGS[key]) throw new UserError(`${key} cannot be changed here. Settings: ${Object.keys(SETTINGS).join(", ")}. Edit roboto.toml for the rest.`);
   const root = resolve(dir);
   loadConfig(root);
-  const file = join(root, CONFIG_FILE);
-  const next = setTomlValue(readFileSync(file, "utf8"), key, toTomlValue(key, value));
+  // Budget settings belong to this machine: they go to .roboto/local.toml, so the tracked roboto.toml stays clean.
+  const local = key.startsWith("budget.");
+  mkdirSync(join(root, STATE_DIR), { recursive: true });
+  const file = local ? join(root, STATE_DIR, LOCAL_FILE) : join(root, CONFIG_FILE);
+  const next = setTomlValue(existsSync(file) ? readFileSync(file, "utf8") : "", key, toTomlValue(key, value));
   try {
-    parseConfig(next);
+    if (local) parseConfig(readFileSync(join(root, CONFIG_FILE), "utf8"), next);
+    else parseConfig(next);
   } catch (e) {
     if (e instanceof ConfigError) throw new UserError(`not saved: ${e.message}`);
     throw e;

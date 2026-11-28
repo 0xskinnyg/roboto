@@ -19,7 +19,7 @@ export interface ReportInput {
   dailyBudgetUsd: number;
 }
 
-const usd = (n: number) => `$${n.toFixed(2)}`;
+const usd = (n: number) => (Number.isFinite(n) ? `$${n.toFixed(2)}` : "no limit");
 
 /** What Roboto did on one day, as lines of text. Pure: the caller reads the files and says which day. */
 export function formatReport(i: ReportInput): string[] {
@@ -55,6 +55,6 @@ export function formatReport(i: ReportInput): string[] {
 
   const total = steps.reduce((n, s) => n + s.costUsd, 0);
   lines.push("", `total          ${usd(total)} of ${usd(i.dailyBudgetUsd)} daily budget`);
-  lines.push(total > i.dailyBudgetUsd ? `over budget by ${usd(total - i.dailyBudgetUsd)}` : `under budget, ${usd(i.dailyBudgetUsd - total)} left`);
+  lines.push(total > i.dailyBudgetUsd ? `over budget by ${usd(total - i.dailyBudgetUsd)}` : (Number.isFinite(i.dailyBudgetUsd) ? `under budget, ${usd(i.dailyBudgetUsd - total)} left` : "no budget limit"));
   return lines;
 }

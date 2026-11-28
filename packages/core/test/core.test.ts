@@ -49,6 +49,7 @@ describe("budget", () => {
   });
 
   it("stops at the cap, not after it", () => {
+    expect(checkBudget({ spentTodayUsd: 1e9, capUsd: Infinity }).ok).toBe(true); // budget off
     expect(checkBudget({ spentTodayUsd: 4.99, capUsd: 5 })).toEqual({ ok: true, remainingUsd: 0.01 });
     expect(checkBudget({ spentTodayUsd: 5, capUsd: 5 })).toEqual({ ok: false, reason: "budget_day", overUsd: 0 });
     expect(checkBudget({ spentTodayUsd: 5.5, capUsd: 5 })).toEqual({ ok: false, reason: "budget_day", overUsd: 0.5 });

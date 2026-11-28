@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { checkBudget, dayKey, parseBacklog, secondsUntilReset } from "@roboto/core";
 import { loadConfig, type Out } from "./commands.js";
-import type { RobotoConfig } from "@roboto/shared";
+import { capLabel, type RobotoConfig } from "@roboto/shared";
 import { instanceView, realPidAlive, type PidAlive } from "./instance.js";
 import { FileStore } from "./store.js";
 
@@ -50,8 +50,8 @@ export function status(target: string, now: Date, out: Out, view: { paint?: Pain
   } else out.line("backlog      none yet: Roboto plans one from the repository when it runs");
 
   out.line(
-    `budget       $${spent.toFixed(2)} of $${cfg.budget.daily_usd.toFixed(2)} on ${dayKey(now)} UTC` +
-      (verdict.ok ? ` ($${verdict.remainingUsd.toFixed(2)} left, resets in ${Math.round(secondsUntilReset(now) / 3600)}h)` : " (spent)"),
+    `budget       $${spent.toFixed(2)} of ${capLabel(cfg.budget.daily_usd)} on ${dayKey(now)} UTC` +
+      (!verdict.ok ? " (spent)" : Number.isFinite(verdict.remainingUsd) ? ` ($${verdict.remainingUsd.toFixed(2)} left, resets in ${Math.round(secondsUntilReset(now) / 3600)}h)` : ""),
   );
   const steps = store.ledger();
   const last = steps.at(-1);

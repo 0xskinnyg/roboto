@@ -187,7 +187,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     rmWake(dir);
     try {
       const next = loadConfig(dir);
-      const before = `${cfg.step_delay_seconds}s rest, $${cfg.budget.daily_usd}/day`;
+      const before = `${cfg.step_delay_seconds}s rest, ${Number.isFinite(cfg.budget.daily_usd) ? "$" + cfg.budget.daily_usd + "/day" : "no spending limit"}`;
       cfg = next;
       Object.assign(config, {
         maxReviewRounds: cfg.max_review_rounds,
@@ -200,7 +200,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
         protectedGlobs: cfg.guard.protected,
       });
       Object.assign(specs, loadSpecs());
-      note(`  … settings reloaded (${before} → ${cfg.step_delay_seconds}s rest, $${cfg.budget.daily_usd}/day)`, "info", "settings reloaded from roboto.toml");
+      note(`  … settings reloaded (${before} → ${cfg.step_delay_seconds}s rest, ${Number.isFinite(cfg.budget.daily_usd) ? "$" + cfg.budget.daily_usd + "/day" : "no spending limit"})`, "info", "settings reloaded from roboto.toml");
     } catch (e) {
       note(`  … roboto.toml changed but is not valid, so the old settings stay: ${e instanceof Error ? e.message : String(e)}`, "info", "roboto.toml is not valid: keeping the old settings");
     }
@@ -222,7 +222,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     if ((!opts.signal.aborted && stamp() !== seen) || existsSync(join(dir, STATE_DIR, WAKE_FILE))) reload();
   };
   out.line(`roboto run ${dir}${opts.fake ? " (demo agent: nothing is sent to Anthropic)" : ""}`);
-  out.line(`  one step about every ${cfg.step_delay_seconds}s, daily budget $${cfg.budget.daily_usd.toFixed(2)}, ${cfg.push_after_merge ? "pushes after every merge" : "no push"}. Ctrl-C stops after the current step; \`roboto stop\` from another terminal does too.`);
+  out.line(`  one step about every ${cfg.step_delay_seconds}s, daily budget ${Number.isFinite(cfg.budget.daily_usd) ? "$" + cfg.budget.daily_usd.toFixed(2) : "off"}, ${cfg.push_after_merge ? "pushes after every merge" : "no push"}. Ctrl-C stops after the current step; \`roboto stop\` from another terminal does too.`);
 
   /** What a person sent (`roboto ask`, Discord) becomes backlog tasks, committed so the tree stays clean. */
   const applyInbox = async () => {

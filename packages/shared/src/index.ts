@@ -73,6 +73,8 @@ export const ConfigSchema = z
       .object({
         daily_usd: z.number().positive().default(5),
         global_daily_usd: z.number().positive().default(8),
+        /** false: no spending limit at all (the caps above are ignored). The numbers are only what the ledger adds up. */
+        enforce: z.boolean().default(true),
       })
       .default({}),
     checks: z
@@ -179,7 +181,7 @@ export class ConfigError extends Error {
 const asTable = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 /** Machine-specific settings that never go to git: only `notify` (channels, owners) may be set there. */
-export const LOCAL_KEYS = ["notify"] as const;
+export const LOCAL_KEYS = ["notify", "budget"] as const;
 
 /**
  * Parse the text of a roboto.toml, and optionally the text of `.roboto/local.toml` on top of it.
@@ -204,15 +206,19 @@ export function parseConfig(text: string, localText?: string): RobotoConfig {
     if (extra.length) throw new ConfigError(`.roboto/local.toml may only set ${LOCAL_KEYS.join(", ")}, not: ${extra.join(", ")}`);
     const base = asTable(raw.notify);
     const over = asTable(local.notify);
-    raw = { ...raw, notify: { ...base, ...over, ...("discord" in over || "discord" in base ? { discord: { ...asTable(base.discord), ...asTable(over.discord) } } : {}) } };
+    raw = { ...raw, budget: { ...asTable(raw.budget), ...asTable(local.budget) }, notify: { ...base, ...over, ...("discord" in over || "discord" in base ? { discord: { ...asTable(base.discord), ...asTable(over.discord) } } : {}) } };
   }
   const res = ConfigSchema.safeParse(raw);
   if (!res.success) {
     const lines = res.error.issues.map((i) => `  ${i.path.join(".") || "(root)"}: ${i.message}`);
     throw new ConfigError(`roboto.toml is invalid:\n${lines.join("\n")}`);
   }
-  return res.data;
+  const cfg = res.data;
+  return cfg.budget.enforce ? cfg : { ...cfg, budget: { ...cfg.budget, daily_usd: Infinity, global_daily_usd: Infinity } };
 }
+
+/** A spending cap as people read it: "$10.00", or "no limit" when the budget is off. */
+export const capLabel = (n: number): string => (Number.isFinite(n) ? `$${n.toFixed(2)}` : "no limit");
 
 export const DEFAULT_CONFIG_TOML = `# Roboto config for this repository. See SPEC.md section 11.
 base_branch = "main"

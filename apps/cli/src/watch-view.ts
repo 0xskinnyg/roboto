@@ -206,7 +206,7 @@ export function renderFrame(s: WatchState, v: FrameView): string[] {
   const moment = s.moment && v.now.getTime() - Date.parse(s.moment.at) < MOMENT_MS ? s.moment.mood : null;
   const mood: Mood = !inst.running ? "away" : inst.paused ? "resting" : moment && s.mood === "resting" ? moment : s.mood === "away" ? "dispatching" : s.mood;
   const lines: string[] = [];
-  lines.push(`${badge}  ${c.bold(v.project)}${inst.running ? c.dim(`  pid ${inst.pid}`) : ""}   ${c.dim(`today $${v.spentTodayUsd.toFixed(2)} of $${v.dailyUsd.toFixed(2)}`)}`);
+  lines.push(`${badge}  ${c.bold(v.project)}${inst.running ? c.dim(`  pid ${inst.pid}`) : ""}   ${c.dim(`today $${v.spentTodayUsd.toFixed(2)} of ${Number.isFinite(v.dailyUsd) ? "$" + v.dailyUsd.toFixed(2) : "no limit"}`)}`);
   lines.push("");
   // the picture takes whatever height the words below do not
   const sceneRows = Math.max(8, Math.min(30, (v.rows ?? 46) - 17));

@@ -38,9 +38,16 @@ describe("local settings", () => {
     expect(c.notify.discord).toMatchObject({ bot_token_env: "T", channel_id: "c1", allowed_user_ids: ["1", "2"] });
     expect(c.guard.protected).toEqual(["SPEC.md"]);
   });
-  it("can only set notify: a local file never loosens a guard, a budget or a delay", () => {
-    expect(() => parseConfig(base, "[guard]\nprotected = []\n")).toThrow(/may only set notify, not: guard/);
+  it("can only set notify and budget: a local file never loosens a guard or a delay", () => {
+    expect(() => parseConfig(base, "[guard]\nprotected = []\n")).toThrow(/may only set notify, budget, not: guard/);
     expect(() => parseConfig(base, "step_delay_seconds = 5\n")).toThrow(/not: step_delay_seconds/);
+  });
+  it("budget.enforce = false turns every spending cap off, from the local file", () => {
+    const c = parseConfig(base, "[budget]\nenforce = false\n");
+    expect(c.budget.daily_usd).toBe(Infinity);
+    expect(c.budget.global_daily_usd).toBe(Infinity);
+    expect(parseConfig(base).budget.daily_usd).toBeLessThan(Infinity);
+    expect(parseConfig(base, "[budget]\ndaily_usd = 12\n").budget.daily_usd).toBe(12);
   });
   it("names the file when it is not valid, and ignores an empty one", () => {
     expect(() => parseConfig(base, "[notify")).toThrow(/local\.toml is not valid TOML/);
