@@ -1,0 +1,115 @@
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { applyAnswer, parseBacklog, setStatus, type TaskStatus } from "@roboto/core";
+import type { Decision } from "@roboto/shared";
+import { STATE_DIR, UserError, loadConfig, type Out } from "./commands.js";
+import { formatDecision } from "@roboto/core";
+
+const DIR = "decisions";
+
+/** A decision as stored: the question, and once answered, who answered and how. */
+export interface StoredDecision extends Decision {
+  answer?: { by: string; at: string; choice: string; action: string; text?: string };
+}
+
+const folder = (dir: string) => join(resolve(dir), STATE_DIR, DIR);
+const fileOf = (dir: string, id: string) => join(folder(dir), `${id}.json`);
+
+export function saveDecision(dir: string, d: StoredDecision): void {
+  mkdirSync(folder(dir), { recursive: true });
+  writeFileSync(fileOf(dir, d.id), JSON.stringify(d, null, 2) + "\n");
+}
+
+export function readDecision(dir: string, id: string): StoredDecision | undefined {
+  if (!/^[\w.-]+$/.test(id)) return undefined; // an id is a file name; never a path
+  const file = fileOf(dir, id);
+  if (!existsSync(file)) return undefined;
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as StoredDecision;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Open questions, oldest first. Damaged files are skipped. */
+export function listOpen(dir: string): StoredDecision[] {
+  const d = folder(dir);
+  if (!existsSync(d)) return [];
+  return readdirSync(d)
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => readDecision(dir, f.slice(0, -5)))
+    .filter((x): x is StoredDecision => x !== undefined && x.status === "open")
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/** What the answer does to the task in the backlog; undefined leaves it alone. */
+function backlogChange(action: string, text: string | undefined): { status: TaskStatus; note: string } | undefined {
+  switch (action) {
+    case "skip":
+      return { status: "human", note: "skipped by the owner" };
+    case "reword":
+      return { status: "human", note: "the owner will reword this task" };
+    case "retry_with_feedback":
+      return { status: "open", note: "retry with the reviewer's feedback" };
+    case "retry_after_signin":
+      return { status: "open", note: "retry after sign-in" };
+    case "other":
+      return { status: "open", note: `the owner says: ${text}` };
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Record an owner's answer and do what it says. Answering twice, an unknown id and an unknown choice are errors
+ * and change nothing. Protected files are never edited: widening a scope only writes `<id>.patch` for the owner to apply.
+ */
+export function answerDecision(dir: string, id: string, input: string, who: string, now: Date): StoredDecision {
+  const d = readDecision(dir, id);
+  if (!d) throw new UserError(`no decision ${id}. Open ones: roboto decide ${dir}`);
+  if (d.status !== "open") throw new UserError(`decision ${id} is already ${d.status}`);
+  let picked;
+  try {
+    picked = applyAnswer(d, input);
+  } catch (e) {
+    throw new UserError((e as Error).message);
+  }
+  const { option, text } = picked;
+  if (option.action === "show_scope_patch") {
+    writeFileSync(
+      join(folder(dir), `${id}.patch`),
+      `# Roboto never edits protected files. To widen the scope, change the guard in roboto.toml yourself.\n# ${d.question}\n`,
+    );
+  }
+  const change = d.task ? backlogChange(option.action, text) : undefined;
+  if (change && d.task) {
+    const file = join(resolve(dir), loadConfig(dir).backlog);
+    const old = existsSync(file) ? readFileSync(file, "utf8") : "";
+    if (parseBacklog(old).some((t) => t.key === d.task)) writeFileSync(file, setStatus(old, d.task, change.status, change.note));
+  }
+  const done: StoredDecision = {
+    ...d,
+    status: "answered",
+    answer: { by: who, at: now.toISOString(), choice: option.key, action: option.action, ...(text !== undefined ? { text } : {}) },
+  };
+  saveDecision(dir, done);
+  return done;
+}
+
+/** `roboto decide [dir]` lists open questions; `roboto decide <id> <answer>` answers one. */
+export function decideCommand(dir: string, id: string | undefined, answer: string | undefined, who: string, now: Date, out: Out): void {
+  if (id !== undefined && answer !== undefined) {
+    const d = answerDecision(dir, id, answer, who, now);
+    out.line(`answered ${d.id}: ${d.answer?.text ?? d.options.find((o) => o.key === d.answer?.choice)?.label}`);
+    return;
+  }
+  if (id !== undefined) {
+    const d = readDecision(dir, id);
+    if (!d) throw new UserError(`no decision ${id}`);
+    out.line(d.status === "open" ? formatDecision(d) : `decision ${id} is already ${d.status}`);
+    return;
+  }
+  const open = listOpen(dir);
+  if (!open.length) out.line("no open decisions.");
+  for (const d of open) out.line(formatDecision(d) + "\n");
+}

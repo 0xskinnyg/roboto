@@ -1,0 +1,119 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { decisionFor } from "@roboto/core";
+import type { StopCode } from "@roboto/shared";
+import { describe, expect, it } from "vitest";
+import { listOpen, readDecision, saveDecision } from "../src/decisions.js";
+import { run, type Env } from "../src/main.js";
+
+const NOW = new Date("2026-11-28T12:00:00Z");
+
+function setup(code: StopCode = "guard", extra = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "roboto-decide-"));
+  writeFileSync(join(dir, "roboto.toml"), 'backlog = "backlog.md"\n');
+  writeFileSync(join(dir, "backlog.md"), "- [!] T1 First task\n- [ ] T2 Second\n");
+  mkdirSync(join(dir, ".roboto"));
+  const d = decisionFor({ code, message: "Msg.", task: "T1" }, { id: "d1", now: NOW, ...extra })!;
+  saveDecision(dir, d);
+  return dir;
+}
+
+async function decide(args: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const io: Env = { stdout: { write: (s) => out.push(s) }, stderr: { write: (s) => err.push(s) }, env: { USER: "ana" }, now: () => NOW };
+  const code = await run(["decide", ...args], io).catch((e: Error) => {
+    err.push(e.message);
+    return 1;
+  });
+  return { code, out: out.join(""), err: err.join("") };
+}
+const backlog = (dir: string) => readFileSync(join(dir, "backlog.md"), "utf8");
+
+describe("roboto decide", () => {
+  it("prints the open menu with the answer command", async () => {
+    const dir = setup();
+    const r = await decide([dir]);
+    expect(r.out).toContain("1) Show me the change");
+    expect(r.out).toContain("0) Other");
+    expect(r.out).toContain("roboto decide d1");
+    expect((await decide([setup("budget_day")])).out).toContain("Raise today's cap");
+  });
+
+  it("says so when nothing is open", async () => {
+    expect((await decide([mkdtempSync(join(tmpdir(), "roboto-none-"))])).out).toContain("no open decisions");
+  });
+
+  it("skip marks the task for a human and closes the question", async () => {
+    const dir = setup();
+    const io = await runIn(dir, ["d1", "2"]);
+    expect(io.code).toBe(0);
+    expect(backlog(dir)).toMatch(/- \[!\] T1[\s\S]*skipped by the owner/);
+    const d = readDecision(dir, "d1")!;
+    expect(d.status).toBe("answered");
+    expect(d.answer).toMatchObject({ by: "ana", at: NOW.toISOString(), action: "skip" });
+    expect(listOpen(dir)).toEqual([]);
+  });
+
+  it("widen scope writes a patch note and leaves roboto.toml alone", async () => {
+    const dir = setup();
+    await runIn(dir, ["d1", "1"]);
+    expect(existsSync(join(dir, ".roboto", "decisions", "d1.patch"))).toBe(true);
+    expect(readFileSync(join(dir, "roboto.toml"), "utf8")).toBe('backlog = "backlog.md"\n');
+  });
+
+  it("free text reopens the task with the instruction", async () => {
+    const dir = setup();
+    await runIn(dir, ["d1", "0 use the older API"]);
+    expect(backlog(dir)).toMatch(/- \[ \] T1[\s\S]*the owner says: use the older API/);
+    expect(readDecision(dir, "d1")!.answer?.text).toBe("use the older API");
+  });
+
+  it("retry and reword options change the task", async () => {
+    const a = setup("review_block");
+    await runIn(a, ["d1", "1"]);
+    expect(backlog(a)).toMatch(/- \[ \] T1[\s\S]*reviewer's feedback/);
+    const b = setup("review_block");
+    await runIn(b, ["d1", "3"]);
+    expect(backlog(b)).toMatch(/- \[!\] T1[\s\S]*reword/);
+  });
+
+  it("budget and sign-in answers are recorded without touching the backlog", async () => {
+    const a = setup("budget_day");
+    await runIn(a, ["d1", "2"]);
+    expect(readDecision(a, "d1")!.answer?.action).toBe("wait_utc");
+    expect(backlog(a)).toBe("- [!] T1 First task\n- [ ] T2 Second\n");
+    const b = setup("guard", { authNeeded: true });
+    await runIn(b, ["d1", "1"]);
+    expect(backlog(b)).toMatch(/- \[ \] T1[\s\S]*sign-in/);
+    const c = setup("budget_step");
+    await runIn(c, ["d1", "1"]);
+    expect(readDecision(c, "d1")!.answer?.action).toBe("raise_cap");
+  });
+
+  it("refuses a second answer, an unknown number and a missing id, changing nothing", async () => {
+    const dir = setup();
+    expect((await runIn(dir, ["d1", "9"])).code).not.toBe(0);
+    expect(readDecision(dir, "d1")!.status).toBe("open");
+    expect((await runIn(dir, ["nope", "1"])).code).not.toBe(0);
+    expect((await runIn(dir, ["../x", "1"])).code).not.toBe(0);
+    expect((await runIn(dir, ["d1", "2"])).code).toBe(0);
+    const again = await runIn(dir, ["d1", "1"]);
+    expect(again.code).not.toBe(0);
+    expect(again.err).toContain("already answered");
+    expect(readDecision(dir, "d1")!.answer?.action).toBe("skip");
+  });
+});
+
+/** Runs with `dir` as the working folder, since `decide <id> <answer>` looks in the current folder. */
+async function runIn(dir: string, args: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const io: Env = { stdout: { write: (s) => out.push(s) }, stderr: { write: (s) => err.push(s) }, env: { USER: "ana" }, now: () => NOW, cwd: () => dir };
+  const code = await run(["decide", ...args], io).catch((e: Error) => {
+    err.push(e.message);
+    return 1;
+  });
+  return { code, out: out.join(""), err: err.join("") };
+}

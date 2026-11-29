@@ -77,3 +77,46 @@ export function decisionFor(stop: DecisionStop, ctx: DecisionContext): Decision 
       return null;
   }
 }
+
+/** The owner's input did not match any choice. */
+export class AnswerError extends Error {
+  override name = "AnswerError";
+}
+
+export interface Answer {
+  option: DecisionOption;
+  /** Free text for Other. Absent when a numbered choice was picked. */
+  text?: string;
+}
+
+/** The choices a person picks by number. Other is not among them: it is `0`. */
+function numbered(d: Decision): DecisionOption[] {
+  return d.options.filter((o) => o.action !== "other");
+}
+
+/** The question as a short numbered menu, ending with Other as 0, and the command that answers it. */
+export function formatDecision(d: Decision): string {
+  const lines = [d.question, ...numbered(d).map((o, i) => `  ${i + 1}) ${o.label}`), "  0) Other: type a message to Roboto"];
+  lines.push(`Answer with: roboto decide ${d.id} <number>   or   roboto decide ${d.id} "your message"`);
+  return lines.join("\n");
+}
+
+/**
+ * Read what the owner typed. A number picks that choice. `0`, or any text that is not a number, is Other:
+ * `0 do it by hand` and `do it by hand` both send "do it by hand" to Roboto. A bare `0` has no message and is refused.
+ */
+export function applyAnswer(d: Decision, input: string): Answer {
+  const raw = input.trim();
+  const other = d.options.find((o) => o.action === "other");
+  if (!raw) throw new AnswerError("Type a number or a message.");
+  if (/^\d+$/.test(raw)) {
+    const n = Number(raw);
+    if (n === 0) throw new AnswerError("Type a message after 0, for example: 0 do it by hand");
+    const option = numbered(d)[n - 1];
+    if (!option) throw new AnswerError(`${raw} is not one of the choices (1 to ${numbered(d).length}, or 0 and a message).`);
+    return { option };
+  }
+  if (!other) throw new AnswerError("This question takes only the numbered choices.");
+  const text = raw.replace(/^0\s+/, "").trim();
+  return { option: other, text };
+}
