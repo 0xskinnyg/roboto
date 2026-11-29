@@ -29,7 +29,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   `roboto decide [dir]` shows open decisions and, in a terminal, reads the choice with readline (a number, or
   any text after 0, which is sent to Roboto as an instruction); outside a terminal it prints the menu and
   accepts `roboto decide <id> <number|"text">`. Test with a fake stdin and stdout.
-- [ ] H3 Discord asks the owner (after: H1)
+- [x] H3 Discord asks the owner (after: H1)
   Extend the Discord channel (docs/NOTIFY.md, poll based, no gateway): an open decision is posted with its numbered
   options and "reply with a number, or with any text for Other". A reply from an `allowed_user_ids` member to that
   message (by message reference) answers it through `answerDecision`; Roboto confirms in the channel. Unanswered
