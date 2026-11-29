@@ -57,6 +57,22 @@ describe("changing roboto.toml in place", () => {
     expect(setTomlValue("a = 1\n", "budget.daily_usd", "9")).toBe("a = 1\n\n[budget]\ndaily_usd = 9\n");
   });
 
+  it("finds a table header that has a comment or inner spaces", () => {
+    expect(setTomlValue("[budget] # x\ndaily_usd = 1\n", "budget.daily_usd", "5")).toBe("[budget] # x\ndaily_usd = 5\n");
+    expect(setTomlValue("[ budget ]\ndaily_usd = 1\n", "budget.daily_usd", "5")).toBe("[ budget ]\ndaily_usd = 5\n");
+    expect(setTomlValue("[budget]  # money\nenforce = true\n", "budget.daily_usd", "5")).toBe("[budget]  # money\nenforce = true\ndaily_usd = 5\n");
+    expect(setTomlValue("[notify.discord]\nchannel_id = \"1\"\n", "notify.discord.channel_id", "\"2\"")).toBe("[notify.discord]\nchannel_id = \"2\"\n");
+  });
+
+  it("keeps the comment on an existing key in a commented table", () => {
+    expect(setTomlValue("[budget] # x\ndaily_usd = 1 # cap\n", "budget.daily_usd", "5")).toBe("[budget] # x\ndaily_usd = 5 # cap\n");
+  });
+
+  it("appends a missing table only once", () => {
+    const out = setTomlValue("a = 1\n", "budget.daily_usd", "9");
+    expect(out.match(/\[budget\]/g)).toHaveLength(1);
+  });
+
   it("understands times, and refuses nonsense", () => {
     expect(toTomlValue("step_delay_seconds", "now")).toBe("0");
     expect(toTomlValue("step_delay_seconds", "30m")).toBe("1800");

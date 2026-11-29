@@ -61,7 +61,8 @@ export function setTomlValue(text: string, key: string, raw: string): string {
   let end = lines.findIndex((l) => /^\s*\[/.test(l));
   if (end < 0) end = lines.length;
   if (table) {
-    const h = lines.findIndex((l) => l.trim() === `[${table}]`);
+    const header = new RegExp(`^\\s*\\[\\s*${table.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\]\\s*(#.*)?$`);
+    const h = lines.findIndex((l) => header.test(l));
     if (h < 0) return text.replace(/\n*$/, "\n") + `\n[${table}]\n${name} = ${raw}\n`;
     start = h + 1;
     const next = lines.findIndex((l, i) => i > h && /^\s*\[/.test(l));
