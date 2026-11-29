@@ -130,6 +130,31 @@ export function answerDecision(dir: string, id: string, input: string, who: stri
   return done;
 }
 
+/** One line saying what an answer did, so the owner is never left with only the label. */
+export function followUp(dir: string, d: StoredDecision): string {
+  const action = d.answer?.action ?? "";
+  if (action === "show_scope_patch") {
+    return `wrote ${STATE_DIR}/${DIR}/${d.id}.patch. The task stays [!] until you edit the guard in roboto.toml yourself.`;
+  }
+  if (action === "raise_cap") return "nothing changed in the backlog. Raise the cap in roboto.toml, then run again.";
+  if (action === "wait_utc") return "nothing changed in the backlog. The run can continue after 00:00 UTC.";
+  const change = backlogChange(action, d.answer?.text);
+  if (!change) return "nothing changed in the backlog.";
+  let found = false;
+  if (d.task) {
+    try {
+      const file = join(resolve(dir), loadConfig(dir).backlog);
+      found = existsSync(file) && parseBacklog(readFileSync(file, "utf8")).some((t) => t.key === d.task);
+    } catch {
+      found = false;
+    }
+  }
+  if (!found) return "nothing changed in the backlog: the task was not found.";
+  if (action === "skip") return `${d.task} skipped: marked [!] in the backlog.`;
+  if (action === "reword") return `${d.task} marked [!]: reword it in the backlog, then it can run.`;
+  return `${d.task} reopened: marked [ ] in the backlog, ready to run again.`;
+}
+
 /** `roboto decide [dir]` lists open questions; `roboto decide <id> <answer>` answers one. */
 export function decideCommand(dir: string, id: string | undefined, answer: string | undefined, who: string, now: Date, out: Out): void {
   const warn = () => {
@@ -139,6 +164,7 @@ export function decideCommand(dir: string, id: string | undefined, answer: strin
     warn();
     const d = answerDecision(dir, id, answer, who, now);
     out.line(`answered ${d.id}: ${d.answer?.text ?? d.options.find((o) => o.key === d.answer?.choice)?.label}`);
+    out.line(followUp(dir, d));
     return;
   }
   if (id !== undefined) {
