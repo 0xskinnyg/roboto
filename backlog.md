@@ -6,6 +6,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 (the order is the priority), in your own commit.
 
 ## Next
+- [x] ASK-4 Wire the prompt screen: ASK-3 added prompt-art.ts, prompt-ui.ts (renderer and parser) but bare `roboto` in a terminal still prints the banner. Make bare roboto in a TTY open the screen: animated art, live status line, input line (text goes to the ask path, /status /pause /resume /stop /tasks /help work), Esc or Ctrl-C leaves without stopping Roboto. No TTY keeps the banner. Fake stdin/stdout tests for the loop.
 - [x] ASK-3 Prompt UI for bare `roboto`: in a terminal it opens an interactive screen with a NEW ASCII art mother spider and her spiderlings (draw fresh art, not the existing spider-art.ts pictures; fits 80 columns; 2-3 frame animation; static with --no-spiders or no TTY), a status line, and a prompt: typed text goes to Roboto like `roboto ask`; /status /pause /resume /stop /tasks /help work. Esc or Ctrl-C leaves without stopping Roboto. No TTY keeps today's banner. readline only; tests with fake stdin/stdo
 - [x] ASK-2 Add a task description on the cli watch command
 - [x] ASK-1 Please update Github readme ignore the current cap priority 1

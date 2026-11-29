@@ -31,6 +31,7 @@ import { RUN_LOG, detachRun, waitForInstance } from "./detach.js";
 import { instanceView, realPidAlive } from "./instance.js";
 import { color, crowd, wantsColor, wordmark } from "./spiders.js";
 import { spiderPicture } from "./watch-view.js";
+import { runPromptScreen, type PromptStdin } from "./prompt-loop.js";
 
 const readTail = (file: string, chars: number): string => (existsSync(file) ? readFileSync(file, "utf8").slice(-chars).trim() : "");
 
@@ -66,6 +67,8 @@ export interface Env {
   sh?: Sh;
   /** The folder commands start from; defaults to the process's. Tests set it. */
   cwd?: () => string;
+  /** The terminal input; defaults to the process's. Tests pass a fake. */
+  stdin?: PromptStdin & { isTTY?: boolean };
   /** The terminal height, for `watch`. */
   rows?: () => number;
   /** The terminal width, for `watch`. */
@@ -552,7 +555,46 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
       for (const l of spiderPicture("celebrating", 4, sceneCols(), sceneRows(10), c, false)) out.line(l);
     });
 
-  program.action(() => {
+  program.action(async () => {
+    const stdin = io.stdin ?? process.stdin;
+    if (io.stdout.isTTY && stdin.isTTY) {
+      const dir = resolve(io.cwd?.() ?? ".");
+      const capture = (say: (l: string) => void) => ({ line: (s = "") => say(s) });
+      const alive = io.pidAlive ?? realPidAlive;
+      const shown = await runPromptScreen({
+        stdin,
+        stdout: io.stdout,
+        isTTY: true,
+        columns: () => io.columns?.() ?? 80,
+        animate: spiders,
+        every: (fn, ms) => {
+          const t = setInterval(fn, ms);
+          return () => clearInterval(t);
+        },
+        handlers: {
+          status: () => {
+            const v = instanceView(dir, io.now(), alive);
+            return v.running ? `Roboto is running${v.paused ? " (paused)" : ""} · ${dir}` : `Roboto is not running${v.paused ? " (paused)" : ""} · ${dir}`;
+          },
+          ask: (text, say) => {
+            appendInbox(dir, text);
+            say("queued. A running `roboto run` adds it to the backlog before its next run.");
+          },
+          command: (name, say) => {
+            const o = capture(say);
+            if (name === "status") status(dir, io.now(), o, { paint: c, alive: io.pidAlive });
+            else if (name === "tasks") {
+              const lines: string[] = [];
+              status(dir, io.now(), { line: (s = "") => void lines.push(s) }, { alive: io.pidAlive });
+              for (const l of lines.filter((l) => l.startsWith("backlog"))) say(l);
+            } else if (name === "pause") pause(dir, o);
+            else if (name === "resume") resume(dir, o);
+            else stopCommand(dir, { now: false }, io.now(), o, io.pidAlive, io.kill);
+          },
+        },
+      });
+      if (shown) return;
+    }
     if (spiders) {
       const [top, bottom] = wordmark();
       out.line(c.bold(top));
