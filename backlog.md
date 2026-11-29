@@ -180,7 +180,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `withSecrets` in `apps/cli/src/secrets.ts` is `{ ...loadSecrets(home), ...env }`. An env key whose value is `undefined` overwrites the saved secret. `parseSecrets` accepts one-letter names, but `saveSecret`'s `NAME` pattern needs at least two characters.
   Change: in `withSecrets`, skip env entries whose value is `undefined`, so the secrets file fills them in. Use one shared name pattern for parsing and saving.
   Prove it in a new `apps/cli/test/secrets.test.ts`, using a temp home: (1) `{ A_KEY: undefined }` env still returns the saved value; (2) a real env value wins over the file; (3) `saveSecret` then `parseSecrets` round-trips; (4) removing a secret with `null` works; (5) invalid names and values with a line break are rejected; (6) the file mode is 0600 and the folder mode is 0700. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-5 Tests for `roboto pause` and `roboto resume` (after: IMP-4)
+- [x] IMP-5 Tests for `roboto pause` and `roboto resume` (after: IMP-4)
   Evidence: `apps/cli/src/pause.ts` has no test (`pause`, `resume` and `PAUSE_FILE` appear in no test file).
   Add `apps/cli/test/pause.test.ts` with a temp workspace and a fake `Out`. Cover: `pause` creates `.roboto/PAUSE` even when `.roboto` does not exist yet; `resume` deletes it and prints "resumed."; `resume` when not paused prints "it was not paused." and does not throw; pausing twice is harmless. Add one test that a `run` loop sees the PAUSE file and does not start a new run. Use the existing fake agent and a temp `ROBOTO_HOME`. `pnpm typecheck && pnpm test` passes.
 - [ ] IMP-6 Tests for the detach path used by `run` and `up` (after: IMP-5)
