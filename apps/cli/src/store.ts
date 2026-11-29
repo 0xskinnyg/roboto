@@ -96,13 +96,34 @@ export class FileStore {
     writeFileSync(this.file("last-plan.json"), JSON.stringify(p) + "\n");
   }
 
+  /** How many damaged lines the last `ledger()` read skipped. */
+  skippedLedgerLines = 0;
+  private warnedLedger = false;
+
+  /** Every good ledger entry. A line that does not parse, or lacks a numeric `costUsd` or a string `day`, is skipped and counted. */
   ledger(): LedgerEntry[] {
     const f = join(this.dir, "ledger.jsonl");
+    this.skippedLedgerLines = 0;
     if (!existsSync(f)) return [];
-    return readFileSync(f, "utf8")
-      .split("\n")
-      .filter((l) => l.trim() !== "")
-      .map((l) => JSON.parse(l) as LedgerEntry);
+    const out: LedgerEntry[] = [];
+    for (const l of readFileSync(f, "utf8").split("\n")) {
+      if (l.trim() === "") continue;
+      try {
+        const v = JSON.parse(l) as Partial<LedgerEntry> | null;
+        if (v && typeof v === "object" && typeof v.costUsd === "number" && Number.isFinite(v.costUsd) && typeof v.day === "string") {
+          out.push(v as LedgerEntry);
+          continue;
+        }
+      } catch {
+        // fall through: damaged line
+      }
+      this.skippedLedgerLines++;
+    }
+    if (this.skippedLedgerLines > 0 && !this.warnedLedger) {
+      this.warnedLedger = true;
+      process.stderr.write(`roboto: skipped ${this.skippedLedgerLines} damaged line(s) in ${f}\n`);
+    }
+    return out;
   }
 
   appendRun(run: RunEntry): void {
