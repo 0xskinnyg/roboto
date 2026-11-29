@@ -3,17 +3,6 @@
 ```
 █▀█ █▀█ █▀▄ █▀█ ▀█▀ █▀█
 █▀▄ █▄█ █▄▀ █▄█  █  █▄█   multi-agent dev orchestrator
-
-                               /\     ___     /\
-                              /  \ _.'   '._ /  \
-                             /  /\/  (o) (o) \/\  \
-                            /  /  \    ___    /  \  \
-                           /_ /    '-./vvv\.-'    \ _\
-                             '    .-(  \_/  )-.    '
-                                 /  '-.___.-'  \
-                                /_/  /     \  \_\
-                      .:.  .:.     .:.   .:.  .:.  .:.
-                      (o)  (o)     (o)   (o)  (o)  (o)
 ```
 
 Roboto develops software projects on its own, in small reviewed steps. It picks the next task from a
@@ -22,47 +11,28 @@ or stops and asks you. Every step has a cost cap. The core loop is the
 [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/typescript.md); any role can run on
 OpenAI Codex instead.
 
-## Meet the spiders
-
-Roboto is a mother spider and her young. Each role is a spider, and the live view shows the one that is working:
-a reader, a typist, a reviewer, a planner, a checker, and a sleeper when it rests. This is the live view
-(`roboto watch`, or `roboto run --watch`) while the executor builds a task, as the program draws it in an 80-column terminal:
-
 ```
-● RUNNING  cinderpit-bot  pid 4242   today $2.01 of no limit
- ⣶⣶⣶⣦⣤⣤⣤⣤⣤⣤⣀⣀⣀⣀⣀⣀⣀⣀⣀    ⢀⠇⠑⠢⡀    ⢠⢀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣠⣤⣤⣤⣤⣤⣤⣤⣶⣶⣶⣶⣶⣶⣶⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿
- ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⢀⠤⣟⠋⠙⢳⢤⡀⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣤⢤⣿⣿⡿⠿⢀⠿⠿⠿⠟⠛⠛⠛⠛⠛⠋⠉⠉⠉⠉⠉⠉⢻⣯⠉⠉     ⠈⠲⣀
-    ⠉⠉⠉⠉⠉⠉⠉⠉⠻⣿⡛⠰⣇⣀⣈⣽⣚⡓⢒⣃⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠋⠉⠉⠉⠉⠉⠻⣯⡁⡏⠓⠚⣤⢊⢀⡔⡝{ }                       ⢩⠃
-       ⡇     ⠈⢰⠖⢰⣿⣿⣿⣿⣿⣿⣿⡇⠉⠒⠢⢤⣊    ⢱⢖⡉ ⠑⢠⠖⡄⢷⡄ ⣔⠕⢓⢸⢪⡷                          ⡜
-      ⡜       ⢀⠉⣆⣹⡟⡻⡛⣿⡁     ⢸ ⠉⠑⠒⠠⢎⡀⠈⠢⣀⠈⠉⠁⡝⠹⣀⣀⣀⡀⠸⢹⡹[_#_#_#_]                 ⠁
-     ⡴⠁       ⡎ ⢠⠃⠘⠁⠙⢠⠃     ⢀⠤⠒⠛⠙⠓⢦⠈⠉⠒⡯⢕⣼⡼⢀⡞⠁⡀ ⠉⠓⢆⠁‾‾‾‾‾‾‾‾‾                 ⣄
-    ⢰⠁     ⣀⣀⣜⣀⡰⢹⠟⣏⣀⠤⡧⠤⠤⠤⠄⣠⠎⠡⠤⠖⠦⢄⠳⠈⢧⠐⢚⡭⠭⡻⠃⡼⢀⠉⡔⠋⣩⠴⠒⢳⡒⠤⣀⠹⢿⣿⡷⠿⢷⣿⡗⣆  ⢱ ⠂⢧⢀   ⠳⣼⠈⡶⡚⠣
- ⠒⠉⠉⠹⡉⠉⠉⠉⠉⠉  ⠑⠄⡠⠤⣄⠸  ⠘⢄ ⢀⣼⠵⠒⠛⠓⠢⠄ ⠱⡄⠘⡆⠁⡸⢮⡈⢰⠃⢀⠎⢀⠜⠁⣀⠤⠆⢇⠢⢌⠲⣀ ⠈⠉⣀⠘⠃⠒⠐⡄⠸⠐⠈⠈⠂⢦⠔⠒⠤⣄⠙⠺⣌⡯
-    ⡠⢒⣉⡉⠱⡄   ⢀⡏⢀⡤⢀⣉⣆  ⠸⢀⡞⠠⠤⠤⠘⣀⣤⣴⣶⣤⢄⠂⠙  ⠰⠁⠾ ⠇⡰⢋⡰⠊⠁⠐⠄⢸ ⠈⢣⠈⢆⠔⡺⠑⠲⡌⠳⡀⢸   ⢀⢠⠃⣠⠔⠒⣂⣉⢦⡀⠉
- ⢀⣠⠚⠒⠒ ⠙⠄⢳   ⡸⢠⢋⠴⢁⠤⠘⡍⣰⢂⢾⡀⠁  ⣾⣿⣿⣿⣿⢕⢕⢕⢅⠂⣠⢖⢔⢶⣦⡈⠡⠉⣤⡇   ⠘⡄⢢⠈⢇⠘⢆⢀⠙⠢⣈⢣⡙⡄⠇ ⣠⠃⠇ ⣁⣀⡉ ⢀⣑⠳⡀
- ⣮⠃⠂⢠⣶⣾⣗⢔⢄⠁⢀⢀⢁⠁⠊⠌⠁⠤⠔⡠⢃⠎⡄⢇⡀⡄⠈⣿⣿⣿⣿⣿⣷⣷⣵⣵⣿⣿⣷⣵⣿⣿⣇⡀⠱⣽⡄⢢   ⡇⢠⠋⠸⡀⠘⡌⢣  ⢀⠁⣠⣔⢆⣄⢀⢔⢕⢝⣿⣿⣷⡄⠆ ⡷
- ⢿  ⢿⣿⣿⣷⣵⣵⣷⣷⣵⣿⣇⣀⢿⡀ ⡴⢁⠎⡇⢱⠘⡄⡄ ⠈⠻⣿⣿⣿⣿⣿⣿⠟⠙⢿⣿⣿⣿⣿⡉⠉⢧⠘⡇⣀⣑⡼⢀⡇⠏⢰⠁⢣⢸⢸⡀⢣⡀⢀⡠⣿⣷⣷⣿⣿⣷⣷⣿⣿⣿⣿⠇ ⢠⠃
-  ⣇⢿⠁⠙⠻⠿⠿⠛⠉⠛⠛⢻⣧⠘⠆⠃⡔⢁⡎⠸⡀⠈⡆⢸⡀⢦⠐⠁⣠⠉⠉⠉⠉ ⡾⠈⠂⢄⣠ ⡇⡟⠠⠈⣴⡇⣴⣒⢠⠇⢱⢀⡇⡇⠈⡆ ⢣ ⢣⠟ ⣾⠛⠛⠋ ⠙⠛⠿⠟⠛⠁⢀⢀⠇⣀
- ⠒⠈⣾⢄⠤⠤⠤⠤⣾⡇⢼⣥⠘⠁⣖⠁⠚⣕⣕⣽⠁⠈⠆⠹⠉⠣⠉⠁⠑⢿⠇⢄⣀⣀⠤⠤⠤⢿⠇⠤⠈⠁⠁⠒⠉⠙⠁⣤⠠⠋⣽⠸⠈⠚⠃⡽⠇⠒⠢⠤⣀⠓⡀⠁⠁⠤⠤⠤⠤⢿⠇⠒⠒⠍⠁⠜ ⠄
- ⢕⢅⢕⢅⢕⢅⢕⢅⠅⢄⠅⢍⠟⢿⠿⢿⢿⢟⢟⢕⢕⢕⢕⢅⢕⢅⢕⢅⠅⢅⠅⢄⠅⢅⢕⢅⢕⢅⠕⢅⠅⢄⠅⢅⠕⢅⢝⢝⢟⢟⢿⢿⢟⢟⢝⢅⢕⢅⠅⢄⠅⠉⠁⢄⢕⢅⢕⢅⢕⢅⠕⢅⠕⢅⢕⢅⢕⢅
- ⢽⢵⢽⢵⢽⢵⢽⢵⢕⢵⢕⢵⢕⢵⢝⢵⢽⣽⢽⣽⢽⣽⢽⢵⢽⢵⢝⢵⢕⢵⢕⢵⢕⢵⢽⢵⢽⢵⢝⢵⢕⢵⢕⢵⢝⢵⢽⢵⢽⣽⢽⣽⢽⣵⢽⢵⢝⢵⢕⢵⢕⢵⢕⢵⢽⢵⢽⣵⢽⢵⢝⢵⢝⢵⢝⢵⢝⢵
- ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣽⣿⣽⣿⣽⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣽⣿⣽⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣽⣿⣽⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣽⣿⣽⣿⣽⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣽⣿⣽⣿⣿
-──────────────────────────────────────────────────────────────────────────────
-  task O3  executor · sonnet
-  Room: the server's game loop, pure
-  In new apps/server add a pure Room class: players join and leave, a host
-  starts, bots fill empty seats, advance(nowMs) runs the sim at a fixed 30 Hz.
-  ⠸ executor is writing the code
-
-  task O3: Room: the server's game loop, pure
-  executor is writing the code (attempt 1)
-
-  Ctrl-C leaves; Roboto keeps running.
+⣶⣶⣶⣦⣤⣤⣤⣤⣤⣤⣀⣀⣀⣀⣀⣀⣀⣀⣀    ⠈⡟⢄⡀      ⢀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣠⣤⣤⣤⣤⣤⣤⣤⣶⣶⣶⣶⣶⣶⣶⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿
+⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠿⢀⠿⠿⠿⠟⠛⠛⠛⠛⠛⠋⠉⠉⠉⠉⠉⠉⢻⣯⠉⠉     ⠣⣀
+   ⠉⠉⠉⠉⠉⠉⠉⠉⠻⣿⡛⠛⣦⢴⣒⣖⣖⣲⢴⣄⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠋⠉⠉⠉⠉⠉⠻⣯⡁⡼⣟⣹ ⡰⢀⡔⡝⣇⡲⡖⠁   ⢸⢇       ⠑⠙⢷⡀  ⢀⣀⣀⠤⠬⡖
+      ⡇     ⠈⢀⢸⢹⣿⣿⣿⣿⣿⣿⣿⡇⠤⣀⡀ ⡠⠃ ⠈⠢⢄⣀⠴⠉⢆ ⣀⠈⢷⡄⠈⢉⡿⣎⢸⢪⡷⡟⠰⣏⠇ ⡀ ⢸ ⠱⢀⡠⣀⡀⣀⣀⠤⠤⡵⠻⡄⠉⠁   ⢸
+     ⢠⠃      ⠘⠈⠳⢝⣟⣻⣻⣋⡷⢫⠸⡀ ⠈⢹⠒⠤⢄⣀ ⡸⠑⠢⡀ ⠸⠥⠇⢼⠹⣆⠙ ⠔⢸⣹⡹⠁ ⣠⣜⡉⢍⢳⢸⠤⢠⢃⢀⡤⠓⡤⡀ ⢠⠃ ⠘⣤⠤⣄⣀⢀⠇
+    ⢀⠇       ⡰⠁⢸⣧⣆⡶  ⡎     ⠘⣀⡤⠤⠤⢤⡀⠢⠤⣈⡶⢍⢣⢱⠇⣠⠖⠋⠉⠒⠦⣄⢀⡀⡾⠃⢀⣤⣤⢄⠁⢀⢈⠆⠊⠐⠁⢣⠉⢆⢀   ⢸⠑⢢⡬⠗⣄
+   ⢀⠏       ⢠⠃⡰⢹⠟⣏  ⡜    ⢀⠔⠋⣀⣀⣀ ⣄⠹⡄⢀⣠⠯⠵⣿⡟⢠⠃⠴⢀⡤⠔⢂⣬⢵⡤⣀ ⢻⣿⣷⣵⣷⣷⣿⡧⡄  ⢸⡘⠸⡈⢣⡀  ⠳⣼⠈⡶⡚⠣
+⣀⠤⠤⢼⠤⠤⠤⠤⠤⠤⠒⠒⢗⠒⡧⢺⠱⡸⠊⠉⢫⠉⠉⢀⡴⣁⡠⠭⢥⡀⠈⠑⢄⠂⢹⡀⠒⢫⡩⢪ ⡟ ⡠⠋⢀⡴⠋⠃⢀⢹⢀⣙⠢⡀⠉⠁⠤⠈⠹⠇⠉⣀⣀⣀⠇⡇⣇⢳⠑    ⠙⠺⣌⡯
+   ⠈⠢        ⠣⣀⣀⡀⠇   ⠱⢀⡾⠋  ⠰ ⠉⣀⣀⠈⠃ ⣇⠠⠊⢙⠎⢰⠁⣰⠁⣠⠋⡠⠔⠊⠁⠈⡆⠈⢳⠘⢦  ⣀⠖⠂⠉⠒⡄ ⠈⠈ ⡹⢠⠔⠒⠤⣄⠢⠤⠤⠉
+  ⢀⠔⣊⣉⡉⠱⡄   ⢀⠏⢀⡤⢈⣳⣄⣀⢀⢠⡞⢀⠉⠉⠁⣴⣾⣿⣿⣿⢝⢕⢄⠘⠄ ⣀⢀⢈⡀⠁⡜⡡⠎⠁  ⠉ ⢇ ⡀⢣⣠⢣⡺⠑⠲⡌⠳⡀⢸   ⡔⢠⠃⣠⠔⠒⣂⣉⢦⡀⠃
+ ⡴⠵⠒⠒ ⠙⠆⢣   ⡸⢀⢋⠴⢁⠤⢸⠰⢃⠎⢣⠐⢀ ⢸⣿⣿⣿⣿⣷⣕⢕⢕⢕⣤⣾⣕⢕⢵⣿⣦⠐⠰⡼⠣⡀   ⢸ ⢠⠈⡆⢀⢇⠣⡀⣈⢣⡙⡄⠇ ⡞ ⠇ ⣁⣀⡉ ⢀⣑⠳⡀
+⢼⠁⠂⢠⣶⣾⣗⢔⢄⠁⢀⢀⢁⠁⠎⠌⠁⠉⡰⢁⠇⡌⠘⡄⢋⠇⠘⣿⣿⣿⣿⣿⣿⣿⣿⣿⢿⣿⣿⣿⣿⣿⡿⠤⣄⠹⡀⠘⢄⢠⠃⢸⢠⠋⡜⠘⡄⠈⡆⠑⡄⢀⠁⣠⣔⢆⣄⢀⢔⢕⢝⣿⣿⣷⡄  ⡷
+⢸  ⢿⣿⣿⣷⣵⣵⣷⣷⣵⣿⣇⣀⠿⢀⡜⢁⠎⡄⠸⡈⠹⡀  ⠈⠙⠿⢿⣿⣿⠿⠟⠋⠈⠛⠿⠿⠟⣟⢧ ⠸⡄⠃⠒⠒⠫⢀⠘⡄⢰⠁⡀⢳ ⠸⡀⠑⡄⡠⣿⣷⣷⣿⣿⣷⣷⣿⣿⣿⣿⠇ ⢠⠃
+ ⢣⢺⠁⠙⠻⠿⠿⠛⠉⠛⠛⢻⣧⠘⢀⠞⢤⠞⢱⠃⣄⢧⠘⢳⢆⠔⠁ ⣰⡆   ⢀⠏⠈⣿⠐⢲ ⡞⠞ ⠑⣴⡇⣴⣒⢠⠇⡜⡇⡇⡟⡀⠈⠃ ⠳⢀⠹⡄⣾⠛⠛⠋ ⠙⠛⠿⠟⠛⠁⢀⢀⠇⣀
+⠒⠈⠇⢄⠤⠤⠤⠤⣾⡇⢼⣥⠘⠁⣖⠈⣝⣕⣕⠸⠍⠛⠈⠍⠁⠃⠆⠍⠑⢿⠇⢄⣀⣀⠤⠤⠤⢿⠇⠤⠤⠤⠔⠒⠉⠙⠁⣤⠠⠋⣽⠁⠃⠘⠃⡽⠇⠒⠢⠤⠈⣷⠈⠁⠁⠤⠤⠤⠤⢿⠇⠒⠒⠍⠁⠜ ⠄
+⢕⢅⢕⢅⢕⢅⢕⢅⠅⢄⠅⢍⠟⢿⠿⢿⢿⢟⢟⢕⢕⢕⢕⢅⢕⢅⢕⢅⠅⢅⠅⢄⠅⢅⢕⢅⢕⢅⠕⢅⠅⢄⠅⢅⠕⢅⢝⢝⢟⢟⢿⢿⢟⢟⢝⢅⢕⢅⠅⢄⠅⠉⠁⢄⢕⢅⢕⢅⢕⢅⠕⢅⠕⢅⢕⢅⢕⢅
+⢽⢵⢽⢵⢽⢵⢽⢵⢕⢵⢕⢵⢕⢵⢝⢵⢽⣽⢽⣽⢽⣽⢽⢵⢽⢵⢝⢵⢕⢵⢕⢵⢕⢵⢽⢵⢽⢵⢝⢵⢕⢵⢕⢵⢝⢵⢽⢵⢽⣽⢽⣽⢽⣵⢽⢵⢝⢵⢕⢵⢕⢵⢕⢵⢽⢵⢽⣵⢽⢵⢝⢵⢝⢵⢝⢵⢝⢵
+⣿⣿⣿⣿⣿⣿⣿⣿⣿⣽⣿⣽⣿⣽⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣽⣿⣽⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣽⣿⣽⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣽⣿⣽⣿⣽⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣽⣿⣽⣿⣿
 ```
 
-The picture takes the height the words below it leave, so a small window gets a smaller spider and a very small one
-gets none, and the screen is never taller than the terminal. `roboto spiders` shows the whole family; `--no-spiders`
-turns the pictures off and `NO_COLOR=1` turns the colors off.
+`roboto spiders` shows it in your terminal, and the live view (`roboto watch`) swaps in the spider that is working. `--no-spiders` turns the pictures off, `NO_COLOR=1` the colors.
 
 ## The idea: efficient, and prompt-and-go
 
