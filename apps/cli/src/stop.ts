@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { STATE_DIR, type Out } from "./commands.js";
+import { STATE_DIR, UserError, type Out } from "./commands.js";
 import { instanceView, realPidAlive, type PidAlive } from "./instance.js";
 
 export const STOP_FILE = "STOP";
@@ -19,7 +19,17 @@ export function stopCommand(dir: string, o: { now: boolean }, at: Date, out: Out
       out.line(`not stopping: the lock holds an invalid process id (${v.pid}).`);
       return;
     }
-    kill(v.pid, "SIGTERM");
+    try {
+      kill(v.pid, "SIGTERM");
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException | undefined)?.code;
+      if (code === "ESRCH") {
+        out.line(`Roboto (pid ${v.pid}) was already gone.`);
+        return;
+      }
+      if (code === "EPERM") throw new UserError(`cannot stop Roboto (pid ${v.pid}): the process belongs to another user.`);
+      throw e;
+    }
     out.line(`stopping Roboto (pid ${v.pid}) now. The task it was on is left for the next run.`);
     return;
   }
