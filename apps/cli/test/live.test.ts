@@ -211,6 +211,32 @@ describe("roboto stop --now", () => {
     }
     expect(calls).toEqual([]);
   });
+  const held = () => {
+    const dir = project();
+    const lock = join(dir, ".roboto");
+    execFileSync("mkdir", ["-p", lock]);
+    writeFileSync(join(lock, "instance.lock"), JSON.stringify({ pid: 4242, startedAt: NOW().toISOString(), heartbeatAt: NOW().toISOString() }));
+    return dir;
+  };
+  const failing = (code: string) => () => {
+    throw Object.assign(new Error(`kill ${code}`), { code });
+  };
+  it("reports a process that is already gone (ESRCH) without throwing", () => {
+    const s = sink();
+    expect(() => stopCommand(held(), { now: true }, NOW(), s.out, () => true, failing("ESRCH"))).not.toThrow();
+    expect(s.text()).toContain("Roboto (pid 4242) was already gone.");
+    expect(s.text()).not.toContain("stopping");
+  });
+  it("refuses with a UserError when the process belongs to another user (EPERM)", () => {
+    const s = sink();
+    const dir = held();
+    expect(() => stopCommand(dir, { now: true }, NOW(), s.out, () => true, failing("EPERM"))).toThrow(UserError);
+    expect(() => stopCommand(dir, { now: true }, NOW(), s.out, () => true, failing("EPERM"))).toThrow(/another user/);
+    expect(s.text()).not.toContain("stopping");
+  });
+  it("rethrows any other kill error", () => {
+    expect(() => stopCommand(held(), { now: true }, NOW(), sink().out, () => true, failing("EIO"))).toThrow(/EIO/);
+  });
 });
 
 describe("roboto run --watch keeps Roboto running when you leave", () => {
