@@ -35,7 +35,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   message (by message reference) answers it through `answerDecision`; Roboto confirms in the channel. Unanswered
   decisions are re-posted once after `notify.remind_minutes` (default 120) and then left open. Test with the
   existing fake Discord fetch: numbers, free text, replies from strangers ignored, double replies.
-- [ ] H4 Agents can ask the owner: an in-process `ask_owner` MCP tool (after: H1, M1)
+- [x] H4 Agents can ask the owner: an in-process `ask_owner` MCP tool (after: H1, M1)
   Give the executor and planner roles an SDK in-process MCP server (use createSdkMcpServer from the Agent SDK;
   read the types in node_modules/@anthropic-ai/claude-agent-sdk/sdk.d.ts first) with one tool,
   `ask_owner({question, options?})`. It creates a decision (H1), notifies through every channel (terminal and
