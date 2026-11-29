@@ -106,6 +106,43 @@ describe("roboto decide", () => {
   });
 });
 
+describe("what an answer did", () => {
+  const lines = (s: string) => s.trim().split("\n");
+
+  it("widen scope names the patch and says the task stays [!]", async () => {
+    const r = await runIn(setup(), ["d1", "1"]);
+    expect(lines(r.out)[1]).toContain(".roboto/decisions/d1.patch");
+    expect(lines(r.out)[1]).toContain("stays [!] until you edit the guard in roboto.toml");
+  });
+
+  it("skip, reword, retry and free text say what happened to the task", async () => {
+    expect((await runIn(setup(), ["d1", "2"])).out).toContain("T1 skipped: marked [!]");
+    expect((await runIn(setup(), ["d1", "3"])).out).toContain("T1 marked [!]: reword it");
+    expect((await runIn(setup("review_block"), ["d1", "1"])).out).toContain("T1 reopened: marked [ ]");
+    expect((await runIn(setup(), ["d1", "0 hi"])).out).toContain("T1 reopened: marked [ ]");
+    expect((await runIn(setup("guard", { authNeeded: true }), ["d1", "1"])).out).toContain("T1 reopened");
+  });
+
+  it("raise cap and wait for UTC say the backlog is unchanged", async () => {
+    expect((await runIn(setup("budget_step"), ["d1", "1"])).out).toContain("nothing changed in the backlog. Raise the cap");
+    expect((await runIn(setup("budget_day"), ["d1", "2"])).out).toContain("nothing changed in the backlog. The run can continue after 00:00 UTC");
+  });
+
+  it("does not claim a change when the task is not in the backlog", async () => {
+    const dir = setup();
+    writeFileSync(join(dir, "backlog.md"), "- [ ] T2 Second\n");
+    const r = await runIn(dir, ["d1", "2"]);
+    expect(r.out).toContain("nothing changed in the backlog: the task was not found");
+    expect(r.out).not.toContain("skipped");
+  });
+
+  it("never prints only the label", async () => {
+    for (const [code, n] of [["guard", "1"], ["guard", "2"], ["guard", "3"], ["review_block", "1"], ["budget_day", "1"], ["budget_day", "2"]] as const) {
+      expect(lines((await runIn(setup(code), ["d1", n])).out).length).toBeGreaterThanOrEqual(2);
+    }
+  });
+});
+
 /** Runs with `dir` as the working folder, since `decide <id> <answer>` looks in the current folder. */
 async function runIn(dir: string, args: string[]) {
   const out: string[] = [];
