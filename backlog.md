@@ -153,7 +153,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   stated model, and the report of tokens and dollars per passing task. Do not write any result into the README
   until a real run produced it.
 - [x] S18 The planner: no backlog, Roboto writes one
-- [ ] D1 `roboto down` stops running instances
+- [x] D1 `roboto down` stops running instances
   Add `roboto down [dir]` in `apps/cli`. It reads instances with `readInstances(home)` (no pruning). With a folder it stops that workspace's instance. With `--all` it stops every instance on the machine. It sends SIGTERM to the pid after `alive` confirms the process exists, and it prints what it stopped. `home`, `alive` and `kill` are injected as in `up`. Add `apps/cli/test/down.test.ts` with a temp `ROBOTO_HOME`, a fake `kill` and a fake `alive`. Cover three cases: one folder, `--all`, and no instance running. Done when `pnpm typecheck && pnpm test` passes.
 - [ ] D2 Register `down` in the help and the command table (after: D1)
   List `down` in the `--help` output and in the README command table. Add a test in `cli.test.ts` that the help text contains `down`. Done when `pnpm typecheck && pnpm test && pnpm build` passes.
