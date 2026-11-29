@@ -127,8 +127,8 @@ export function readInstances(home: string, onSkip?: (file: string, reason: stri
   for (const name of names.sort()) {
     try {
       const e = JSON.parse(readFileSync(join(instancesDir(home), name), "utf8")) as Partial<InstanceEntry> | null;
-      if (e && typeof e === "object" && typeof e.path === "string" && typeof e.heartbeat === "string") all.push(e as InstanceEntry);
-      else onSkip?.(name, "missing path or heartbeat");
+      if (e && typeof e === "object" && typeof e.path === "string" && typeof e.heartbeat === "string" && Number.isInteger(e.pid) && e.pid! > 0) all.push(e as InstanceEntry);
+      else onSkip?.(name, "missing path, heartbeat or a positive pid");
     } catch (err) {
       onSkip?.(name, err instanceof Error ? err.message : String(err));
     }
@@ -153,7 +153,7 @@ export function listInstances(home: string, alive: PidAlive): InstanceEntry[] {
     } catch {
       e = null;
     }
-    const ok = e !== null && typeof e === "object" && typeof e.path === "string" && Number.isInteger(e.pid) && typeof e.started === "string" && typeof e.heartbeat === "string";
+    const ok = e !== null && typeof e === "object" && typeof e.path === "string" && Number.isInteger(e.pid) && e.pid! > 0 && typeof e.started === "string" && typeof e.heartbeat === "string";
     if (ok && alive(e!.pid!)) live.push(e as InstanceEntry);
     else
       try {

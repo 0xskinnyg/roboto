@@ -14,6 +14,11 @@ export function stopCommand(dir: string, o: { now: boolean }, at: Date, out: Out
     return;
   }
   if (o.now) {
+    // pid 0 or -1 would signal a whole process group or every process the user owns.
+    if (!Number.isInteger(v.pid) || v.pid < 1) {
+      out.line(`not stopping: the lock holds an invalid process id (${v.pid}).`);
+      return;
+    }
     kill(v.pid, "SIGTERM");
     out.line(`stopping Roboto (pid ${v.pid}) now. The task it was on is left for the next run.`);
     return;

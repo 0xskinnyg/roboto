@@ -28,4 +28,9 @@ describe("lock file", () => {
     expect(parseLock(renderLock(i))).toEqual(i);
     for (const bad of ["", "{", "[]", '{"pid":"x"}', '{"pid":1}']) expect(parseLock(bad)).toBeNull();
   });
+  it("refuses a process id that is not a positive integer", () => {
+    const at = "2026-11-27T11:59:45Z";
+    for (const pid of [0, -1, 1.5]) expect(parseLock(JSON.stringify({ pid, startedAt: at, heartbeatAt: at }))).toBeNull();
+    expect(parseLock(JSON.stringify({ pid: 1, startedAt: at, heartbeatAt: at }))?.pid).toBe(1);
+  });
 });

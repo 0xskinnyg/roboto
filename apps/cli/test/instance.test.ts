@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DemoAgent } from "../src/demo-agent.js";
-import { acquireLock, instanceView } from "../src/instance.js";
+import { acquireLock, instanceView, readInstances, registerInstance } from "../src/instance.js";
 import { run, type Env } from "../src/main.js";
 import { runCommand } from "../src/run.js";
 
@@ -155,5 +155,17 @@ describe("roboto status says whether Roboto is running", () => {
     const h = harness(false);
     await run(["status", dir], h.io);
     expect(h.text()).toContain("Roboto plans one from the repository");
+  });
+});
+
+describe("readInstances", () => {
+  it("skips an entry whose pid is not a positive integer", () => {
+    const home = mkdtempSync(join(tmpdir(), "roboto-home-"));
+    const at = NOW.toISOString();
+    registerInstance(home, { path: "/w/ok", pid: 7, started: at, heartbeat: at });
+    for (const [i, pid] of [-1, 0, 1.5].entries()) registerInstance(home, { path: `/w/bad${i}`, pid, started: at, heartbeat: at });
+    const skipped: string[] = [];
+    expect(readInstances(home, (f) => skipped.push(f)).map((e) => e.pid)).toEqual([7]);
+    expect(skipped).toHaveLength(3);
   });
 });
