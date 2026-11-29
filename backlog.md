@@ -10,6 +10,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 
 ## Next
 - [ ] ASK-6 Jira as its own worker, separate from Roboto's core (this replaces ASK-5's design; do it before ASK-5): a backlogWorker in its own package that syncs backlog.md and Jira in real time. On start with a full backlog and no tickets it creates a ticket for every task. When the backlog changes it creates or updates tickets and moves their status. Core only sees backlog.md. Access via Atlassian's MCP server, token in secrets.env. Fake Jira in tests.
+  Roboto: first piece merged. Still to do: The CLI wiring to start the worker and roboto jira setup. Removing the Jira mapping from core so core only sees backlog.md.
   Roboto: first piece merged. Still to do: The real fs.watch adapter and the initial sync on start at the CLI edge. The CLI wiring to start the worker, plus roboto jira setup. Removing the Jira mapping from core so core only sees backlog.md.
   Roboto: first piece merged. Still to do: The Atlassian MCP-backed JiraClient (token read from secrets.env). The CLI wiring to start the worker, plus roboto jira setup. The real file watcher (fs.watch) adapter at the CLI edge. Removing the Jira mapping from core so core only sees backlog.md.
   Roboto: first piece merged. Still to do: The Atlassian MCP-backed JiraClient (token read from secrets.env); the real-time watch of backlog.md and the initial sync on start; the CLI wiring to start the worker and roboto jira setup; and removing the Jira mapping from core so core only sees backlog.md.
