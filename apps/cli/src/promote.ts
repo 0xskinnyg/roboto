@@ -1,4 +1,4 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { realSh, type Sh } from "./self.js";
@@ -17,6 +17,7 @@ export function pointCommandAt(link: string, runner: string): boolean {
     if (!lstatSync(link).isSymbolicLink()) return false;
     const entry = entryOf(runner);
     if (!existsSync(entry)) return false;
+    chmodSync(entry, 0o755); // a copy of the build loses its executable bit, and the shell then says "permission denied"
     const tmp = `${link}.${process.pid}.tmp`;
     rmSync(tmp, { force: true });
     symlinkSync(entry, tmp);
@@ -74,6 +75,7 @@ export function promote(o: PromoteOptions): PromoteResult {
   const modules = sh("npm", ["install", "--omit=dev", "--no-audit", "--no-fund", "--silent"], next);
   if (modules.code !== 0) return fail("npm", modules.out);
 
+  chmodSync(entryOf(next), 0o755);
   // Prove the new build starts and can read this repository before it replaces anything.
   const v = sh("node", [entryOf(next), "--version"], next);
   if (v.code !== 0 || v.out.trim() === "") return fail("verify", v.out || "the new build printed no version");

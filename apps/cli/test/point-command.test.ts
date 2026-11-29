@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, mkdtempSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, statSync, mkdirSync, mkdtempSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -21,6 +21,13 @@ describe("the roboto command follows the promoted runner", () => {
     symlinkSync(w.old, w.link);
     expect(pointCommandAt(w.link, w.runner)).toBe(true);
     expect(readlinkSync(w.link)).toBe(entryOf(w.runner));
+  });
+
+  it("makes the runner's entry executable, so the command can run", () => {
+    const w = world();
+    symlinkSync(w.old, w.link);
+    pointCommandAt(w.link, w.runner);
+    expect(statSync(entryOf(w.runner)).mode & 0o111).not.toBe(0);
   });
 
   it("leaves a real file alone", () => {
