@@ -7,7 +7,7 @@ export interface NewTicket {
   status: JiraState;
 }
 
-/** What the worker needs from Jira. The real one talks to Atlassian's MCP server; tests use the fake. */
+/** What the worker needs from Jira. The real one talks to Jira Cloud REST API; tests use the fake. */
 export interface JiraClient {
   listTickets(): Promise<Ticket[]>;
   createTicket(input: NewTicket): Promise<Ticket>;

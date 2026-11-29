@@ -5,4 +5,4 @@ export * from "./fake-jira.js";
 export * from "./sync.js";
 export * from "./diff.js";
 export * from "./worker.js";
-export * from "./mcp-jira.js";
+export * from "./rest-client.js";

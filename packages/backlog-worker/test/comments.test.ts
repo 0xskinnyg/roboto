@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FakeJira, MCP_TOOLS, commentFor, createMcpJiraClient, type CallTool } from "../src/index.js";
+import { FakeJira, commentFor } from "../src/index.js";
 
 describe("commentFor", () => {
   it("started", () => {
@@ -22,11 +22,5 @@ describe("addComment", () => {
     await f.addComment("P-1", "two");
     expect(f.comments["P-1"]).toEqual(["one", "two"]);
     await expect(f.addComment("P-9", "x")).rejects.toThrow(/no such ticket/);
-  });
-  it("mcp calls the comment tool", async () => {
-    const calls: { name: string; args: Record<string, unknown> }[] = [];
-    const callTool: CallTool = async (name, args) => (calls.push({ name, args }), {});
-    await createMcpJiraClient({ callTool, project: "P" }).addComment("P-1", "hi");
-    expect(calls).toEqual([{ name: MCP_TOOLS.comment, args: { issueIdOrKey: "P-1", commentBody: "hi" } }]);
   });
 });
