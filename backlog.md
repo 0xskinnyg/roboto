@@ -53,7 +53,8 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   and adds `mcp__<name>__<tool>` entries to `allowedTools` for the role. Servers that fail to start are reported
   in `roboto doctor` and never stop a run. Unit-test the options for http and stdio, allow-lists, role filtering,
   and a missing environment variable.
-- [ ] M2 Vercel: knowledge and deploys (after: M1, H1)
+- [!] M2 Vercel: knowledge and deploys (after: M1, H1)
+  Roboto: it was not approved after 3 rounds. Last feedback: 1. Add the "Vercel knowledge" paragraph to `agents/executor.md`, before "End with a report". Use the executor's proposed wording: run `npx vercel@latest docs search|inspect` and `kb search|inspect` before changing CI/CD or deploy config, and run no other Vercel command because Roboto does the deploys. This needs someone with write scope on `agents/`, such as the orchestrator or the owner. 2. Add a short note to `README.md` or `docs/` listing the allowed commands and saying the guard denies every other Vercel command. Do not touch `SPEC.md` or `docs/DECISIONS.md`. 3. Check whether `agents/observer.md` needs a matching line. The allow-list patterns are role-based in code, so it probably doesn't. 4. Pass the M2b and M2c split to the owner. Part 1 is complete only once items 1 and 2 are in. (branch roboto/m2-vercel-knowledge-and-deploys-11290342)
   1. Knowledge: let the executor and observer run `npx vercel@latest docs search *`, `docs inspect *`, `kb search *`
   and `kb inspect *` (no login needed) and add a short section to the executor prompt telling it to use them before
   changing CI/CD or deploy configuration. Nothing else from the Vercel CLI is allowed to agents.
