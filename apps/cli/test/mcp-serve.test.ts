@@ -44,6 +44,17 @@ describe("roboto mcp serve", () => {
     expect(r[1].result.tools.map((t: { name: string }) => t.name)).toEqual(["status", "tasks", "ask", "answer_decision"]);
   });
 
+  it("docs/MCP.md lists exactly the tools the server has", async () => {
+    const r = await talk(setup(true), [{ method: "tools/list" }]);
+    const real: string[] = r[0].result.tools.map((t: { name: string }) => t.name);
+    const doc = readFileSync(join(import.meta.dirname, "..", "..", "..", "docs", "MCP.md"), "utf8");
+    const section = /^## Tools\s*$([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(doc)?.[1];
+    expect(section, 'docs/MCP.md needs a "## Tools" section').toBeDefined();
+    const documented = [...section!.matchAll(/^- `([A-Za-z0-9_]+)`/gm)].map((m) => m[1]!);
+    for (const name of real) expect(documented, `docs/MCP.md does not mention tool ${name}`).toContain(name);
+    for (const name of documented) expect(real, `docs/MCP.md names ${name}, which is not a tool`).toContain(name);
+  });
+
   it("status and tasks show the project and the open questions", async () => {
     const r = await talk(setup(true), [call("status"), call("tasks")]);
     expect(text(r[0])).toContain("```");
