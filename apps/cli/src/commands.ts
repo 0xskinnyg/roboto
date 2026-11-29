@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ConfigError, DEFAULT_CONFIG_TOML, parseConfig, type RobotoConfig } from "@roboto/shared";
-import { listInstances, readInstances, type PidAlive } from "./instance.js";
+import { readInstances, type PidAlive } from "./instance.js";
 import { SPIDER_TINY } from "./spiders.js";
 
 export const CONFIG_FILE = "roboto.toml";
@@ -61,14 +61,16 @@ export function init(target: string, out: Out): void {
   out.line("   next: edit the [checks] commands, then `roboto status`.");
 }
 
-/** roboto ps: the live instances of Roboto on this machine, one line each. */
+/**
+ * roboto ps: the live instances of Roboto on this machine, one line each.
+ * Reads the registry without pruning it, so an unreadable file is kept and named in a last line.
+ */
 export function ps(home: string, alive: PidAlive, out: Out): void {
-  const all = listInstances(home, alive);
-  if (all.length === 0) {
-    out.line("no instances running.");
-    return;
-  }
+  const skipped: string[] = [];
+  const all = readInstances(home, (file) => skipped.push(file)).filter((i) => Number.isInteger(i.pid) && alive(i.pid));
+  if (all.length === 0) out.line("no instances running.");
   for (const i of all) out.line(`${i.path}  pid ${i.pid}  task ${i.task || "-"}  today $${(i.spentUsd ?? 0).toFixed(2)}`);
+  if (skipped.length > 0) out.line(`skipped ${skipped.length} unreadable instance files: ${skipped.join(", ")}`);
 }
 
 /**
