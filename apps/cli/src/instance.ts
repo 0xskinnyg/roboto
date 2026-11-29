@@ -112,8 +112,11 @@ export function unregisterInstance(home: string, path: string, pid: number): voi
   }
 }
 
-/** Every entry in the registry, read-only: damaged ones are skipped and nothing is removed. Best-effort, [] on failure. */
-export function readInstances(home: string): InstanceEntry[] {
+/**
+ * Every entry in the registry, read-only: damaged ones are skipped and nothing is removed. Best-effort, [] on failure.
+ * Each skipped file is reported through `onSkip(file name, reason)`, so callers can say the count may be low.
+ */
+export function readInstances(home: string, onSkip?: (file: string, reason: string) => void): InstanceEntry[] {
   let names: string[];
   try {
     names = readdirSync(instancesDir(home)).filter((n) => n.endsWith(".json"));
@@ -125,8 +128,9 @@ export function readInstances(home: string): InstanceEntry[] {
     try {
       const e = JSON.parse(readFileSync(join(instancesDir(home), name), "utf8")) as Partial<InstanceEntry> | null;
       if (e && typeof e === "object" && typeof e.path === "string" && typeof e.heartbeat === "string") all.push(e as InstanceEntry);
-    } catch {
-      /* damaged: skip */
+      else onSkip?.(name, "missing path or heartbeat");
+    } catch (err) {
+      onSkip?.(name, err instanceof Error ? err.message : String(err));
     }
   }
   return all;
