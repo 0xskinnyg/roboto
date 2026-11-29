@@ -34,9 +34,13 @@ export class DiscordBot implements Notifier {
   async send(m: Message) {
     await this.say(text(m));
   }
-  async say(content: string) {
-    const r = await this.fetch(`${DISCORD_API}/channels/${this.channelId}/messages`, { method: "POST", headers: discordHeaders(this.token), body: discordBody(content) });
+  /** Posts `content`; returns the new message's id when Discord gives one. `replyTo` makes it a reply. */
+  async say(content: string, replyTo?: string): Promise<string | undefined> {
+    const body = replyTo ? JSON.stringify({ ...JSON.parse(discordBody(content)), message_reference: { message_id: replyTo, fail_if_not_exists: false } }) : discordBody(content);
+    const r = await this.fetch(`${DISCORD_API}/channels/${this.channelId}/messages`, { method: "POST", headers: discordHeaders(this.token), body });
     if (!r.ok) throw new Error(`Discord answered ${r.status}`);
+    const sent = (await r.json().catch(() => undefined)) as { id?: unknown } | undefined;
+    return typeof sent?.id === "string" ? sent.id : undefined;
   }
 }
 

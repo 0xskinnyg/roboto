@@ -1,11 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { parseBacklog, ready } from "@roboto/core";
+import { formatDiscordDecision, parseBacklog, ready } from "@roboto/core";
 import { DISCORD_API, DiscordBot, discordHeaders, type Fetch } from "./channels.js";
 import { STATE_DIR, loadConfig } from "./commands.js";
 import { status } from "./status.js";
 import { appendInbox } from "./inbox.js";
 import { pause, resume } from "./pause.js";
+import { answerDecision, listAll, listOpen, saveDecision } from "./decisions.js";
 
 export const HELP = [
   "`!status`  budget, last step, roles",
@@ -64,6 +65,8 @@ export interface DiscordMessage {
   id: string;
   content: string;
   author: { id: string; bot?: boolean };
+  /** Set when the message is a reply. */
+  message_reference?: { message_id?: string };
 }
 
 export interface PollDeps extends ControlDeps {
@@ -89,6 +92,18 @@ export async function pollOnce(d: PollDeps): Promise<number> {
     if (!Array.isArray(body)) throw new Error("Discord answered with something other than a list of messages");
     return body as DiscordMessage[];
   };
+  const bot = new DiscordBot(d.token, d.channelId, d.fetch);
+  // Each open decision is posted once; its message id is kept so a reply to it can be matched.
+  for (const dec of listOpen(d.dir)) {
+    if (dec.discordMessageId) continue;
+    try {
+      const id = await bot.say(formatDiscordDecision(dec));
+      if (id) saveDecision(d.dir, { ...dec, discordMessageId: id });
+      d.log?.("discord: posted a decision");
+    } catch (e) {
+      d.onError(e);
+    }
+  }
   const file = cursorFile(d.dir);
   mkdirSync(dirname(file), { recursive: true });
 
@@ -100,7 +115,6 @@ export async function pollOnce(d: PollDeps): Promise<number> {
   }
   const cursor = readFileSync(file, "utf8").trim() || "0";
   const fresh = (await get(`after=${cursor}&limit=50`)).sort((a, b) => (newer(a.id, b.id) ? 1 : -1));
-  const bot = new DiscordBot(d.token, d.channelId, d.fetch);
   let ran = 0;
   for (const msg of fresh) {
     // At most once: the cursor moves before the command runs, so a crash never repeats `!pause` or `!ask`.
@@ -111,7 +125,25 @@ export async function pollOnce(d: PollDeps): Promise<number> {
     d.log?.(`discord: message from ${msg.author.id}, ${msg.content.length} characters, ${allowed ? "allowed" : "NOT in allowed_user_ids, ignored"}, ${isCommand ? "a command" : msg.content.length === 0 ? "EMPTY (is Message Content Intent on?)" : "not a command"}`);
     if (!allowed) continue;
     let reply: string | null;
+    const target = msg.message_reference?.message_id;
+    const asked = target ? listAll(d.dir).find((x) => x.discordMessageId === target) : undefined;
     try {
+      if (asked) {
+        // A reply to a posted decision answers it. A second reply changes nothing.
+        if (asked.status !== "open") reply = `Decision ${asked.id} is already ${asked.status}.`;
+        else {
+          const done = answerDecision(d.dir, asked.id, msg.content, `discord:${msg.author.id}`, d.now());
+          reply = `Answered ${done.id}: ${done.answer?.text ?? done.options.find((o) => o.key === done.answer?.choice)?.label}`;
+        }
+        ran++;
+        try {
+          await bot.say(reply, msg.id);
+          d.log?.("discord: answered a decision");
+        } catch (e) {
+          d.onError(e);
+        }
+        continue;
+      }
       reply = handleCommand(msg.content, d);
     } catch (e) {
       reply = `That failed: ${e instanceof Error ? e.message : String(e)}`;

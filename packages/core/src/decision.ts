@@ -120,3 +120,10 @@ export function applyAnswer(d: Decision, input: string): Answer {
   const text = raw.replace(/^0\s+/, "").trim();
   return { option: other, text };
 }
+
+/** An open question as a Discord message: numbered choices, and how to answer by replying to it. */
+export function formatDiscordDecision(d: Decision): string {
+  const lines = [`**${d.question}**`, ...numbered(d).map((o, i) => `${i + 1}) ${o.label}`), "0) Other: type a message to Roboto"];
+  lines.push("", "Reply to this message with a number, or with any text for Other.");
+  return lines.join("\n");
+}

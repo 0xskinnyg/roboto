@@ -9,6 +9,8 @@ const DIR = "decisions";
 
 /** A decision as stored: the question, and once answered, who answered and how. */
 export interface StoredDecision extends Decision {
+  /** The Discord message that asked it, so a reply to that message answers it. */
+  discordMessageId?: string;
   answer?: { by: string; at: string; choice: string; action: string; text?: string };
 }
 
@@ -39,6 +41,17 @@ export function listOpen(dir: string): StoredDecision[] {
     .filter((f) => f.endsWith(".json"))
     .map((f) => readDecision(dir, f.slice(0, -5)))
     .filter((x): x is StoredDecision => x !== undefined && x.status === "open")
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/** Every decision, answered or not, oldest first. */
+export function listAll(dir: string): StoredDecision[] {
+  const d = folder(dir);
+  if (!existsSync(d)) return [];
+  return readdirSync(d)
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => readDecision(dir, f.slice(0, -5)))
+    .filter((x): x is StoredDecision => x !== undefined)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 

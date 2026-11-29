@@ -1,6 +1,6 @@
 import { STOP_CODES, type StopCode } from "@roboto/shared";
 import { describe, expect, it } from "vitest";
-import { AnswerError, applyAnswer, decisionFor, formatDecision } from "../src/index.js";
+import { AnswerError, applyAnswer, decisionFor, formatDecision, formatDiscordDecision } from "../src/index.js";
 
 const now = new Date("2026-11-28T12:00:00Z");
 const stop = (code: StopCode, task: string | undefined = "H1") => ({ code, message: "Msg.", task });
@@ -80,5 +80,16 @@ describe("formatDecision and applyAnswer", () => {
     expect(() => applyAnswer(d, "9")).toThrow(AnswerError);
     expect(() => applyAnswer(d, "0")).toThrow(AnswerError);
     expect(() => applyAnswer(d, "  ")).toThrow(AnswerError);
+  });
+});
+
+describe("formatDiscordDecision", () => {
+  it("lists the numbered choices and says how to reply", () => {
+    const t = formatDiscordDecision(decisionFor(stop("guard"), ctx)!);
+    expect(t).toContain("1) Show me the change");
+    expect(t).toContain("3) Reword the task");
+    expect(t).toContain("0) Other");
+    expect(t).toContain("Reply to this message with a number, or with any text for Other.");
+    expect(t).not.toContain("roboto decide");
   });
 });
