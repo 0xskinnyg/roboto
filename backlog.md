@@ -160,5 +160,5 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   List `down` in the `--help` output and in the README command table. Add a test in `cli.test.ts` that the help text contains `down`. Done when `pnpm typecheck && pnpm test && pnpm build` passes.
 - [x] D3 Bring the README status up to date
   The Status paragraph still says `roboto up`, the machine cap and the MCP server are not built. Rewrite it to match the milestones that are done (M3 rails, `up`, the machine cap, decisions, `ask_owner`, `mcp serve`). The only items left under "Not built yet" are the REST API, the benchmark results and the daemon, if the daemon is still unbuilt. Change no other section. Done when the README has no claim that contradicts the code. Check this against `apps/cli/src/main.ts` commands, and run `pnpm build`.
-- [ ] D4 Test that docs/MCP.md matches the real tool list (after: D1)
+- [x] D4 Test that docs/MCP.md matches the real tool list (after: D1)
   Add a test in `apps/cli/test/mcp-serve.test.ts`. It reads the tool names from the MCP server and checks that each one appears in `docs/MCP.md`. It also checks the reverse: every tool named in the doc exists. If the doc is out of date, the only file to change is `docs/MCP.md`. Done when the test passes with `pnpm test`.
