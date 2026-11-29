@@ -55,6 +55,27 @@ export function listAll(dir: string): StoredDecision[] {
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
+/** Decision files that cannot be read as a decision, with the reason. Read-only; a missing folder gives none. */
+export function damagedDecisions(dir: string): { file: string; reason: string }[] {
+  const d = folder(dir);
+  if (!existsSync(d)) return [];
+  const bad: { file: string; reason: string }[] = [];
+  for (const f of readdirSync(d).filter((n) => n.endsWith(".json")).sort()) {
+    try {
+      const v: unknown = JSON.parse(readFileSync(join(d, f), "utf8"));
+      if (typeof v !== "object" || v === null || Array.isArray(v)) {
+        bad.push({ file: f, reason: "not a JSON object" });
+        continue;
+      }
+      const missing = ["id", "status", "createdAt"].find((k) => typeof (v as Record<string, unknown>)[k] !== "string");
+      if (missing) bad.push({ file: f, reason: `missing field ${missing}` });
+    } catch (e) {
+      bad.push({ file: f, reason: (e as Error).message });
+    }
+  }
+  return bad;
+}
+
 /** What the answer does to the task in the backlog; undefined leaves it alone. */
 function backlogChange(action: string, text: string | undefined): { status: TaskStatus; note: string } | undefined {
   switch (action) {
@@ -111,18 +132,24 @@ export function answerDecision(dir: string, id: string, input: string, who: stri
 
 /** `roboto decide [dir]` lists open questions; `roboto decide <id> <answer>` answers one. */
 export function decideCommand(dir: string, id: string | undefined, answer: string | undefined, who: string, now: Date, out: Out): void {
+  const warn = () => {
+    for (const b of damagedDecisions(dir)) out.line(`warning: damaged decision file ${b.file}: ${b.reason}`);
+  };
   if (id !== undefined && answer !== undefined) {
+    warn();
     const d = answerDecision(dir, id, answer, who, now);
     out.line(`answered ${d.id}: ${d.answer?.text ?? d.options.find((o) => o.key === d.answer?.choice)?.label}`);
     return;
   }
   if (id !== undefined) {
+    warn();
     const d = readDecision(dir, id);
     if (!d) throw new UserError(`no decision ${id}`);
     out.line(d.status === "open" ? formatDecision(d) : `decision ${id} is already ${d.status}`);
     return;
   }
   const open = listOpen(dir);
+  warn();
   if (!open.length) out.line("no open decisions.");
   for (const d of open) out.line(formatDecision(d) + "\n");
 }
