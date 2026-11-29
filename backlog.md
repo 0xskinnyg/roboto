@@ -1,5 +1,8 @@
 # Roboto backlog
 
+> Goal: Finish the remaining unblocked parts of the spec: a way to stop instances (`roboto down`), a README that matches what is built, and a checked doc for the MCP/Hermes setup. The tasks that need a person (M2, S11) stay on hold.
+> (Roboto plans toward this. Edit it to steer.)
+
 Roboto reads this file, in order, to decide what to build next. One task per line:
 `- [ ]` open, `- [x]` done, `- [!]` needs a person. `(after: X)` waits for task X.
 The executor never edits this file; Roboto marks tasks done itself. Add tasks at the bottom or the top
@@ -150,3 +153,11 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   stated model, and the report of tokens and dollars per passing task. Do not write any result into the README
   until a real run produced it.
 - [x] S18 The planner: no backlog, Roboto writes one
+- [ ] D1 `roboto down` stops running instances
+  Add `roboto down [dir]` in `apps/cli`. It reads instances with `readInstances(home)` (no pruning). With a folder it stops that workspace's instance. With `--all` it stops every instance on the machine. It sends SIGTERM to the pid after `alive` confirms the process exists, and it prints what it stopped. `home`, `alive` and `kill` are injected as in `up`. Add `apps/cli/test/down.test.ts` with a temp `ROBOTO_HOME`, a fake `kill` and a fake `alive`. Cover three cases: one folder, `--all`, and no instance running. Done when `pnpm typecheck && pnpm test` passes.
+- [ ] D2 Register `down` in the help and the command table (after: D1)
+  List `down` in the `--help` output and in the README command table. Add a test in `cli.test.ts` that the help text contains `down`. Done when `pnpm typecheck && pnpm test && pnpm build` passes.
+- [ ] D3 Bring the README status up to date
+  The Status paragraph still says `roboto up`, the machine cap and the MCP server are not built. Rewrite it to match the milestones that are done (M3 rails, `up`, the machine cap, decisions, `ask_owner`, `mcp serve`). The only items left under "Not built yet" are the REST API, the benchmark results and the daemon, if the daemon is still unbuilt. Change no other section. Done when the README has no claim that contradicts the code. Check this against `apps/cli/src/main.ts` commands, and run `pnpm build`.
+- [ ] D4 Test that docs/MCP.md matches the real tool list (after: D1)
+  Add a test in `apps/cli/test/mcp-serve.test.ts`. It reads the tool names from the MCP server and checks that each one appears in `docs/MCP.md`. It also checks the reverse: every tool named in the doc exists. If the doc is out of date, the only file to change is `docs/MCP.md`. Done when the test passes with `pnpm test`.
