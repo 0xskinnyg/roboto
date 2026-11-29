@@ -322,6 +322,8 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
       }
       if (stamp() !== seen) reload();
       await applyInbox();
+      // Tickets the Jira worker imported are appended to the backlog; commit them here so the tree is clean for the next task.
+      if (await git.commitIfDirty([cfg.backlog], "chore(backlog): tasks from outside (Jira)", cfg.base_branch)) out.line("  backlog: committed tasks that arrived from outside (Jira)");
       if (existsSync(join(dir, STATE_DIR, PAUSE_FILE))) {
         out.line("paused (roboto resume to continue).");
         if (opts.once) return 0;

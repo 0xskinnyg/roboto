@@ -15,6 +15,8 @@ export interface WorkerDeps {
   debounceMs?: number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
+  /** Look at Jira again this often even when the backlog did not change, so tickets made in Jira arrive by themselves. 0 or unset: never. */
+  pollMs?: number;
   /** Called after each sync pass, and with an error when reading or listing fails. */
   onSync?: (report: SyncReport | { error: string }) => void;
 }
@@ -37,6 +39,8 @@ export function startWorker(deps: WorkerDeps): Worker {
   let last: string | undefined;
   let running: Promise<void> | undefined;
   let again = false;
+  let poll: unknown;
+  const pollMs = deps.pollMs ?? 0;
 
   const pass = async (): Promise<void> => {
     try {
@@ -74,7 +78,18 @@ export function startWorker(deps: WorkerDeps): Worker {
       run();
     }, debounceMs);
   });
+  const arm = (): void => {
+    if (stopped || pollMs <= 0) return;
+    poll = setTimer(() => {
+      poll = undefined;
+      if (stopped) return;
+      last = undefined; // forget what was synced: the point is to look at Jira again
+      run();
+      arm();
+    }, pollMs);
+  };
   run();
+  arm();
 
   return {
     refresh() {
@@ -87,6 +102,8 @@ export function startWorker(deps: WorkerDeps): Worker {
       stopped = true;
       if (timer !== undefined) clearTimer(timer);
       timer = undefined;
+      if (poll !== undefined) clearTimer(poll);
+      poll = undefined;
       unwatch();
     },
     async idle() {

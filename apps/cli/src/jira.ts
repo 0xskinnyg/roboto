@@ -47,6 +47,9 @@ function writeJiraConfig(dir: string, c: JiraConfig): void {
   writeFileSync(jiraFile(dir), JSON.stringify(c, null, 2) + "\n");
 }
 
+/** Jira Cloud pushes changes only to a public web address (webhooks), which a laptop does not have, and has no socket to listen on. So Roboto asks, once a minute: one search call. */
+export const JIRA_POLL_MS = 60_000;
+
 const realFetch: HttpFetch = (url, init) => fetch(url, init) as ReturnType<HttpFetch>;
 const tokenOf = (home: string, env: NodeJS.ProcessEnv): string | undefined => env[JIRA_TOKEN_VAR] || loadSecrets(home)[JIRA_TOKEN_VAR] || undefined;
 const asUserError = (e: unknown): never => {
@@ -220,6 +223,8 @@ export interface StartWorkerDeps {
   watch?: BacklogSyncOptions["watch"];
   readFile?: BacklogSyncOptions["readFile"];
   debounceMs?: number;
+  /** How often to look at Jira for new or changed tickets. Default 60 s; 0 turns the poll off. */
+  pollMs?: number;
 }
 
 /** Starts the Jira worker when Jira is set up and the token is there. Says so in one line either way. Never throws. */
@@ -240,12 +245,14 @@ export function startBacklogWorker(d: StartWorkerDeps): Worker | null {
       client = new JiraRestClient({ ...c, token, fetch: d.fetch ?? realFetch });
     }
     const cfg = loadConfig(resolve(d.dir));
-    d.log(`  … Jira worker on: ${c.project} at ${c.site}`);
+    const pollMs = d.pollMs ?? JIRA_POLL_MS;
+    d.log(`  … Jira worker on: ${c.project} at ${c.site}${pollMs > 0 ? `, looks for new tickets every ${Math.round(pollMs / 1000)} s` : ""}`);
     return startBacklogSync({
       backlogPath: join(resolve(d.dir), cfg.backlog),
       client,
       now: d.now,
       debounceMs: d.debounceMs,
+      pollMs,
       watch: d.watch,
       readFile: d.readFile ?? ((p) => Promise.resolve(existsSync(p) ? readFileSync(p, "utf8") : "")),
       onSync: (r) => d.log("error" in r ? `  … Jira sync failed: ${r.error}` : `  … Jira synced (${JSON.stringify(r)})`),
