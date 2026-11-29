@@ -93,6 +93,15 @@ export class GitCli implements GitPort {
     return r.stdout === "" ? [] : r.stdout.split("\n");
   }
 
+  async restore(path: string, base: string, files: string[], message: string) {
+    const from = must(git(["merge-base", base, "HEAD"], path), "git merge-base").stdout;
+    for (const f of files) {
+      if (git(["cat-file", "-e", `${from}:${f}`], path).code === 0) must(git(["checkout", from, "--", f], path), "git checkout");
+      else git(["rm", "-f", "-q", "--ignore-unmatch", "--", f], path); // the branch added it: take it out again
+    }
+    if (git(["diff", "--cached", "--quiet"], path).code !== 0) must(git(["commit", "-q", "-m", message], path), "git commit");
+  }
+
   async diff(path: string, base: string) {
     return must(git(["diff", `${base}...HEAD`], path), "git diff").stdout;
   }

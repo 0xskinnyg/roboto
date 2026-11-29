@@ -83,7 +83,38 @@ export interface PlanContext {
   checks: readonly string[];
   backlog: string;
   maxTasks?: number;
+  /** Keep improving: audit the project for bugs and gaps instead of stopping when the goal is met. */
+  improve?: boolean;
+  /** What went wrong lately (stops, failed runs), newest first, for the audit to look into. */
+  signals?: readonly string[];
 }
+
+/** The next free `IMP-n` task id: improvement tasks are numbered on from the highest one the backlog has. */
+export function nextImproveKey(backlog: string): string {
+  let max = 0;
+  for (const m of backlog.matchAll(/\bIMP-(\d+)\b/g)) max = Math.max(max, Number(m[1]));
+  return `IMP-${max + 1}`;
+}
+
+const IMPROVE = (c: PlanContext) =>
+  [
+    "",
+    "KEEP IMPROVING. There is no open task, and that is not a reason to stop: Roboto keeps making this project better.",
+    "Audit it like a maintainer and plan what would improve it. Look for, most important first:",
+    "- bugs: wrong behavior you can see in the code, unhandled errors, edge cases, lost data;",
+    "- behavior or guards that have no test;",
+    "- checks that are missing, slow or flaky;",
+    "- TODO and FIXME markers;",
+    "- places where the README or docs and the code disagree;",
+    "- messages that confuse the user;",
+    "- security and dependency risks;",
+    "- the problems listed under \"Recent problems\" below.",
+    "Each task names the file or symptom it comes from (the evidence) and how to tell it is fixed. Prefer real defects over features and polish.",
+    "Never repeat or reopen a task already in the backlog, done or not, and do not plan what a [!] task is waiting for.",
+    `Number the new tasks ${nextImproveKey(c.backlog)}, then the next numbers on.`,
+    "Answer DONE only when a real audit of the code found nothing worth a reviewable change.",
+    c.signals?.length ? `\nRecent problems:\n${c.signals.slice(0, 12).map((x) => `- ${clip(x, 200)}`).join("\n")}` : "",
+  ].join("\n");
 
 export function planPrompt(c: PlanContext): string {
   const max = c.maxTasks ?? MAX_PLAN_TASKS;
@@ -91,6 +122,7 @@ export function planPrompt(c: PlanContext): string {
   return [
     "Plan the next tasks for this repository. There is no open task.",
     `Plan at most ${max} tasks.`,
+    c.improve ? IMPROVE(c) : "",
     c.request ? `\nThe person asked for: ${clip(c.request, 1_000)}\nThe goal comes from this request.` : "",
     goal ? `\nThe backlog already states the goal. Keep it: ${goal}` : "",
     c.checks.length ? `\nThe project's checks are: ${c.checks.join(" && ")}` : "\nThe project defines no checks. Plan the first task so that it can be built and tested, and says how.",

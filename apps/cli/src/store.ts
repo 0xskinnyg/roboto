@@ -81,18 +81,18 @@ export class FileStore {
   }
 
   /** What the planner last decided, and at which commit, so an empty backlog is not planned again for nothing. */
-  lastPlan(): { head: string; done: boolean } | null {
+  lastPlan(): { head: string; done: boolean; at?: string } | null {
     const file = join(this.dir, "last-plan.json");
     if (!existsSync(file)) return null;
     try {
-      const v = JSON.parse(readFileSync(file, "utf8")) as { head?: unknown; done?: unknown };
-      return typeof v.head === "string" && typeof v.done === "boolean" ? { head: v.head, done: v.done } : null;
+      const v = JSON.parse(readFileSync(file, "utf8")) as { head?: unknown; done?: unknown; at?: unknown };
+      return typeof v.head === "string" && typeof v.done === "boolean" ? { head: v.head, done: v.done, ...(typeof v.at === "string" ? { at: v.at } : {}) } : null;
     } catch {
       return null;
     }
   }
 
-  saveLastPlan(p: { head: string; done: boolean }): void {
+  saveLastPlan(p: { head: string; done: boolean; at?: string }): void {
     writeFileSync(this.file("last-plan.json"), JSON.stringify(p) + "\n");
   }
 

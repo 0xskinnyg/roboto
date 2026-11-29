@@ -67,6 +67,11 @@ class Git implements GitPort {
   async changedFiles() {
     return this.changed.length > 1 ? this.changed.shift()! : (this.changed[0] ?? []);
   }
+  restored: { files: string[]; message: string }[] = [];
+  async restore(_p: string, _b: string, files: string[], message: string) {
+    this.restored.push({ files, message });
+    this.changed = [this.changed.at(-1)!.filter((f) => !files.includes(f))];
+  }
   async diff() {
     return "diff --git a/src/a.ts";
   }
@@ -284,13 +289,36 @@ describe("the scope guard", () => {
     expect(w.agent.of("observer")).toHaveLength(0);
     expect(w.git.calls).not.toContain("merge");
     expect(w.git.calls).toContain("remove keep-branch");
-    expect(w.backlog.text).toBe(BACKLOG);
+    expect(w.backlog.text).toContain("- [!] A1 First thing");
+    expect(w.backlog.text).toContain("which Roboto may not edit");
+  });
+
+  it("puts back Roboto's own files the executor edited, and carries on to the merge", async () => {
+    const w = world({ dispatcher: [DISPATCH], executor: [{}], observer: [APPROVE] });
+    w.git.changed = [["src/a.ts", "backlog.md", ".roboto/x.json"]];
+    const out = await runOnce(w.deps);
+    expect(out.kind).toBe("merged");
+    expect(w.git.restored).toEqual([{ files: ["backlog.md", ".roboto/x.json"], message: "chore: leave backlog.md, .roboto/x.json to Roboto" }]);
+    expect(w.git.calls).toContain("merge");
+  });
+
+  it("a protected file that is not Roboto's own is not put back: the task goes to a person", async () => {
+    const w = world({ dispatcher: [DISPATCH], executor: [{}] });
+    w.git.changed = [["src/a.ts", "backlog.md", "SPEC.md"]];
+    const out = stopped(await runOnce(w.deps));
+    expect(out.code).toBe("guard");
+    expect(w.git.restored).toHaveLength(1); // backlog.md was put back first
+    expect(out.message).toContain("SPEC.md");
+    expect(out.message).not.toContain("backlog.md");
+    expect(w.backlog.text).toContain("- [!] A1");
   });
 
   it("protects the configured globs, the backlog, and Roboto's own state, always", async () => {
     for (const bad of ["agents/executor.md", "backlog.md", "roboto.toml", ".roboto/events.jsonl", ".git/config"]) {
       const w = world({ dispatcher: [DISPATCH], executor: [{}] });
       w.git.changed = [[bad]];
+      const g = w.git as unknown as { restore?: unknown };
+      g.restore = undefined; // no way to put it back: that is a guard stop
       expect(stopped(await runOnce(w.deps)).code, bad).toBe("guard");
     }
     const ok = world({ dispatcher: [DISPATCH], observer: [APPROVE] });

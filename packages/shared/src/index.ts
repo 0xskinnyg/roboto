@@ -67,6 +67,12 @@ export const ConfigSchema = z
     tick_seconds: z.number().int().min(0).default(600), // 0: look again right away (never faster than every 5 s)
     max_review_rounds: z.number().int().min(1).max(10).default(3),
     stall_runs: z.number().int().min(1).default(4),
+    /** With nothing open, audit the project for bugs and gaps and add tasks for them, instead of going quiet. */
+    improve: z.boolean().default(true),
+    /** The shortest wait between two audits that found nothing. */
+    improve_pause_minutes: z.number().min(0).default(30),
+    /** The most tasks one audit may add. */
+    improve_tasks: z.number().int().min(1).max(8).default(3),
     /** A step that runs longer than this is aborted, and the run stops with `timeout`. */
     step_timeout_minutes: z.number().positive().default(30),
     /** How long an agent waits for the owner to answer `ask_owner` before it carries on. */
@@ -232,6 +238,9 @@ step_delay_seconds = 0     # no rest between tasks: non-stop. Raise it to go slo
 tick_seconds = 600
 max_review_rounds = 3
 stall_runs = 4
+improve = true            # with nothing to do, audit the project for bugs and gaps and add tasks for them
+improve_pause_minutes = 30 # wait this long between audits that found nothing
+improve_tasks = 3          # the most tasks one audit adds
 step_timeout_minutes = 30  # a step that runs longer is aborted
 
 [budget]

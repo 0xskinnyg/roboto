@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentRunner, StepEventBody, StepRequest, StepResult } from "@roboto/core";
@@ -57,7 +57,35 @@ class Sneaky implements AgentRunner {
   }
 }
 
+/** An executor that does its task and also marks it done in backlog.md, which only Roboto edits. */
+class MarksItselfDone implements AgentRunner {
+  async *run(req: StepRequest): AsyncGenerator<Extract<StepEventBody, { type: "assistant.text" }>, StepResult> {
+    const ok = (text: string): StepResult => ({ outcome: "success", sessionId: "s", numTurns: 1, costUsd: 0.02, text, errors: [] });
+    if (req.role === "dispatcher") return ok("TASK: T1 First task");
+    if (req.role === "executor") {
+      writeFileSync(join(req.cwd, "x.ts"), "export {};\n");
+      writeFileSync(join(req.cwd, "backlog.md"), "# Backlog\n- [x] T1 First task\n- [ ] T2 Second task\n");
+      spawnSync("git", ["add", "-A"], { cwd: req.cwd });
+      spawnSync("git", ["commit", "-q", "-m", "feat: x"], { cwd: req.cwd });
+      return ok("CHANGED: x.ts");
+    }
+    return ok("VERDICT: approve");
+  }
+}
+
 describe("roboto run --once --fake, on a real repository", () => {
+  it("an executor that edits backlog.md has it put back and the task still merges", async () => {
+    const { dir } = project();
+    const h = harness({ runner: new MarksItselfDone() });
+    expect(await run(["run", dir, "--once"], h.io)).toBe(0);
+    expect(h.out()).toContain("which only Roboto changes: putting it back");
+    expect(h.out()).toContain("✓ merged T1");
+    expect(existsSync(join(dir, "x.ts"))).toBe(true);
+    expect(readFileSync(join(dir, "backlog.md"), "utf8")).toContain("- [x] T1 First task"); // Roboto marked it, once
+    expect(git(dir, "log", "--format=%s")).toContain("chore: leave backlog.md to Roboto");
+    expect(git(dir, "status", "--porcelain")).toBe("");
+  });
+
   it("builds the first task in a worktree, merges it, marks it done, and cleans up", async () => {
     const { dir } = project();
     const h = harness();
@@ -118,7 +146,7 @@ describe("roboto run --once --fake, on a real repository", () => {
     expect(h.out()).toContain("SPEC.md");
     expect(readFileSync(join(dir, "SPEC.md"), "utf8")).toBe("spec\n");
     expect(existsSync(join(dir, "x.ts"))).toBe(false);
-    expect(readFileSync(join(dir, "backlog.md"), "utf8")).toContain("- [ ] T1");
+    expect(readFileSync(join(dir, "backlog.md"), "utf8")).toContain("- [!] T1"); // handed to a person, so the loop can go on
     expect(branches(dir).filter((b) => b.startsWith("roboto/"))).toHaveLength(1);
   });
 
@@ -158,7 +186,7 @@ describe("roboto run --once --fake, on a real repository", () => {
   });
 
   it("with nothing open, plans from the repository and builds the plan", async () => {
-    const { dir } = project({ backlog: "# Backlog\n- [x] T1 Done\n" });
+    const { dir } = project({ config: "push_after_merge = false\nimprove = false\n", backlog: "# Backlog\n- [x] T1 Done\n" });
     const h = harness();
     expect(await run(["run", dir, "--once", "--fake"], h.io)).toBe(0);
     expect(h.out()).toContain("planned 1 task toward: Show the demo agent planning its own work.");
@@ -181,7 +209,7 @@ describe("roboto run --once --fake, on a real repository", () => {
   });
 
   it("is idle when the planner says nothing is left, and does not ask again at the same commit", async () => {
-    const { dir } = project({ backlog: "# Backlog\n- [x] D1 Already done\n" });
+    const { dir } = project({ config: "push_after_merge = false\nimprove = false\n", backlog: "# Backlog\n- [x] D1 Already done\n" });
     const first = harness();
     expect(await run(["run", dir, "--once", "--fake"], first.io)).toBe(0);
     expect(first.out()).toContain("idle: the planner found nothing left to do: the demo plan has been carried out");
@@ -223,9 +251,56 @@ describe("roboto run --once --fake, on a real repository", () => {
   });
 });
 
+describe("keep improving", () => {
+  const plannerSteps = (dir: string) => lines(join(dir, ".roboto", "ledger.jsonl")).filter((l) => l.role === "planner").length;
+
+  it("with nothing open it audits the project and adds tasks, committed, then builds them", async () => {
+    const { dir } = project({ backlog: "# Backlog\n- [x] T1 Done\n" });
+    const h = harness();
+    expect(await run(["run", dir, "--once", "--fake"], h.io)).toBe(0);
+    expect(h.out()).toContain("auditing the project for what to improve");
+    expect(h.out()).toContain("audit found 1 task");
+    expect(git(dir, "log", "--first-parent", "--format=%s")).toContain("chore(backlog): audit adds D1");
+  });
+
+  it("an audit that finds nothing is not repeated until the pause is over, even at a new commit", async () => {
+    const { dir } = project({ config: "push_after_merge = false\nimprove_pause_minutes = 30\n", backlog: "# Backlog\n- [x] D1 Already done\n" });
+    const first = harness();
+    await run(["run", dir, "--once", "--fake"], first.io);
+    expect(first.out()).toContain("idle: the audit found nothing worth changing: the demo plan has been carried out");
+    expect(plannerSteps(dir)).toBe(1);
+
+    writeFileSync(join(dir, "NOTE.md"), "a person changed the project\n");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-qm", "docs: a note");
+    const soon = harness({ now: () => new Date("2026-11-27T12:10:00Z") });
+    await run(["run", dir, "--once", "--fake"], soon.io);
+    expect(soon.out()).toContain("idle: audited the project and found nothing worth changing");
+    expect(plannerSteps(dir)).toBe(1);
+
+    const later = harness({ now: () => new Date("2026-11-27T12:31:00Z") });
+    await run(["run", dir, "--once", "--fake"], later.io);
+    expect(later.out()).toContain("auditing the project for what to improve");
+    expect(plannerSteps(dir)).toBe(2);
+  });
+
+  it("recent stops are handed to the audit as problems to look into", async () => {
+    const { dir } = project({ backlog: "# Backlog\n- [x] T1 Done\n" });
+    mkdirSync(join(dir, ".roboto"), { recursive: true });
+    writeFileSync(join(dir, ".roboto", "runs.jsonl"), JSON.stringify({ at: "2026-11-27T10:00:00Z", taskKey: "T9", merged: false, kind: "stopped", code: "guard" }) + "\n");
+    const prompts: string[] = [];
+    const { DemoAgent } = await import("../src/demo-agent.js");
+    const spy = { run: (req: Parameters<InstanceType<typeof DemoAgent>["run"]>[0]) => (req.role === "planner" && prompts.push(req.prompt), new DemoAgent().run(req)) };
+    await run(["run", dir, "--once", "--fake"], harness({ runner: spy as never }).io);
+    expect(prompts[0]).toContain("KEEP IMPROVING");
+    expect(prompts[0]).toContain("T9 stopped with guard");
+    expect(prompts[0]).toContain("IMP-1");
+  });
+});
+
 describe("the loop", () => {
   it("works through the backlog, waits between runs, then idles, and stops on a signal", async () => {
-    const { dir } = project({ config: "push_after_merge = false\nstep_delay_seconds = 3600\ntick_seconds = 600\n" });
+    const { dir } = project({ config: "push_after_merge = false\nimprove = false\nstep_delay_seconds = 3600\ntick_seconds = 600\n" });
     const ctl = new AbortController();
     const waits: number[] = [];
     const out: string[] = [];
@@ -263,11 +338,28 @@ describe("the loop", () => {
     expect(readFileSync(join(dir, "backlog.md"), "utf8")).toMatch(/- \[!\] T1[\s\S]*- \[!\] T2/);
     expect(waits).toHaveLength(2);
 
+    // a task that needs a protected file is handed to a person; the loop does not end
     const sneaky = project();
     const out2: string[] = [];
-    const code = await runCommand({ dir: sneaky.dir, once: false, fake: false, runner: new Sneaky(), now: () => new Date("2026-11-27T12:00:00Z"), signal: new AbortController().signal, sleep: async () => {} }, { line: (s = "") => void out2.push(s) });
-    expect(code).toBe(1); // a guard stop is not retried
-    expect(out2.join("\n")).toContain("Roboto stops here");
+    const ctl2 = new AbortController();
+    const code = await runCommand({ dir: sneaky.dir, once: false, fake: false, runner: new Sneaky(), now: () => new Date("2026-11-27T12:00:00Z"), signal: ctl2.signal, sleep: async () => ctl2.abort() }, { line: (s = "") => void out2.push(s) });
+    expect(code).toBe(0);
+    expect(out2.join("\n")).toContain("stopped (guard) on T1");
+    expect(out2.join("\n")).not.toContain("Roboto stops here");
+    expect(readFileSync(join(sneaky.dir, "backlog.md"), "utf8")).toMatch(/- \[!\] T1 First task\n\s+Roboto: it needs to change protected files \(SPEC\.md\)/);
+  });
+
+  it("a stop it can only wait out is waited out with growing pauses, never the end of the loop", async () => {
+    const { dir } = project();
+    writeFileSync(join(dir, "dirty.txt"), "someone's unfinished work\n"); // an untracked file is enough for dirty_tree
+    const ctl = new AbortController();
+    const waits: number[] = [];
+    const out: string[] = [];
+    const code = await runCommand({ dir, once: false, fake: true, now: () => new Date("2026-11-27T12:00:00Z"), signal: ctl.signal, sleep: async (ms) => void (waits.push(ms), waits.length === 3 && ctl.abort()) }, { line: (s = "") => void out.push(s) });
+    expect(code).toBe(0);
+    expect(waits).toEqual([300_000, 600_000, 1_200_000]);
+    expect(out.join("\n")).toContain("not giving up");
+    expect(out.join("\n")).not.toContain("Roboto stops here");
   });
 
   it("waits for the budget to reset, then carries on", async () => {

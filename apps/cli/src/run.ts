@@ -117,6 +117,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   const notifyError = (e: unknown) => out.line(`  … could not reach a notification channel: ${e instanceof Error ? e.message : String(e)}`);
   const notifier = buildNotifier(cfg.notify, { env, fetch: doFetch, exec: opts.notifyExec ?? realExec, onError: notifyError });
   let currentTask = "";
+  let stuck = 0; // stops in a row that Roboto could only wait out
   let lastIdle = ""; // the last idle reason that was said, so the same one is not repeated
   const project = dir.split("/").filter(Boolean).at(-1) ?? "roboto";
 
@@ -130,6 +131,9 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     baseBranch: cfg.base_branch,
     maxReviewRounds: cfg.max_review_rounds,
     stallRuns: cfg.stall_runs,
+    improve: cfg.improve,
+    improveEveryMs: Math.round(cfg.improve_pause_minutes * 60_000),
+    maxPlanTasks: cfg.improve ? cfg.improve_tasks : undefined,
     dailyUsd: cfg.budget.daily_usd,
     globalDailyUsd: cfg.budget.global_daily_usd,
     pushAfterMerge: cfg.push_after_merge,
@@ -145,6 +149,12 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     specs,
     repoContext: () => ({ ...git.context(), readme: readReadme(dir) }),
     plans: { last: () => store.lastPlan(), save: (p) => store.saveLastPlan(p) },
+    signals: () =>
+      store
+        .recentRuns(40)
+        .filter((r) => r.kind === "stopped" && r.code)
+        .slice(0, 10)
+        .map((r) => `${r.taskKey || "a run"} stopped with ${r.code} at ${r.at}`),
     runner,
     git,
     checks: new ShellChecks(),
@@ -373,17 +383,24 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
         const wait = secondsUntilReset(opts.now()) + 60;
         out.line(`  waiting ${Math.round(wait / 60)} min for the budget to reset at 00:00 UTC.`);
         await nap(wait, "daily budget spent: waiting for 00:00 UTC");
-      } else if (outcome.code === "human" && outcome.task) {
+      } else if ((outcome.code === "human" || outcome.code === "guard" || outcome.code === "review_block") && outcome.task) {
         // The task is marked [!] in the backlog; the next run picks another one.
         await nap(cfg.step_delay_seconds, "a task needs a person: moving on after a rest");
       } else if (STOPS[outcome.code].autoRestart && ensureMayRestart(outcome.code, restarts, opts.now())) {
         restarts.push(opts.now());
         out.line(`  ${outcome.code} is recoverable: trying again after the usual wait (restart ${restarts.length}).`);
         await nap(cfg.step_delay_seconds, `${outcome.code} is recoverable: trying again after a rest`);
+      } else if (outcome.code === "paused") {
+        return 1; // the owner asked for it: nothing to recover from
       } else {
-        out.line("  Roboto stops here. Fix the cause, then run `roboto run` again.");
-        return 1;
+        // Anything else is waited out and tried again, never the end of the loop: the cause (a person's unfinished work, a
+        // stalled streak, too many restarts) often clears by itself, and a person can fix it while Roboto waits.
+        const wait = Math.min(3600, 300 * 2 ** Math.min(stuck, 4));
+        stuck++;
+        out.line(`  ${outcome.code}: not giving up. Looking again in ${Math.round(wait / 60)} min. Roboto keeps running; \`roboto stop\` ends it.`);
+        await nap(wait, `${outcome.code}: waiting, then trying again`);
       }
+      if (outcome.kind !== "stopped") stuck = 0;
     }
   }
 }

@@ -22,6 +22,8 @@ export interface GitPort {
   commitAll(path: string, message: string): Promise<boolean>;
   /** Files the branch changed since it left `base`. */
   changedFiles(path: string, base: string): Promise<string[]>;
+  /** Put these files back to what they were where the branch left `base`, and commit that. Without it, a stray edit to them is a guard stop. */
+  restore?(path: string, base: string, files: string[], message: string): Promise<void>;
   diff(path: string, base: string): Promise<string>;
   /** Merge the branch into the base checkout with a merge commit. */
   merge(branch: string, message: string): Promise<{ ok: true; sha: string } | { ok: false; error: string }>;
@@ -56,6 +58,10 @@ export interface PipelineConfig {
   cwd?: string;
   /** The most tasks one plan may add. */
   maxPlanTasks?: number;
+  /** Keep improving: with nothing open, audit the project for bugs and gaps instead of going quiet. */
+  improve?: boolean;
+  /** The shortest wait between two audits that found nothing, in milliseconds. Default 30 minutes. */
+  improveEveryMs?: number;
   /** The longest one step may run, in milliseconds. Default 30 minutes. */
   stepTimeoutMs?: number;
 }
@@ -82,7 +88,9 @@ export interface PipelineDeps {
   /** What the person asked for, if the plan should serve a request. */
   request?(): string | undefined;
   /** Remembers the last plan, so an empty backlog is not planned again at the same commit. */
-  plans?: { last(): { head: string; done: boolean } | null; save(p: { head: string; done: boolean }): void };
+  plans?: { last(): { head: string; done: boolean; at?: string } | null; save(p: { head: string; done: boolean; at?: string }): void };
+  /** Recent stops and failed runs, newest first, which the audit looks into. */
+  signals?(): string[];
   runner: AgentRunner;
   git: GitPort;
   checks: ChecksPort;
@@ -166,24 +174,31 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
   if (candidates.length === 0 && !tasks.some((t) => t.status === "open") && deps.specs.planner && deps.repoContext) {
     const head = (await git.head?.()) ?? "";
     const last = deps.plans?.last();
-    if (!(last?.done && head && last.head === head)) {
-      log("no open task: planning");
+    const improve = cfg.improve === true;
+    const everyMs = cfg.improveEveryMs ?? 30 * 60_000;
+    // Without improving, an empty backlog is planned once per commit. When improving, an audit that found nothing waits a while instead.
+    const quiet = improve
+      ? Boolean(last?.done && last.at && deps.now().getTime() - Date.parse(last.at) < everyMs)
+      : Boolean(last?.done && head && last.head === head);
+    if (improve && quiet) return { kind: "idle", reason: "audited the project and found nothing worth changing; it looks again later" };
+    if (!quiet) {
+      log(improve ? "no open task: auditing the project for what to improve" : "no open task: planning");
       const planner = deps.specs.planner;
       const max = cfg.maxPlanTasks ?? MAX_PLAN_TASKS;
-      const p = await stepAs("planner", planner, planPrompt({ ...deps.repoContext(), request: deps.request?.(), checks: cfg.checks, backlog: backlogText, maxTasks: max }), cfg.cwd ?? ".");
+      const p = await stepAs("planner", planner, planPrompt({ ...deps.repoContext(), request: deps.request?.(), checks: cfg.checks, backlog: backlogText, maxTasks: max, improve, ...(improve ? { signals: deps.signals?.() ?? [] } : {}) }), cfg.cwd ?? ".");
       if (p.blocked) return stop("budget_day", "");
       const pFail = failed(p.result, "planner");
       if (pFail) return pFail;
       const plan = parsePlan(p.result.text ?? "", tasks, max);
       if (!plan.ok) return stop("bad_plan", plan.error);
       if (plan.done) {
-        deps.plans?.save({ head, done: true });
-        return { kind: "idle", reason: `the planner found nothing left to do: ${plan.why}` };
+        deps.plans?.save({ head, done: true, at: deps.now().toISOString() });
+        return { kind: "idle", reason: improve ? `the audit found nothing worth changing: ${plan.why}` : `the planner found nothing left to do: ${plan.why}` };
       }
       backlog.write(renderPlan(backlogText, plan));
-      await git.commitFiles([backlog.path], `chore(backlog): plan ${plan.tasks.map((t) => t.key).join(", ")}`);
-      deps.plans?.save({ head, done: false });
-      log(`planned ${plan.tasks.length} task${plan.tasks.length > 1 ? "s" : ""} toward: ${plan.goal}`);
+      await git.commitFiles([backlog.path], `chore(backlog): ${improve ? "audit adds" : "plan"} ${plan.tasks.map((t) => t.key).join(", ")}`);
+      deps.plans?.save({ head, done: false, at: deps.now().toISOString() });
+      log(`${improve ? "audit found" : "planned"} ${plan.tasks.length} task${plan.tasks.length > 1 ? "s" : ""} toward: ${plan.goal}`);
       backlogText = backlog.read();
       tasks = parseBacklog(backlogText);
       candidates = ready(tasks);
@@ -234,11 +249,21 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
       if (eFail) return eFail;
 
       await git.commitAll(wt, `feat: ${task.title}`);
-      const changed = await git.changedFiles(wt, cfg.baseBranch);
+      let changed = await git.changedFiles(wt, cfg.baseBranch);
 
       // The scope guard: some files are never the executor's to change.
+      // Roboto's own bookkeeping (the backlog, .roboto, roboto.toml) is put back and the task carries on: the executor only
+      // meant to mark its task done, which Roboto does itself. Throwing away good work for that would stall the whole loop.
+      const own = changed.filter((f) => matchesAny(f, [...ALWAYS_PROTECTED, backlog.path]));
+      if (own.length && git.restore) {
+        log(`round ${round}: the executor changed ${own.join(", ")}, which only Roboto changes: putting it back`);
+        await git.restore(wt, cfg.baseBranch, own, `chore: leave ${own.join(", ")} to Roboto`);
+        changed = await git.changedFiles(wt, cfg.baseBranch);
+        feedback = `Do not edit ${own.join(", ")}: Roboto changes it itself (it marks the task done). I put it back.`;
+      }
       const touched = changed.filter((f) => matchesAny(f, [...ALWAYS_PROTECTED, backlog.path, ...cfg.protectedGlobs]));
-      if (touched.length) return stop("guard", `The change touches protected files: ${touched.join(", ")}. It was not merged; the branch ${branch} is kept for a look.`, task.key);
+      // A task that needs a protected file is handed to a person and the loop goes on to the next task.
+      if (touched.length) return await needsHuman(task, `it needs to change protected files (${touched.join(", ")}), which Roboto may not edit. Widen the guard or reword the task`, branch, "guard");
       if (changed.length === 0) {
         feedback = "Nothing changed: the branch has no commits. Make the change and commit it.";
         continue;
@@ -292,10 +317,10 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
   }
 
   /** Mark the task [!] with the reason, so the dispatcher stops choosing it, and stop. */
-  async function needsHuman(t: Task, why: string, keptBranch: string): Promise<RunOutcome> {
+  async function needsHuman(t: Task, why: string, keptBranch: string, code: StopCode = "human"): Promise<RunOutcome> {
     backlog.write(setStatus(backlog.read(), t.key, "human", `${why} (branch ${keptBranch})`));
     await git.commitFiles([backlog.path], `chore(backlog): ${t.key} needs a human`);
-    return stop("human", why, t.key);
+    return stop(code, why, t.key);
   }
 }
 
