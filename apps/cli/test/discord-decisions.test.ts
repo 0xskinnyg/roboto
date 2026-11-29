@@ -1,0 +1,112 @@
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { Decision } from "@roboto/shared";
+import type { Fetch } from "../src/channels.js";
+import { pollOnce, type PollDeps } from "../src/control.js";
+import { readDecision, saveDecision } from "../src/decisions.js";
+
+const decision: Decision = {
+  id: "d1",
+  task: "T1",
+  question: "The reviewer did not approve on T1.",
+  options: [
+    { key: "1", label: "Retry", action: "retry_with_feedback" },
+    { key: "2", label: "Skip", action: "skip" },
+    { key: "3", label: "Other: type a message to Roboto", action: "other" },
+  ],
+  allowOther: true,
+  status: "open",
+  createdAt: "2026-11-27T10:00:00Z",
+};
+
+function setup() {
+  const dir = mkdtempSync(join(tmpdir(), "roboto-dd-"));
+  writeFileSync(join(dir, "backlog.md"), "# Backlog\n- [ ] T1 First\n");
+  writeFileSync(join(dir, "roboto.toml"), "");
+  mkdirSync(join(dir, ".roboto"), { recursive: true });
+  writeFileSync(join(dir, ".roboto", "discord-cursor"), "500");
+  saveDecision(dir, decision);
+  let incoming: unknown[] = [];
+  const posts: { content: string; message_reference?: { message_id: string } }[] = [];
+  const fetch: Fetch = async (_url, init) => {
+    const data = init.method === "POST" ? { id: String(900 + posts.length) } : incoming;
+    if (init.method === "POST") posts.push(JSON.parse(init.body!));
+    return { ok: true, status: 200, text: async () => JSON.stringify(data), json: async () => data };
+  };
+  const deps: PollDeps = { dir, now: () => new Date("2026-11-27T12:00:00Z"), fetch, token: "t", channelId: "C1", allowed: new Set(["me"]), onError: (e) => { throw e; } };
+  const reply = (id: string, content: string, author = "me", to = "900") => ({ id, content, author: { id: author }, message_reference: { message_id: to } });
+  return { dir, deps, posts, reply, say: (...m: unknown[]) => (incoming = m) };
+}
+
+describe("decisions over Discord", () => {
+  it("posts an open decision once, with its options, and remembers the message id", async () => {
+    const t = setup();
+    await pollOnce(t.deps);
+    await pollOnce(t.deps);
+    expect(t.posts).toHaveLength(1);
+    expect(t.posts[0]!.content).toContain("1) Retry");
+    expect(t.posts[0]!.content).toContain("with any text for Other");
+    expect(readDecision(t.dir, "d1")!.discordMessageId).toBe("900");
+  });
+
+  it("a numbered reply from an allowed user answers it and Roboto confirms", async () => {
+    const t = setup();
+    await pollOnce(t.deps);
+    t.say(t.reply("501", "2"));
+    await pollOnce(t.deps);
+    const d = readDecision(t.dir, "d1")!;
+    expect(d.status).toBe("answered");
+    expect(d.answer).toMatchObject({ by: "discord:me", action: "skip" });
+    expect(t.posts.at(-1)!.content).toContain("Answered d1: Skip");
+    expect(t.posts.at(-1)!.message_reference?.message_id).toBe("501");
+  });
+
+  it("free text is Other, with or without a leading 0", async () => {
+    const t = setup();
+    await pollOnce(t.deps);
+    t.say(t.reply("501", "0 do it by hand"));
+    await pollOnce(t.deps);
+    expect(readDecision(t.dir, "d1")!.answer).toMatchObject({ action: "other", text: "do it by hand" });
+  });
+
+  it("a reply from a stranger is ignored", async () => {
+    const t = setup();
+    await pollOnce(t.deps);
+    const before = t.posts.length;
+    t.say(t.reply("501", "2", "stranger"));
+    await pollOnce(t.deps);
+    expect(readDecision(t.dir, "d1")!.status).toBe("open");
+    expect(t.posts).toHaveLength(before);
+  });
+
+  it("a second reply changes nothing and gets an already-answered note", async () => {
+    const t = setup();
+    await pollOnce(t.deps);
+    t.say(t.reply("501", "2"));
+    await pollOnce(t.deps);
+    t.say(t.reply("502", "1"));
+    await pollOnce(t.deps);
+    expect(readDecision(t.dir, "d1")!.answer?.action).toBe("skip");
+    expect(t.posts.at(-1)!.content).toContain("already answered");
+  });
+
+  it("a bad number is explained, and the decision stays open", async () => {
+    const t = setup();
+    await pollOnce(t.deps);
+    t.say(t.reply("501", "9"));
+    await pollOnce(t.deps);
+    expect(readDecision(t.dir, "d1")!.status).toBe("open");
+    expect(t.posts.at(-1)!.content).toContain("not one of the choices");
+  });
+
+  it("a reply to some other message is not an answer", async () => {
+    const t = setup();
+    await pollOnce(t.deps);
+    t.say(t.reply("501", "2", "me", "123"));
+    await pollOnce(t.deps);
+    expect(readDecision(t.dir, "d1")!.status).toBe("open");
+    expect(readFileSync(join(t.dir, "backlog.md"), "utf8")).not.toContain("skipped");
+  });
+});
