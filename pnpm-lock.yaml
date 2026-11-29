@@ -48,6 +48,12 @@ importers:
         specifier: ^12.1.0
         version: 12.1.0
 
+  packages/backlog-worker:
+    dependencies:
+      '@roboto/shared':
+        specifier: workspace:*
+        version: link:../shared
+
   packages/codex-runner:
     dependencies:
       '@openai/codex-sdk':
