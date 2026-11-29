@@ -9,6 +9,8 @@ export interface WorkerDeps {
   /** Start watching `path`. Call `onChange` on every change. Returns a function that stops the watch. */
   watch: (path: string, onChange: () => void) => () => void;
   now: () => Date;
+  /** Adds whole task entries to the end of backlog.md. Without it, Jira tickets are not imported. */
+  appendTasks?: (entries: string[]) => Promise<void>;
   /** Quiet time before a burst of events becomes one sync. Default 300. */
   debounceMs?: number;
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -19,6 +21,8 @@ export interface WorkerDeps {
 
 export interface Worker {
   stop(): void;
+  /** Sync now even if the backlog has not changed, to pick up new Jira tickets. */
+  refresh(): void;
   /** Resolves when no sync is running or queued. For tests and shutdown. */
   idle(): Promise<void>;
 }
@@ -38,7 +42,7 @@ export function startWorker(deps: WorkerDeps): Worker {
     try {
       const tasks = parseTasks(await deps.readFile(deps.backlogPath));
       if (!changedSince(last, tasks)) return;
-      const report = await syncOnce({ tasks, client: deps.client, now: deps.now() });
+      const report = await syncOnce({ tasks, client: deps.client, now: deps.now(), appendTasks: deps.appendTasks });
       if (report.failed.length === 0) last = signature(tasks);
       deps.onSync?.(report);
     } catch (e) {
@@ -73,6 +77,11 @@ export function startWorker(deps: WorkerDeps): Worker {
   run();
 
   return {
+    refresh() {
+      if (stopped) return;
+      last = undefined;
+      run();
+    },
     stop() {
       if (stopped) return;
       stopped = true;

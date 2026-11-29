@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planSync, stateOf, taskLabel, type BacklogTask, type SyncAction, type Ticket } from "../src/index.js";
+import { planImport, planSync, stateOf, taskLabel, type BacklogTask, type SyncAction, type Ticket } from "../src/index.js";
 
 const NOW = new Date("2026-11-29T10:00:00Z");
 const task = (key: string, o: Partial<BacklogTask> = {}): BacklogTask => ({ key, title: `Title ${key}`, status: "open", body: "", ...o });
@@ -71,5 +71,39 @@ describe("planSync", () => {
   it("leaves tickets with no matching task, or not the worker's, alone", () => {
     const tickets = [ticket("GONE-1", { status: "done" }), { ...ticket("X"), labels: ["other"], id: "P-9" }];
     expect(planSync({ tasks: [task("A-1")], tickets, now: NOW })).toEqual([expect.objectContaining({ type: "create", taskKey: "A-1" })]);
+  });
+});
+
+describe("planImport", () => {
+  const human = (id: string, o: Partial<Ticket> = {}): Ticket => ({ id, summary: `Sum ${id}`, description: "", labels: ["roboto"], status: "todo", ...o });
+
+  it("turns a labelled ticket with no task label into a new open task and tags it", () => {
+    const p = planImport([human("P-9", { description: "line one\n\nline two" })], []);
+    expect(p.lines).toEqual(["- [ ] P-9 Sum P-9\n  line one\n  line two"]);
+    expect(p.tag).toEqual([{ ticket: "P-9", taskKey: "P-9", labels: ["roboto", "roboto-task:P-9"] }]);
+    expect(p.tasks[0]).toMatchObject({ key: "P-9", status: "open", body: "line one\nline two" });
+  });
+
+  it("skips tickets the worker made, tickets without the label, and plans one task per ticket", () => {
+    const p = planImport([ticket("A-1"), human("P-2", { labels: ["other"] }), human("P-3"), human("P-3")], []);
+    expect(p.tasks.map((t) => t.key)).toEqual(["P-3"]);
+    expect(p.tag).toHaveLength(1);
+  });
+
+  it("only tags a ticket whose task is already in the backlog", () => {
+    const p = planImport([human("P-4")], [task("P-4")]);
+    expect(p.lines).toEqual([]);
+    expect(p.tag).toHaveLength(1);
+  });
+
+  it("is idempotent once tickets are tagged", () => {
+    const first = planImport([human("P-5")], []);
+    const tagged = [human("P-5", { labels: first.tag[0]!.labels })];
+    expect(planImport(tagged, first.tasks)).toEqual({ lines: [], tasks: [], tag: [] });
+  });
+
+  it("keeps `(after:` out of titles so a ticket cannot invent a dependency", () => {
+    const p = planImport([human("P-6", { summary: "Fix (after: X-1) thing" })], []);
+    expect(p.lines[0]).not.toContain("(after:");
   });
 });

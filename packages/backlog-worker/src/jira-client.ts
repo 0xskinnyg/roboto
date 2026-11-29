@@ -13,4 +13,6 @@ export interface JiraClient {
   createTicket(input: NewTicket): Promise<Ticket>;
   updateTicket(id: string, fields: { summary?: string; description?: string }): Promise<void>;
   transition(id: string, to: JiraState): Promise<void>;
+  /** Replace the ticket's labels with this full list. */
+  setLabels(id: string, labels: string[]): Promise<void>;
 }

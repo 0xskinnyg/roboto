@@ -6,7 +6,8 @@ export type FakeCall =
   | { op: "list" }
   | { op: "create"; input: NewTicket }
   | { op: "update"; id: string; fields: { summary?: string; description?: string } }
-  | { op: "transition"; id: string; to: JiraState };
+  | { op: "transition"; id: string; to: JiraState }
+  | { op: "labels"; id: string; labels: string[] };
 
 export interface FakeJiraOptions {
   tickets?: Ticket[];
@@ -64,5 +65,10 @@ export class FakeJira implements JiraClient {
   async transition(id: string, to: JiraState): Promise<void> {
     this.record({ op: "transition", id, to });
     this.find(id).status = to;
+  }
+
+  async setLabels(id: string, labels: string[]): Promise<void> {
+    this.record({ op: "labels", id, labels });
+    this.find(id).labels = [...labels];
   }
 }

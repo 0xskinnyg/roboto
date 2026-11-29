@@ -164,6 +164,10 @@ export function createMcpJiraClient(opts: McpJiraOptions): JiraClient {
     },
 
     transition,
+
+    async setLabels(id, labels) {
+      await call(MCP_TOOLS.edit, { issueIdOrKey: id, fields: { labels } });
+    },
   };
 }
 
