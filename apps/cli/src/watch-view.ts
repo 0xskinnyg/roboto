@@ -72,7 +72,13 @@ export function describeTool(tool: string, input: string): string {
   }
 }
 
-const push = (s: WatchState, line: string, file?: string): string[] => [...s.recent, line, ...(file ? [`  ↳ full text: ${file}`] : [])].slice(-KEEP);
+const push = (s: WatchState, line: string, file?: string): string[] => {
+  // the same line again (an idle Roboto looking every few seconds) is counted, not repeated
+  const last = s.recent[s.recent.length - 1];
+  const m = last === undefined ? null : /^(.*) \(×(\d+)\)$/.exec(last);
+  if (!file && last !== undefined && (last === line || (m && m[1] === line))) return [...s.recent.slice(0, -1), `${line} (×${m ? Number(m[2]) + 1 : 2})`];
+  return [...s.recent, line, ...(file ? [`  ↳ full text: ${file}`] : [])].slice(-KEEP);
+};
 
 /** One more thing happened: the new state. Pure, so a replay of the files gives the same picture as watching live. */
 export function reduce(s: WatchState, input: WatchInput): WatchState {

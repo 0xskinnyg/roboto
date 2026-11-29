@@ -115,6 +115,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   const notifyError = (e: unknown) => out.line(`  … could not reach a notification channel: ${e instanceof Error ? e.message : String(e)}`);
   const notifier = buildNotifier(cfg.notify, { env, fetch: doFetch, exec: opts.notifyExec ?? realExec, onError: notifyError });
   let currentTask = "";
+  let lastIdle = ""; // the last idle reason that was said, so the same one is not repeated
   const project = dir.split("/").filter(Boolean).at(-1) ?? "roboto";
 
   const backlogFile = join(dir, cfg.backlog);
@@ -320,10 +321,13 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
       const outcome = await runOnce(deps);
       currentTask = ""; // the task is over (merged, stopped or idle): `roboto ps` must not keep showing it
       listed();
-      note(describe(outcome), "result");
-      const message = messageFor(outcome, project);
+      // Idle again for the same reason is not news: say it once, not every few seconds.
+      const idleAgain = outcome.kind === "idle" && describe(outcome) === lastIdle;
+      lastIdle = outcome.kind === "idle" ? describe(outcome) : "";
+      if (!idleAgain) note(describe(outcome), "result");
+      const message = idleAgain ? null : messageFor(outcome, project);
       if (notifier && message && shouldSend(cfg.notify.events, message)) await notifier.send(message);
-      store.appendRun({
+      if (!idleAgain) store.appendRun({
         at: opts.now().toISOString(),
         taskKey: outcome.kind === "merged" ? outcome.task : outcome.kind === "stopped" ? (outcome.task ?? "") : "",
         merged: outcome.kind === "merged",

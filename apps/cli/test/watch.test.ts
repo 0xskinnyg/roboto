@@ -149,6 +149,11 @@ describe("the screen", () => {
     expect(text).toContain("  Add a parser");
     expect(text).toContain("  Parse the file. Keep it small.");
   });
+  it("counts the same line again instead of repeating it", () => {
+    const st = feed(act("result", "idle: no task is ready"), act("result", "idle: no task is ready"), act("result", "idle: no task is ready"));
+    expect(st.recent.filter((l) => l.includes("idle: no task is ready"))).toEqual(["idle: no task is ready (×3)"]);
+    expect(feed(act("result", "a"), act("result", "b")).recent).toEqual(["a", "b"]);
+  });
   it("is never taller than the terminal, so a redraw cannot scroll and leave copies of the top line", () => {
     for (const rows of [12, 20, 24, 30, 50, 80]) {
       const lines = renderFrame(working, view({ rows, taskInfo: { title: "A title", description: "word ".repeat(60) } }));
