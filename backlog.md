@@ -183,6 +183,6 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 - [x] IMP-5 Tests for `roboto pause` and `roboto resume` (after: IMP-4)
   Evidence: `apps/cli/src/pause.ts` has no test (`pause`, `resume` and `PAUSE_FILE` appear in no test file).
   Add `apps/cli/test/pause.test.ts` with a temp workspace and a fake `Out`. Cover: `pause` creates `.roboto/PAUSE` even when `.roboto` does not exist yet; `resume` deletes it and prints "resumed."; `resume` when not paused prints "it was not paused." and does not throw; pausing twice is harmless. Add one test that a `run` loop sees the PAUSE file and does not start a new run. Use the existing fake agent and a temp `ROBOTO_HOME`. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-6 Tests for the detach path used by `run` and `up` (after: IMP-5)
+- [x] IMP-6 Tests for the detach path used by `run` and `up` (after: IMP-5)
   Evidence: `detachRun` in `apps/cli/src/detach.ts` is not referenced by any test. `up.test.ts` and `run.test.ts` inject a fake `detach`.
   Add `apps/cli/test/detach.test.ts` that exercises `detach.ts` with an injected fake spawn. Check that the child gets the right arguments, that it is detached and its stdio is not inherited, that the log or instance file path is built from the workspace, and that a spawn error is reported to the user as a clear message instead of an uncaught exception. If the last check shows the error is not handled, fix it in `detach.ts` as part of this task. `pnpm typecheck && pnpm test` passes.
