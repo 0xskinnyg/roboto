@@ -161,6 +161,8 @@ export const ConfigSchema = z
       })
       .strict()
       .default({}),
+    /** `roboto mcp serve`: lets an MCP client (stdio) talk to Roboto like the Discord commands. Off unless enabled. */
+    mcp_serve: z.object({ enabled: z.boolean().default(false) }).strict().default({}),
     mcp: z
       .object({ server: z.array(McpServerSchema).default([]) })
       .strict()

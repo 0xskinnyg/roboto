@@ -38,6 +38,14 @@ describe("roboto.toml", () => {
   });
 });
 
+describe("mcp_serve", () => {
+  it("is off by default and can be enabled", () => {
+    expect(parseConfig("").mcp_serve.enabled).toBe(false);
+    expect(parseConfig("[mcp_serve]\nenabled = true\n").mcp_serve.enabled).toBe(true);
+    expect(() => parseConfig("[mcp_serve]\nport = 1\n")).toThrow(ConfigError);
+  });
+});
+
 describe("local settings", () => {
   const base = 'push_after_merge = false\n[guard]\nprotected = ["SPEC.md"]\n[notify.discord]\nbot_token_env = "T"\nallowed_user_ids = ["1"]\n';
   it("add notify settings on top of the repository's, key by key", () => {
