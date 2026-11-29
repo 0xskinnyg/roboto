@@ -1,0 +1,33 @@
+# Jira
+
+Roboto keeps one Jira ticket for every task in `backlog.md`. A worker of its own does it
+(`packages/backlog-worker`); Roboto's core only ever reads and writes `backlog.md` and knows nothing about Jira.
+
+## Set up once
+
+1. Create an API token (any Jira plan, free included): https://id.atlassian.com/manage-profile/security/api-tokens
+2. `roboto jira setup` asks for the site (`acme.atlassian.net`), your Atlassian email, the project key and the token,
+   checks them against Jira, and only then saves them: the token in `~/.roboto/secrets.env` (mode 600), the rest in
+   `.roboto/jira.json`. Neither is committed. Without a terminal pass `--site`, `--email`, `--project`, `--token-env`.
+
+## It runs with Roboto
+
+There is nothing to start. Once set up, the worker starts with `roboto start` and `roboto run` and stops with them. It
+only runs when setup is complete and the token is found; otherwise Roboto says why in one line and carries on.
+
+- `roboto status` shows a `jira` line: `on: PROJ at acme.atlassian.net` or `off: not set up`.
+- `roboto jira status` shows the site, project, account, whether the token is found, and how many tickets exist.
+- `roboto jira sync` does one pass by hand (the worker does the same by itself).
+- `roboto jira remove` turns the worker off and forgets the token. Tickets stay in Jira.
+
+## What it does
+
+- First start with a full backlog and no tickets: a ticket for every task. Afterwards a ticket for every new task, and
+  title, text and state follow the backlog. Open → To Do, done → Done, `[!]` → Blocked (or the label `blocked` if the
+  workflow has no Blocked status). The backlog wins: edits to those fields in Jira are overwritten.
+- A ticket you create in Jira with the label `roboto` becomes a backlog task named by its Jira key.
+- Roboto comments on the ticket when it starts a task, when it merges (with the commit link) and when it is blocked.
+- Tickets carry the labels `roboto` and `roboto-task:<KEY>`.
+
+Uses Jira Cloud's REST API v3 with basic auth (email and token). Atlassian's remote MCP server is not used: it signs in with
+OAuth in a browser and is awkward on free plans.
