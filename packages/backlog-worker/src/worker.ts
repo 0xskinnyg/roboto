@@ -1,0 +1,87 @@
+import type { JiraClient } from "./jira-client.js";
+import { changedSince, parseTasks, signature } from "./diff.js";
+import { syncOnce, type SyncReport } from "./sync.js";
+
+export interface WorkerDeps {
+  backlogPath: string;
+  client: JiraClient;
+  readFile: (path: string) => Promise<string>;
+  /** Start watching `path`. Call `onChange` on every change. Returns a function that stops the watch. */
+  watch: (path: string, onChange: () => void) => () => void;
+  now: () => Date;
+  /** Quiet time before a burst of events becomes one sync. Default 300. */
+  debounceMs?: number;
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+  /** Called after each sync pass, and with an error when reading or listing fails. */
+  onSync?: (report: SyncReport | { error: string }) => void;
+}
+
+export interface Worker {
+  stop(): void;
+  /** Resolves when no sync is running or queued. For tests and shutdown. */
+  idle(): Promise<void>;
+}
+
+/** Sync once now (the initial sync: every task without a ticket gets one), then again after each debounced change. Errors never end the worker. */
+export function startWorker(deps: WorkerDeps): Worker {
+  const debounceMs = deps.debounceMs ?? 300;
+  const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+  const clearTimer = deps.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
+  let stopped = false;
+  let timer: unknown;
+  let last: string | undefined;
+  let running: Promise<void> | undefined;
+  let again = false;
+
+  const pass = async (): Promise<void> => {
+    try {
+      const tasks = parseTasks(await deps.readFile(deps.backlogPath));
+      if (!changedSince(last, tasks)) return;
+      const report = await syncOnce({ tasks, client: deps.client, now: deps.now() });
+      if (report.failed.length === 0) last = signature(tasks);
+      deps.onSync?.(report);
+    } catch (e) {
+      deps.onSync?.({ error: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const run = (): void => {
+    if (stopped) return;
+    if (running) {
+      again = true;
+      return;
+    }
+    running = (async () => {
+      do {
+        again = false;
+        await pass();
+      } while (again && !stopped);
+    })().finally(() => {
+      running = undefined;
+    });
+  };
+
+  const unwatch = deps.watch(deps.backlogPath, () => {
+    if (stopped) return;
+    if (timer !== undefined) clearTimer(timer);
+    timer = setTimer(() => {
+      timer = undefined;
+      run();
+    }, debounceMs);
+  });
+  run();
+
+  return {
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      if (timer !== undefined) clearTimer(timer);
+      timer = undefined;
+      unwatch();
+    },
+    async idle() {
+      while (running) await running;
+    },
+  };
+}
