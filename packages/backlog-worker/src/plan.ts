@@ -1,0 +1,83 @@
+import type { JiraState } from "@roboto/shared";
+
+/** A backlog task as the worker sees it. The worker reads backlog.md itself; core never sees Jira. */
+export interface BacklogTask {
+  key: string;
+  title: string;
+  /** `open` is `[ ]`, `done` is `[x]`, `human` is `[!]`. */
+  status: "open" | "done" | "human";
+  body: string;
+  /** True while Roboto is working on the task right now. */
+  active?: boolean;
+}
+
+/** A Jira ticket as the worker sees it. */
+export interface Ticket {
+  /** Jira's own key, for example `PROJ-12`. */
+  id: string;
+  summary: string;
+  description: string;
+  labels: string[];
+  status: JiraState;
+}
+
+export type SyncAction =
+  | { type: "create"; taskKey: string; summary: string; description: string; labels: string[]; status: JiraState }
+  | { type: "update"; ticket: string; summary?: string; description?: string }
+  | { type: "transition"; ticket: string; to: JiraState };
+
+/** Every ticket the worker owns carries this label. */
+export const WORKER_LABEL = "roboto";
+const TASK_PREFIX = "roboto-task:";
+
+export const taskLabel = (key: string): string => `${TASK_PREFIX}${key}`;
+
+/** The backlog task key a ticket was created for, or undefined for tickets that are not the worker's. */
+export function taskKeyOf(ticket: Ticket): string | undefined {
+  const l = ticket.labels.find((x) => x.startsWith(TASK_PREFIX));
+  return l ? l.slice(TASK_PREFIX.length) : undefined;
+}
+
+export function stateOf(task: BacklogTask): JiraState {
+  if (task.status === "done") return "done";
+  if (task.status === "human") return "blocked";
+  return task.active ? "in_progress" : "todo";
+}
+
+const norm = (s: string): string => s.replace(/\s+/g, " ").trim();
+
+export interface PlanInput {
+  tasks: readonly BacklogTask[];
+  tickets: readonly Ticket[];
+  /** Unused by the rules today; callers pass it so the plan stays free of the clock. */
+  now: Date;
+}
+
+/** The backlog wins. What to do to bring Jira level with it. Runs nothing; once applied, planning again gives []. Tickets with no matching task are left alone. */
+export function planSync(input: PlanInput): SyncAction[] {
+  const byTask = new Map<string, Ticket>();
+  for (const t of input.tickets) {
+    const k = taskKeyOf(t);
+    if (k !== undefined && !byTask.has(k)) byTask.set(k, t);
+  }
+  const actions: SyncAction[] = [];
+  const seen = new Set<string>();
+  for (const task of input.tasks) {
+    if (seen.has(task.key)) continue;
+    seen.add(task.key);
+    const summary = norm(task.title) || task.key;
+    const description = norm(task.body);
+    const want = stateOf(task);
+    const ticket = byTask.get(task.key);
+    if (!ticket) {
+      actions.push({ type: "create", taskKey: task.key, summary, description, labels: [WORKER_LABEL, taskLabel(task.key)], status: want });
+      continue;
+    }
+    const changed: { summary?: string; description?: string } = {};
+    if (norm(ticket.summary) !== summary) changed.summary = summary;
+    if (norm(ticket.description) !== description) changed.description = description;
+    if (Object.keys(changed).length > 0) actions.push({ type: "update", ticket: ticket.id, ...changed });
+    if (ticket.status !== want) actions.push({ type: "transition", ticket: ticket.id, to: want });
+  }
+  return actions;
+}
