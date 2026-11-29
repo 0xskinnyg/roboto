@@ -23,7 +23,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Store each request in `.roboto/decisions/<id>.json` with status open, answered or expired. `answerDecision`
   applies an option (reopen, skip, append the owner's free text as an instruction under the task) and records
   who answered and how. Tests for every case, for answering twice, and for free text.
-- [ ] H2 The terminal asks the question (after: H1)
+- [x] H2 The terminal asks the question (after: H1)
   When a run stops with an open decision, `roboto run` output, `roboto watch` and `roboto status` print it as a
   short numbered menu ("1) ... 2) ... 0) Other: type a message to Roboto") and the exact command to answer.
   `roboto decide [dir]` shows open decisions and, in a terminal, reads the choice with readline (a number, or
