@@ -1,8 +1,11 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { UserError } from "../src/commands.js";
+import { run, type Env } from "../src/main.js";
 import { RUN_LOG, detachRun } from "../src/detach.js";
 
 type SpawnFn = NonNullable<Parameters<typeof detachRun>[0]["spawnFn"]>;
@@ -68,5 +71,33 @@ describe("detachRun", () => {
     const dir = tmp();
     const { spawnFn } = fakeSpawn({ throws: new Error("EACCES") });
     expect(() => detachRun({ dir, fake: false, entry: "e.mjs", spawnFn })).toThrow(`Could not start Roboto in ${resolve(dir)}: EACCES`);
+    expect(() => detachRun({ dir, fake: false, entry: "e.mjs", spawnFn })).toThrow(UserError);
+  });
+});
+
+describe("roboto run when the background start fails", () => {
+  it("prints `roboto: Could not start…` and returns 1", async () => {
+    const dir = tmp();
+    const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
+    git("init", "-q", "-b", "main");
+    git("config", "user.name", "T");
+    git("config", "user.email", "t@example.com");
+    writeFileSync(join(dir, "roboto.toml"), "push_after_merge = false\n");
+    writeFileSync(join(dir, "backlog.md"), "# Backlog\n- [ ] T1 First task\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "chore: start");
+    const err: string[] = [];
+    const io: Env = {
+      stdout: { write: () => {}, isTTY: true },
+      stderr: { write: (s) => void err.push(s) },
+      env: { ROBOTO_HOME: tmp() },
+      now: () => new Date(),
+      sleep: async () => {},
+      columns: () => 100,
+      rows: () => 40,
+      detach: () => { throw new UserError(`Could not start Roboto in ${dir}: EACCES`); },
+    };
+    expect(await run(["run", dir, "--fake"], io)).toBe(1);
+    expect(err.join("")).toContain("roboto: Could not start Roboto in");
   });
 });

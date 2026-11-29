@@ -1,7 +1,7 @@
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
-import { STATE_DIR } from "./commands.js";
+import { STATE_DIR, UserError } from "./commands.js";
 import { instanceView, type PidAlive } from "./instance.js";
 
 export const RUN_LOG = "run.log";
@@ -18,7 +18,7 @@ export function detachRun({ dir, fake, entry, supervise, spawnFn = spawn, onErro
     child.on("error", (e) => report(`Could not start Roboto in ${root}: ${e.message}`));
     child.unref();
   } catch (e) {
-    throw new Error(`Could not start Roboto in ${root}: ${e instanceof Error ? e.message : String(e)}`);
+    throw new UserError(`Could not start Roboto in ${root}: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
     closeSync(log);
   }
