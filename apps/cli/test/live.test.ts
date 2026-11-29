@@ -200,6 +200,17 @@ describe("roboto stop --now", () => {
     expect(held).toEqual([4242, 1]);
     expect(s.text()).toContain("now");
   });
+  it("never signals a lock holding a pid below 1", () => {
+    const dir = project();
+    const lock = join(dir, ".roboto");
+    execFileSync("mkdir", ["-p", lock]);
+    const calls: number[] = [];
+    for (const pid of [-1, 0]) {
+      writeFileSync(join(lock, "instance.lock"), JSON.stringify({ pid, startedAt: NOW().toISOString(), heartbeatAt: NOW().toISOString() }));
+      stopCommand(dir, { now: true }, NOW(), sink().out, () => true, (p) => void calls.push(p));
+    }
+    expect(calls).toEqual([]);
+  });
 });
 
 describe("roboto run --watch keeps Roboto running when you leave", () => {

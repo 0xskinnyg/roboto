@@ -67,7 +67,7 @@ export function init(target: string, out: Out): void {
  */
 export function ps(home: string, alive: PidAlive, out: Out): void {
   const skipped: string[] = [];
-  const all = readInstances(home, (file) => skipped.push(file)).filter((i) => Number.isInteger(i.pid) && alive(i.pid));
+  const all = readInstances(home, (file) => skipped.push(file)).filter((i) => Number.isInteger(i.pid) && i.pid > 0 && alive(i.pid));
   if (all.length === 0) out.line("no instances running.");
   for (const i of all) out.line(`${i.path}  pid ${i.pid}  task ${i.task || "-"}  today $${(i.spentUsd ?? 0).toFixed(2)}`);
   if (skipped.length > 0) out.line(`skipped ${skipped.length} unreadable instance files: ${skipped.join(", ")}`);
@@ -79,7 +79,7 @@ export function ps(home: string, alive: PidAlive, out: Out): void {
  * Returns false when any folder failed.
  */
 export function up(dirs: string[], deps: { home: string; alive: PidAlive; detach: (dir: string) => void }, out: Out): boolean {
-  const running = new Set(readInstances(deps.home).filter((i) => Number.isInteger(i.pid) && deps.alive(i.pid)).map((i) => resolve(i.path)));
+  const running = new Set(readInstances(deps.home).filter((i) => Number.isInteger(i.pid) && i.pid > 0 && deps.alive(i.pid)).map((i) => resolve(i.path)));
   let ok = true;
   const seen = new Set<string>();
   for (const dir of dirs) {
@@ -112,7 +112,7 @@ export function down(
   out: Out,
 ): boolean {
   const target = resolve(dir);
-  const entries = readInstances(deps.home).filter((i) => Number.isInteger(i.pid) && deps.alive(i.pid) && (all || resolve(i.path) === target));
+  const entries = readInstances(deps.home).filter((i) => Number.isInteger(i.pid) && i.pid > 0 && deps.alive(i.pid) && (all || resolve(i.path) === target));
   if (entries.length === 0) {
     out.line(all ? "no instances running." : `no instance running in ${target}`);
     return true;

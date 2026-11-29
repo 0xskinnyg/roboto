@@ -26,7 +26,7 @@ export function lockState(info: LockInfo | null, now: Date, pidAlive: (pid: numb
 export function parseLock(text: string): LockInfo | null {
   try {
     const v = JSON.parse(text) as Partial<LockInfo>;
-    if (Number.isInteger(v.pid) && typeof v.startedAt === "string" && typeof v.heartbeatAt === "string") return v as LockInfo;
+    if (Number.isInteger(v.pid) && v.pid! > 0 && typeof v.startedAt === "string" && typeof v.heartbeatAt === "string") return v as LockInfo;
   } catch {
     /* fall through */
   }
