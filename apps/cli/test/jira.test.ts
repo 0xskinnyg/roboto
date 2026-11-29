@@ -52,13 +52,14 @@ describe("jira setup, status, remove", () => {
   it("asks, checks the sign-in, and keeps the token out of the config and the output", async () => {
     const r = rig();
     const j = jira();
-    await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: j.fetch, prompt: prompt(["https://Acme.atlassian.net/", "me@acme.com", "rob", TOKEN]) });
+    await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: j.fetch, prompt: prompt([TOKEN, "https://Acme.atlassian.net/", "me@acme.com"]) });
     expect(readJiraConfig(r.dir)).toEqual(SETUP);
     expect(loadSecrets(r.home).ROBOTO_JIRA_TOKEN).toBe(TOKEN);
     expect(readFileSync(join(r.dir, "roboto.toml"), "utf8")).not.toContain(TOKEN);
     expect(readFileSync(join(r.dir, ".roboto", "jira.json"), "utf8")).not.toContain(TOKEN);
     expect(r.lines.join("\n")).not.toContain(TOKEN);
     expect(r.lines.join("\n")).toContain("signed in as Ricardo");
+    expect(r.lines.join("\n")).toContain("the only one");
     expect(r.lines.join("\n")).toContain("starts and stops with Roboto");
   });
 
@@ -76,18 +77,38 @@ describe("jira setup, status, remove", () => {
     const base = { dir: r.dir, home: r.home, out: r.out, fetch: j.fetch, token: TOKEN, prompt: prompt([]) };
     await expect(jiraSetup({ ...base, ...SETUP, site: "not a site" })).rejects.toThrow(/site/);
     await expect(jiraSetup({ ...base, ...SETUP, email: "nope" })).rejects.toThrow(/email/);
-    await expect(jiraSetup({ ...base, ...SETUP, project: "bad key" })).rejects.toThrow(/project key/);
     expect(j.calls).toEqual([]);
+    await expect(jiraSetup({ ...base, ...SETUP, project: "bad key" })).rejects.toThrow(/project key/);
   });
 
-  it("never prints back what was typed, so a token pasted at the wrong question is not echoed", async () => {
+  it("asks for the token first, and never prints back what was typed", async () => {
     const r = rig();
-    const err = await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: jira().fetch, prompt: prompt(["ATATT3xF_fake-token=bfe55352", "me@acme.com", "ROB", TOKEN]) }).then(() => "", (e: Error) => e.message);
-    expect(err).toContain("not a site name");
+    const pasted = "ATATT3xF_fake-token=bfe55352";
+    const err = await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: jira().fetch, prompt: prompt([TOKEN, pasted]) }).then(() => "", (e: Error) => e.message);
+    expect(err).toContain("looks like the API token");
     expect(err).not.toContain("ATATT3xF");
-    expect(r.lines.join("\n")).not.toContain(TOKEN);
-    const bad = await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: jira().fetch, ...SETUP, email: TOKEN, token: TOKEN, prompt: prompt([]) }).then(() => "", (e: Error) => e.message);
-    expect(bad).not.toContain(TOKEN);
+    expect(r.lines.join("\n")).not.toContain("ATATT3xF");
+    expect(readJiraConfig(r.dir)).toBeNull();
+    const bad = await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: jira().fetch, site: "acme", email: pasted, token: TOKEN, prompt: prompt([]) }).then(() => "", (e: Error) => e.message);
+    expect(bad).not.toContain("ATATT3xF");
+    expect(readJiraConfig(r.dir)).toBeNull();
+  });
+
+  it("an email answer left empty takes the git email", async () => {
+    const r = rig();
+    await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: jira().fetch, defaultEmail: "me@acme.com", prompt: prompt([TOKEN, "acme", ""]) });
+    expect(readJiraConfig(r.dir)).toEqual(SETUP);
+  });
+
+  it("with several projects it lists them and takes the one picked; with none it says so", async () => {
+    const r = rig();
+    const j = jira({ projects: [{ key: "AAA", name: "Alpha" }, { key: "ROB", name: "Roboto" }] });
+    const asked: string[][] = [];
+    await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: j.fetch, site: "acme", email: "me@acme.com", token: TOKEN, prompt: { secret: async () => "", choose: async (_q, o) => (asked.push([...o]), 1) } });
+    expect(asked).toEqual([["Alpha (AAA)", "Roboto (ROB)"]]);
+    expect(readJiraConfig(r.dir)?.project).toBe("ROB");
+    const r2 = rig();
+    await expect(jiraSetup({ dir: r2.dir, home: r2.home, out: r2.out, fetch: jira({ projects: [] }).fetch, site: "acme", email: "me@acme.com", token: TOKEN, prompt: prompt([]) })).rejects.toThrow("no Jira projects");
   });
 
   it("without a terminal and without flags it says which flags to pass", async () => {

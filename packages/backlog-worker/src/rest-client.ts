@@ -71,6 +71,18 @@ export class JiraRestClient implements JiraClient {
     this.auth = `Basic ${Buffer.from(`${o.email}:${o.token}`).toString("base64")}`;
   }
 
+  /** Who the token signs in as. Setup uses it to tell a wrong site, email or token from a missing project. */
+  async whoami(): Promise<string> {
+    const me = await this.call<{ displayName?: string; emailAddress?: string }>("/rest/api/3/myself");
+    return me.displayName ?? me.emailAddress ?? this.o.email;
+  }
+
+  /** The projects this account can see, for choosing one in setup. */
+  async projects(): Promise<{ key: string; name: string }[]> {
+    const r = await this.call<{ values?: { key?: string; name?: string }[] }>("/rest/api/3/project/search?maxResults=50&orderBy=name");
+    return (r.values ?? []).filter((p) => p.key).map((p) => ({ key: p.key!, name: p.name ?? p.key! }));
+  }
+
   /** `GET /myself` and the project: the two things setup has to know before it saves anything. */
   async check(): Promise<{ user: string; project: string }> {
     const me = await this.call<{ displayName?: string; emailAddress?: string }>("/rest/api/3/myself");

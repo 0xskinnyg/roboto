@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -79,6 +80,16 @@ export interface Env {
 }
 
 /** Runs the CLI; returns the exit code. Everything it touches comes in through `io`, so tests can drive it. */
+/** The git email, as a default for the Jira question. Never an AI tool's address. */
+function gitEmail(): string | undefined {
+  try {
+    const e = execFileSync("git", ["config", "user.email"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return e && !/noreply|anthropic/i.test(e) ? e : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function run(argv: readonly string[], io: Env): Promise<number> {
   const c = color(wantsColor(io.env, Boolean(io.stdout.isTTY)));
   const out = { line: (s = "") => void io.stdout.write(s + "\n") };
@@ -480,7 +491,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
       await jiraSetup({
         dir, home: robotoHome(io.env), out,
         prompt: io.prompt ?? terminalPrompter(process.stdin, (s) => void io.stdout.write(s)),
-        site: o.site, email: o.email, project: o.project, token, newToken: o.newToken, fetch: io.fetch as never,
+        site: o.site, email: o.email, project: o.project, token, newToken: o.newToken, fetch: io.fetch as never, defaultEmail: gitEmail(),
       });
     });
   jira.command("status").argument("[dir]", "the repository", ".").description("Is it set up, is the token found, how many tickets").action((dir: string) => jiraStatus(dir, robotoHome(io.env), io.env, out, io.fetch as never));

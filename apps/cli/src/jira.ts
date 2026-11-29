@@ -60,6 +60,8 @@ export interface JiraSetupDeps {
   out: Out;
   prompt: Prompter & { ask?(question: string): Promise<string> };
   fetch?: HttpFetch;
+  /** The git email, offered as the default so Enter is enough. */
+  defaultEmail?: string;
   /** Skip the questions that have an answer already. */
   site?: string;
   email?: string;
@@ -68,38 +70,82 @@ export interface JiraSetupDeps {
   newToken?: boolean;
 }
 
+/** An Atlassian API token, as opposed to a site name or an email: long, with `_` or `=` that no site name has. */
+const looksLikeToken = (v: string): boolean => /^ATATT/i.test(v.trim()) || (v.trim().length > 40 && /[_=]/.test(v));
+
 export async function jiraSetup(d: JiraSetupDeps): Promise<void> {
   const dir = resolve(d.dir);
   loadConfig(dir); // fails early, in words, when this is not a Roboto project
   const say = (s = "") => d.out.line(s);
-  const ask = async (q: string, given: string | undefined): Promise<string> => {
+  const ask = async (q: string, given: string | undefined, fallback?: string): Promise<string> => {
     if (given !== undefined) return given.trim();
     if (!d.prompt.ask) throw new UserError("I cannot ask questions here. Pass --site, --email and --project.");
-    return (await d.prompt.ask(q)).trim();
+    const a = (await d.prompt.ask(fallback ? `${q} [${fallback}] ` : q)).trim();
+    return a || fallback || "";
   };
-  say("Connect Roboto's Jira worker. It keeps one Jira ticket for every backlog task. The API token is kept in a private file, never in the repository.\n");
-  say(`First create an API token (any Jira plan, free included): ${TOKEN_PAGE}  →  Create API token.\n`);
   const before = readJiraConfig(dir);
-  say("Four questions, in this order: site, email, project key, API token.\n");
-  const site = normalizeSite(await ask("1/4 Atlassian site (for example mycompany.atlassian.net): ", d.site ?? before?.site));
-  // Never echo what was typed: a token pasted at the wrong question would be printed back.
-  if (!SITE.test(site)) throw new UserError("That is not a site name like mycompany.atlassian.net. The questions come in order: site, email, project key, then the token last. If you pasted the API token here, revoke it and make a new one.");
-  const email = await ask("2/4 Email of your Atlassian account: ", d.email ?? before?.email);
-  if (!EMAIL.test(email)) throw new UserError("That is not an email address. Use the email of your Atlassian account.");
-  const project = (await ask("3/4 Jira project key (for example PROJ): ", d.project ?? before?.project)).toUpperCase();
-  if (!PROJECT.test(project)) throw new UserError("That is not a Jira project key. It is the short code before the dash in a ticket, like PROJ in PROJ-12.");
   const saved = d.newToken ? undefined : loadSecrets(d.home)[JIRA_TOKEN_VAR];
-  if (saved && !d.token) say("Using the token saved on this machine (`--new-token` to enter another).");
-  const token = (d.token ?? saved ?? (await d.prompt.secret("4/4 Paste the API token (it will not be shown): "))).trim();
+
+  say("Connect Roboto's Jira worker. It keeps one Jira ticket for every backlog task. The token is kept in a private file, never in the repository.");
+  if (!saved && d.token === undefined) say(`\nNo token yet: create one (any Jira plan, free included) at ${TOKEN_PAGE}  →  Create API token.\n`);
+  // The token comes first: pasting it is the one thing that must go right. Everything else has a default or a list to pick from.
+  if (saved && d.token === undefined) say("Using the token saved on this machine (`--new-token` to enter another).");
+  const token = (d.token ?? saved ?? (await d.prompt.secret("Paste your API token (it is not shown): "))).trim();
   if (!token) throw new UserError("No token given.");
 
-  let who;
+  // A token pasted into a later question still works: it is taken as the token, and the questions go on.
+  let site = d.site ?? before?.site;
+  let email = d.email ?? before?.email;
+  if (site === undefined) {
+    const a = await ask("Your Jira site (for example mycompany.atlassian.net): ", undefined);
+    if (looksLikeToken(a)) throw new UserError("That looks like the API token, which was already asked for first. Run `roboto jira setup --new-token` to paste a new one, then type your site name here. Revoke the one you just pasted.");
+    site = a;
+  }
+  site = normalizeSite(site);
+  // Never echo what was typed: a secret pasted at the wrong question would be printed back.
+  if (!SITE.test(site)) throw new UserError("That is not a site name like mycompany.atlassian.net.");
+  if (email === undefined) {
+    const a = await ask("The email of your Atlassian account: ", undefined, d.defaultEmail);
+    if (looksLikeToken(a)) throw new UserError("That looks like the API token, not an email. Type the email of your Atlassian account.");
+    email = a;
+  }
+  if (!EMAIL.test(email)) throw new UserError("That is not an email address. Use the email of your Atlassian account.");
+
+  const client = (project: string) => new JiraRestClient({ site: site!, email: email!, token, project, fetch: d.fetch ?? realFetch });
+  let who: string;
   try {
-    who = await new JiraRestClient({ site, email, token, project, fetch: d.fetch ?? realFetch }).check();
+    who = await client("X").whoami();
   } catch (e) {
     return asUserError(e);
   }
-  say(`✓ signed in as ${who.user}; project "${who.project}" (${project}) found.`);
+  say(`✓ signed in as ${who}.`);
+
+  let project = (d.project ?? before?.project)?.toUpperCase();
+  if (project === undefined) {
+    let list: { key: string; name: string }[];
+    try {
+      list = await client("X").projects();
+    } catch (e) {
+      return asUserError(e);
+    }
+    if (list.length === 0) throw new UserError("This account can see no Jira projects. Create one in Jira first, or ask for access.");
+    if (list.length === 1) {
+      project = list[0]!.key;
+      say(`✓ project: ${list[0]!.name} (${project}), the only one.`);
+    } else {
+      const i = await d.prompt.choose("Which project should hold Roboto's tickets?", list.map((p) => `${p.name} (${p.key})`));
+      project = list[i]!.key;
+    }
+  }
+  if (!PROJECT.test(project)) throw new UserError("That is not a Jira project key. It is the short code before the dash in a ticket, like PROJ in PROJ-12.");
+  let found;
+  try {
+    found = await client(project).check();
+  } catch (e) {
+    return asUserError(e);
+  }
+  say(`✓ project "${found.project}" (${project}) found.`);
+
   saveSecret(d.home, JIRA_TOKEN_VAR, token);
   writeJiraConfig(dir, { site, email, project });
   say(`✓ saved. Token: ${join(d.home, "secrets.env")} (only you can read it). Settings: ${jiraFile(dir)}.`);

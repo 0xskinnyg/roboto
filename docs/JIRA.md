@@ -6,9 +6,11 @@ Roboto keeps one Jira ticket for every task in `backlog.md`. A worker of its own
 ## Set up once
 
 1. Create an API token (any Jira plan, free included): https://id.atlassian.com/manage-profile/security/api-tokens
-2. `roboto jira setup` asks for the site (`acme.atlassian.net`), your Atlassian email, the project key and the token,
-   checks them against Jira, and only then saves them: the token in `~/.roboto/secrets.env` (mode 600), the rest in
-   `.roboto/jira.json`. Neither is committed. Without a terminal pass `--site`, `--email`, `--project`, `--token-env`.
+2. `roboto jira setup` asks for the token first (paste it; it is not shown), then your Jira site (`acme.atlassian.net`
+   or just `acme`) and the email of your Atlassian account (Enter takes your git email). It signs in, lists your
+   projects and lets you pick one (a single project is chosen for you), and only then saves: the token in
+   `~/.roboto/secrets.env` (mode 600), the rest in `.roboto/jira.json`. Neither is committed. Without a terminal pass
+   `--site`, `--email`, `--project` and `--token-env`.
 
 ## It runs with Roboto
 
