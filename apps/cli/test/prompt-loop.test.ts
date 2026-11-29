@@ -76,6 +76,31 @@ describe("runPromptScreen", () => {
     b.tick();
     expect(b.out()).toBe(f0);
   });
+  it("ignores escape sequences such as arrow keys", async () => {
+    const r = rig();
+    r.type("\x1b[A");
+    r.type("\r");
+    await r.flush();
+    expect(r.calls).toEqual([]);
+    expect(r.out()).not.toContain("[A");
+  });
+  it("draws nothing after leaving while a handler is pending", async () => {
+    const stdin = Object.assign(new EventEmitter(), { setRawMode() {} });
+    let out = "";
+    let release = () => {};
+    const done = runPromptScreen({
+      stdin, stdout: { write: (s) => void (out += s) }, isTTY: true, columns: () => 80, animate: true,
+      every: () => () => {},
+      handlers: { ask: () => new Promise<void>((r) => (release = r)), command: () => {}, status: () => "S" },
+    });
+    stdin.emit("data", Buffer.from("hi\r"));
+    stdin.emit("data", Buffer.from("\x1b"));
+    await done;
+    const after = out;
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(out).toBe(after);
+  });
   it("backspace edits the line", async () => {
     const r = rig();
     r.type("abc\x7f\r");

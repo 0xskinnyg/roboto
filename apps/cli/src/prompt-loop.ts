@@ -43,8 +43,10 @@ export async function runPromptScreen(o: PromptScreenOptions): Promise<boolean> 
   let buf = "";
   let notes: string[] = [];
   let busy = false;
+  let closed = false;
 
   const draw = () => {
+    if (closed) return;
     const lines = renderPromptScreen({ frame, status: o.handlers.status(), animate: o.animate, width: o.columns() });
     const prompt = lines.pop() ?? "> ";
     o.stdout.write(CLEAR + [...lines, ...notes.slice(-6), prompt + buf].join("\n"));
@@ -53,6 +55,7 @@ export async function runPromptScreen(o: PromptScreenOptions): Promise<boolean> 
   return new Promise<boolean>((done) => {
     let cancel = () => {};
     const leave = () => {
+      closed = true;
       cancel();
       o.stdin.off("data", onData);
       o.stdin.setRawMode?.(false);
@@ -75,11 +78,14 @@ export async function runPromptScreen(o: PromptScreenOptions): Promise<boolean> 
         say(e instanceof Error ? e.message : String(e));
       }
       busy = false;
-      draw();
+      if (!closed) draw();
     };
     function onData(chunk: Buffer | string) {
       const s = String(chunk);
+      if (closed) return;
       if (s === "\x03" || s === "\x1b") return leave();
+      // An escape sequence (arrow keys and the like) is not input: drop the whole chunk.
+      if (s.startsWith("\x1b")) return;
       for (const ch of s) {
         if (ch === "\x03") return leave();
         if (ch === "\r" || ch === "\n") {

@@ -93,7 +93,7 @@ You need Node 22+ and git. Download this repository (or `git clone` it), then:
 
 ```sh
 ./scripts/install.sh      # installs dependencies, builds, links `roboto` into ~/.local/bin
-roboto                    # the banner
+roboto                    # in a terminal: the prompt screen (type a task, /status /pause /resume /stop /tasks /help, Esc leaves). Piped: the banner
 roboto init ~/code/my-repo
 roboto status ~/code/my-repo
 ```
