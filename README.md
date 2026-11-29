@@ -79,12 +79,14 @@ or many users on a machine, are many independent instances. If there is no backl
 it, planning again when the tasks run out *(built, tested with the demo agent only)*. You can also run `roboto init`, `roboto ask` and
 `roboto run` yourself, with a `backlog.md` you write.
 
-**Status: milestones M0 to M2b are done, and most of M3a.** The CLI, the config, the pipeline rules (stop codes, budget, stall,
+**Status: milestones M0 to M2b are done, and M3 (the rails) is built.** The CLI, the config, the pipeline rules (stop codes, budget, stall,
 step time limit) and the agents exist. `roboto step` runs one agent through the Claude Agent SDK, records its events, tokens and
 cost, and stops at the daily cap. `roboto run` chains them into the pipeline: dispatch, execute, check, review, merge, push. Also built:
 per-role providers and models, Discord and script notifications, one instance per workspace, `roboto ps`, `roboto logs`,
-`roboto report`, `roboto repo create`, prompt and go, and the planner (tested with the demo agent only). Not built yet: the VPS
-daemon, a machine-wide spending cap, `roboto up`/`down`, the REST API, and the efficiency benchmark results. See [SPEC.md](SPEC.md) for the
+`roboto report`, `roboto repo create`, prompt and go, the planner (tested with the demo agent only), `roboto up` and `roboto down` to
+start and stop several projects at once, a machine-wide daily spending cap (`global_daily_usd`, stop code `budget_day`), decisions
+(Roboto asks you a question at a stop and you answer with `roboto decide` or in Discord), the `ask_owner` tool, and `roboto mcp serve`.
+Not built yet: the REST API, the efficiency benchmark results and the VPS daemon (`roboto daemon`). See [SPEC.md](SPEC.md) for the
 whole design and the milestones.
 
 ## Try it
