@@ -122,6 +122,14 @@ export class GitCli implements GitPort {
     must(git(["commit", "-q", "-m", message, "--", ...files], this.root), "git commit");
   }
 
+  /** Commits `files` when they have uncommitted changes and the checkout is on `base`. For text that arrived from outside, such as tickets imported from Jira. */
+  async commitIfDirty(files: string[], message: string, base: string): Promise<boolean> {
+    if (git(["rev-parse", "--abbrev-ref", "HEAD"], this.root).stdout !== base) return false;
+    if (git(["status", "--porcelain", "--", ...files], this.root).stdout === "") return false;
+    await this.commitFiles(files, message);
+    return true;
+  }
+
   async push(base: string) {
     const r = await gitAsync(["push", "origin", base], this.root, 120_000);
     return r.code === 0 ? { ok: true as const } : { ok: false as const, error: r.stderr || r.stdout };

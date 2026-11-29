@@ -33,3 +33,7 @@ only runs when setup is complete and the token is found; otherwise Roboto says w
 
 Uses Jira Cloud's REST API v3 with basic auth (email and token). Atlassian's remote MCP server is not used: it signs in with
 OAuth in a browser and is awkward on free plans.
+
+## It syncs by itself
+
+Roboto looks at Jira once a minute while it runs (one search call), so a ticket you make in Jira with the `roboto` label becomes a backlog task within about a minute, with no command. The tasks are committed to the backlog before the next task starts. Jira Cloud has no socket to listen on; its webhooks need a public web address, which a laptop does not have, so polling is the right tool here. `roboto jira sync` still exists to force a pass now.

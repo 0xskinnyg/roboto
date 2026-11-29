@@ -92,6 +92,8 @@ export interface BacklogSyncOptions {
   client: JiraClient;
   now: () => Date;
   debounceMs?: number;
+  /** Check Jira again this often (milliseconds). */
+  pollMs?: number;
   onSync?: (report: SyncReport | { error: string }) => void;
   /** Adds task entries to the end of the backlog. Default: `appendEntries` on `backlogPath`. */
   appendTasks?: (entries: string[]) => Promise<void>;
@@ -113,6 +115,7 @@ export function startBacklogSync(opts: BacklogSyncOptions): Worker {
     client: opts.client,
     now: opts.now,
     debounceMs: opts.debounceMs,
+    pollMs: opts.pollMs,
     onSync: opts.onSync,
     appendTasks: opts.appendTasks ?? ((entries) => appendEntries(opts.backlogPath, entries)),
     readFile: opts.readFile ?? ((p) => readFile(p, "utf8")),

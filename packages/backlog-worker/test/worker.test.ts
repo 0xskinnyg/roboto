@@ -176,3 +176,59 @@ describe("worker import", () => {
     r.worker.stop();
   });
 });
+
+describe("looking at Jira on a timer", () => {
+  function polled(client: FakeJira, pollMs = 60_000) {
+    let timers: { fn: () => void; ms: number; id: number }[] = [];
+    let n = 0;
+    let file = "# Backlog\n";
+    const worker = startWorker({
+      backlogPath: "/fake/backlog.md",
+      client,
+      readFile: async () => file,
+      watch: () => () => {},
+      now: () => NOW,
+      pollMs,
+      setTimer: (fn, ms) => (timers.push({ fn, ms, id: ++n }), n),
+      clearTimer: (h) => (timers = timers.filter((t) => t.id !== h)),
+      appendTasks: async (entries) => {
+        file += entries.map((e) => e + "\n").join("");
+      },
+    });
+    return {
+      worker,
+      get file() {
+        return file;
+      },
+      get timers() {
+        return timers;
+      },
+      async tick() {
+        const t = timers;
+        timers = [];
+        t.forEach((x) => x.fn());
+        await worker.idle();
+      },
+    };
+  }
+
+  it("brings in a ticket made in Jira after the worker started, with no command and no backlog change", async () => {
+    const client = new FakeJira();
+    const r = polled(client);
+    await r.worker.idle();
+    expect(r.timers.map((t) => t.ms)).toEqual([60_000]);
+    expect(r.file).not.toContain("From Jira");
+
+    client.tickets.push({ id: "P-9", summary: "From Jira", description: "", labels: ["roboto"], status: "todo" });
+    await r.tick();
+    expect(r.file).toContain("From Jira");
+    expect(r.timers).toHaveLength(1); // armed again
+  });
+
+  it("stops polling when the worker stops, and never polls when pollMs is 0", async () => {
+    const r = polled(new FakeJira());
+    r.worker.stop();
+    expect(r.timers).toHaveLength(0);
+    expect(polled(new FakeJira(), 0).timers).toHaveLength(0);
+  });
+});

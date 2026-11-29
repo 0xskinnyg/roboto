@@ -396,3 +396,27 @@ describe("the demo agent", () => {
     expect(r.value.text).toContain("TASK: Z9");
   });
 });
+
+describe("tasks that arrive from outside (Jira)", () => {
+  it("are committed before the next task, so the tree is clean and the run does not stop on dirty_tree", async () => {
+    const { dir } = project({ config: "push_after_merge = false\n", backlog: "# Backlog\n- [x] T1 Done\n" });
+    writeFileSync(join(dir, "backlog.md"), "# Backlog\n- [x] T1 Done\n- [ ] J1 From Jira\n"); // what the worker's append leaves behind
+    const h = harness();
+    expect(await run(["run", dir, "--once", "--fake"], h.io)).toBe(0);
+    expect(h.out()).toContain("committed tasks that arrived from outside (Jira)");
+    expect(h.out()).not.toContain("dirty_tree");
+    expect(git(dir, "log", "--format=%s")).toContain("chore(backlog): tasks from outside (Jira)");
+    expect(git(dir, "status", "--porcelain")).toBe("");
+  });
+
+  it("are left alone on a branch that is not the base: Roboto must not commit on someone's feature branch", async () => {
+    const { dir } = project({ backlog: "# Backlog\n- [x] T1 Done\n" });
+    git(dir, "checkout", "-q", "-b", "feature");
+    writeFileSync(join(dir, "backlog.md"), "# Backlog\n- [x] T1 Done\n- [ ] J1 From Jira\n");
+    const { GitCli } = await import("../src/git.js");
+    const g = new GitCli(dir, join(dir, ".roboto", "worktrees"));
+    expect(await g.commitIfDirty(["backlog.md"], "chore: x", "main")).toBe(false);
+    expect(git(dir, "status", "--porcelain")).toContain("backlog.md");
+    git(dir, "checkout", "-q", "main");
+  });
+});
