@@ -98,3 +98,32 @@ export function up(dirs: string[], deps: { home: string; alive: PidAlive; detach
   }
   return ok;
 }
+
+/**
+ * roboto down: stops one workspace's instance, or every instance with `all`. SIGTERM goes only to a pid that `alive` confirms.
+ * Reads the registry without pruning it. A failed kill is reported, never thrown. Returns false when any kill failed.
+ */
+export function down(
+  dir: string,
+  all: boolean,
+  deps: { home: string; alive: PidAlive; kill: (pid: number, sig: NodeJS.Signals) => void },
+  out: Out,
+): boolean {
+  const target = resolve(dir);
+  const entries = readInstances(deps.home).filter((i) => Number.isInteger(i.pid) && deps.alive(i.pid) && (all || resolve(i.path) === target));
+  if (entries.length === 0) {
+    out.line(all ? "no instances running." : `no instance running in ${target}`);
+    return true;
+  }
+  let ok = true;
+  for (const i of entries) {
+    try {
+      deps.kill(i.pid, "SIGTERM");
+      out.line(`stopped ${resolve(i.path)}  pid ${i.pid}`);
+    } catch (e) {
+      ok = false;
+      out.line(`could not stop ${resolve(i.path)}  pid ${i.pid}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  return ok;
+}

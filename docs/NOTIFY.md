@@ -60,6 +60,14 @@ Commands (only from `allowed_user_ids`; everyone else is ignored):
 Anything you `!ask` becomes work for an agent that can change code and, on a VPS, push it. Keep the list short, and
 do not add people you would not give a shell. What was said in the channel before Roboto started listening is ignored.
 
+## Decisions over Discord
+
+When Roboto needs an answer (see `roboto decide`), the bot posts the question once, with numbered choices. Reply to
+that message (use Discord's reply) with a number, or with any text for Other (`0 do it by hand` works too). Only
+`allowed_user_ids` can answer; replies from anyone else are ignored. Roboto confirms in the channel. A second reply to
+a question that is already answered changes nothing and gets a short "already answered" note. A message that is not a
+reply to the question is never taken as an answer.
+
 ## Any program
 
 ```toml

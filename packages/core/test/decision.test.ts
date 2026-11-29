@@ -1,6 +1,6 @@
 import { STOP_CODES, type StopCode } from "@roboto/shared";
 import { describe, expect, it } from "vitest";
-import { decisionFor } from "../src/index.js";
+import { AnswerError, applyAnswer, decisionFor, formatDecision, formatDiscordDecision } from "../src/index.js";
 
 const now = new Date("2026-11-28T12:00:00Z");
 const stop = (code: StopCode, task: string | undefined = "H1") => ({ code, message: "Msg.", task });
@@ -56,5 +56,40 @@ describe("decisionFor", () => {
   it("returns null for stops nobody has to answer", () => {
     const needing = new Set<StopCode>(["guard", "review_block", "budget_day", "budget_step"]);
     for (const code of STOP_CODES.filter((c) => !needing.has(c))) expect(decisionFor(stop(code), ctx)).toBeNull();
+  });
+});
+
+describe("formatDecision and applyAnswer", () => {
+  const d = decisionFor(stop("guard"), ctx)!;
+  it("prints a numbered menu with Other as 0 and the answer command", () => {
+    const t = formatDecision(d);
+    expect(t).toContain("1) Show me the change");
+    expect(t).toContain("3) Reword the task");
+    expect(t).toContain("0) Other: type a message to Roboto");
+    expect(t).not.toContain("4)");
+    expect(t).toContain("roboto decide d1 <number>");
+  });
+  it("maps a number to its choice", () => {
+    expect(applyAnswer(d, " 2 ").option.action).toBe("skip");
+  });
+  it("sends free text, with or without a leading 0, to Other", () => {
+    expect(applyAnswer(d, "0 do it by hand")).toMatchObject({ option: { action: "other" }, text: "do it by hand" });
+    expect(applyAnswer(d, "do it by hand").text).toBe("do it by hand");
+  });
+  it("refuses an unknown number, a bare 0 and empty input", () => {
+    expect(() => applyAnswer(d, "9")).toThrow(AnswerError);
+    expect(() => applyAnswer(d, "0")).toThrow(AnswerError);
+    expect(() => applyAnswer(d, "  ")).toThrow(AnswerError);
+  });
+});
+
+describe("formatDiscordDecision", () => {
+  it("lists the numbered choices and says how to reply", () => {
+    const t = formatDiscordDecision(decisionFor(stop("guard"), ctx)!);
+    expect(t).toContain("1) Show me the change");
+    expect(t).toContain("3) Reword the task");
+    expect(t).toContain("0) Other");
+    expect(t).toContain("Reply to this message with a number, or with any text for Other.");
+    expect(t).not.toContain("roboto decide");
   });
 });

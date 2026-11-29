@@ -1,5 +1,8 @@
 # Roboto backlog
 
+> Goal: Finish the remaining unblocked parts of the spec: a way to stop instances (`roboto down`), a README that matches what is built, and a checked doc for the MCP/Hermes setup. The tasks that need a person (M2, S11) stay on hold.
+> (Roboto plans toward this. Edit it to steer.)
+
 Roboto reads this file, in order, to decide what to build next. One task per line:
 `- [ ]` open, `- [x]` done, `- [!]` needs a person. `(after: X)` waits for task X.
 The executor never edits this file; Roboto marks tasks done itself. Add tasks at the bottom or the top
@@ -23,25 +26,25 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Store each request in `.roboto/decisions/<id>.json` with status open, answered or expired. `answerDecision`
   applies an option (reopen, skip, append the owner's free text as an instruction under the task) and records
   who answered and how. Tests for every case, for answering twice, and for free text.
-- [ ] H2 The terminal asks the question (after: H1)
+- [x] H2 The terminal asks the question (after: H1)
   When a run stops with an open decision, `roboto run` output, `roboto watch` and `roboto status` print it as a
   short numbered menu ("1) ... 2) ... 0) Other: type a message to Roboto") and the exact command to answer.
   `roboto decide [dir]` shows open decisions and, in a terminal, reads the choice with readline (a number, or
   any text after 0, which is sent to Roboto as an instruction); outside a terminal it prints the menu and
   accepts `roboto decide <id> <number|"text">`. Test with a fake stdin and stdout.
-- [ ] H3 Discord asks the owner (after: H1)
+- [x] H3 Discord asks the owner (after: H1)
   Extend the Discord channel (docs/NOTIFY.md, poll based, no gateway): an open decision is posted with its numbered
   options and "reply with a number, or with any text for Other". A reply from an `allowed_user_ids` member to that
   message (by message reference) answers it through `answerDecision`; Roboto confirms in the channel. Unanswered
   decisions are re-posted once after `notify.remind_minutes` (default 120) and then left open. Test with the
   existing fake Discord fetch: numbers, free text, replies from strangers ignored, double replies.
-- [ ] H4 Agents can ask the owner: an in-process `ask_owner` MCP tool (after: H1, M1)
+- [x] H4 Agents can ask the owner: an in-process `ask_owner` MCP tool (after: H1, M1)
   Give the executor and planner roles an SDK in-process MCP server (use createSdkMcpServer from the Agent SDK;
   read the types in node_modules/@anthropic-ai/claude-agent-sdk/sdk.d.ts first) with one tool,
   `ask_owner({question, options?})`. It creates a decision (H1), notifies through every channel (terminal and
   Discord), and returns the owner's answer to the agent, waiting at most `ask_timeout_minutes` (default 60, then
   it returns "no answer yet, continue with the safest option or stop"). Tests with a fake runner and fake clock.
-- [ ] H5 Sign-in and secrets requests (after: H1)
+- [x] H5 Sign-in and secrets requests (after: H1)
   When a step fails with an authentication error (Vercel, AWS, GitHub, Anthropic, or any "401/403/not logged in"
   from a command), stop with a `human` decision that names the service and the exact command or variable the owner
   must provide (for example `vercel login` or `export VERCEL_TOKEN=...`), never asking for the secret in
@@ -53,7 +56,8 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   and adds `mcp__<name>__<tool>` entries to `allowedTools` for the role. Servers that fail to start are reported
   in `roboto doctor` and never stop a run. Unit-test the options for http and stdio, allow-lists, role filtering,
   and a missing environment variable.
-- [ ] M2 Vercel: knowledge and deploys (after: M1, H1)
+- [!] M2 Vercel: knowledge and deploys (after: M1, H1)
+  Roboto: it was not approved after 3 rounds. Last feedback: 1. Add the "Vercel knowledge" paragraph to `agents/executor.md`, before "End with a report". Use the executor's proposed wording: run `npx vercel@latest docs search|inspect` and `kb search|inspect` before changing CI/CD or deploy config, and run no other Vercel command because Roboto does the deploys. This needs someone with write scope on `agents/`, such as the orchestrator or the owner. 2. Add a short note to `README.md` or `docs/` listing the allowed commands and saying the guard denies every other Vercel command. Do not touch `SPEC.md` or `docs/DECISIONS.md`. 3. Check whether `agents/observer.md` needs a matching line. The allow-list patterns are role-based in code, so it probably doesn't. 4. Pass the M2b and M2c split to the owner. Part 1 is complete only once items 1 and 2 are in. (branch roboto/m2-vercel-knowledge-and-deploys-11290342)
   1. Knowledge: let the executor and observer run `npx vercel@latest docs search *`, `docs inspect *`, `kb search *`
   and `kb inspect *` (no login needed) and add a short section to the executor prompt telling it to use them before
   changing CI/CD or deploy configuration. Nothing else from the Vercel CLI is allowed to agents.
@@ -64,7 +68,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   `npx vercel@latest deploy [--prod] --yes` with `VERCEL_TOKEN` from the environment, prints the URL, and for
   `--prod` first opens a decision (H1) asking the owner to approve, unless `deploy.vercel.auto_prod = true`.
   Test with a fake exec: token missing gives an H5 request, approval gate, URL parsing.
-- [ ] M3 Discord as an MCP tool for chat-driven work (after: M1, H3)
+- [x] M3 Discord as an MCP tool for chat-driven work (after: M1, H3)
   Document and test `roboto mcp serve` (stdio): exposes `status`, `tasks`, `ask` and `answer_decision` so any MCP
   client (Claude Code, the owner's other agents) can talk to a running Roboto the way the Discord commands do.
   Same permissions as the Discord `allowed_user_ids` model: off unless enabled in the config.
@@ -149,3 +153,12 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   stated model, and the report of tokens and dollars per passing task. Do not write any result into the README
   until a real run produced it.
 - [x] S18 The planner: no backlog, Roboto writes one
+- [x] D1 `roboto down` stops running instances
+  Add `roboto down [dir]` in `apps/cli`. It reads instances with `readInstances(home)` (no pruning). With a folder it stops that workspace's instance. With `--all` it stops every instance on the machine. It sends SIGTERM to the pid after `alive` confirms the process exists, and it prints what it stopped. `home`, `alive` and `kill` are injected as in `up`. Add `apps/cli/test/down.test.ts` with a temp `ROBOTO_HOME`, a fake `kill` and a fake `alive`. Cover three cases: one folder, `--all`, and no instance running. Done when `pnpm typecheck && pnpm test` passes.
+- [!] D2 Register `down` in the help and the command table (after: D1)
+  Roboto: it was not approved after 3 rounds. Last feedback: 1. Someone with write access to `README.md` must add the two rows to the command table, matching the one-line wording of the other rows and the `--help` text. Then they must fix the line 87 prose so it no longer calls `roboto up`/`down` unbuilt. Keep the edit to those lines, because D3 owns the wider status refresh. 2. Commit the README edit separately as `docs: list up and down in the command table`. 3. Rerun `pnpm typecheck && pnpm test && pnpm build`. 4. Operator: widen the hook scope to include `README.md` for this task, or have a role that already has that access make the edits. The test commit 3bf95ea can stay as it is. (branch roboto/d2-register-down-in-the-help-and-the-comman-11290417)
+  List `down` in the `--help` output and in the README command table. Add a test in `cli.test.ts` that the help text contains `down`. Done when `pnpm typecheck && pnpm test && pnpm build` passes.
+- [x] D3 Bring the README status up to date
+  The Status paragraph still says `roboto up`, the machine cap and the MCP server are not built. Rewrite it to match the milestones that are done (M3 rails, `up`, the machine cap, decisions, `ask_owner`, `mcp serve`). The only items left under "Not built yet" are the REST API, the benchmark results and the daemon, if the daemon is still unbuilt. Change no other section. Done when the README has no claim that contradicts the code. Check this against `apps/cli/src/main.ts` commands, and run `pnpm build`.
+- [x] D4 Test that docs/MCP.md matches the real tool list (after: D1)
+  Add a test in `apps/cli/test/mcp-serve.test.ts`. It reads the tool names from the MCP server and checks that each one appears in `docs/MCP.md`. It also checks the reverse: every tool named in the doc exists. If the doc is out of date, the only file to change is `docs/MCP.md`. Done when the test passes with `pnpm test`.

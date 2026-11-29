@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command, CommanderError } from "commander";
-import { UserError, init, ps, up } from "./commands.js";
+import { UserError, down, init, ps, up } from "./commands.js";
 import { status } from "./status.js";
 import { LEAVE, watchCommand } from "./watch.js";
 import { shouldSupervise, type AgentRunner } from "@roboto/core";
@@ -11,6 +11,8 @@ import { doctor, realExec, type Exec } from "./doctor.js";
 import { repoCreate } from "./repo.js";
 import { pause, realSleep, resume, runCommand } from "./run.js";
 import { appendInbox } from "./inbox.js";
+import { decideCommand } from "./decisions.js";
+import { serve } from "./mcp-serve.js";
 import { resetModel, setModel, showModels } from "./models.js";
 import type { ExecFn, Fetch } from "./channels.js";
 import { stepCommand } from "./step.js";
@@ -153,6 +155,16 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
         const runner = isSelfDir(home, dir) ? readSelf(home)?.runner : undefined;
         detach({ dir, fake: false, ...(runner ? { entry: entryOf(runner), supervise: true } : {}) });
       } }, out);
+      if (!ok) process.exitCode = 1;
+    });
+
+  program
+    .command("down")
+    .description("Stop the running instance of a project, or every instance with --all")
+    .argument("[dir]", "the project folder", ".")
+    .option("--all", "stop every instance on this machine")
+    .action((dir: string, o: { all?: boolean }) => {
+      const ok = down(dir, Boolean(o.all), { home: robotoHome(io.env), alive: io.pidAlive ?? realPidAlive, kill: io.kill ?? process.kill }, out);
       if (!ok) process.exitCode = 1;
     });
 
@@ -514,6 +526,25 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
     .argument("[dir]", "the repository", ".")
     .option("--now", "do not wait for the current task")
     .action((dir: string, o: { now?: boolean }) => stopCommand(dir, { now: Boolean(o.now) }, io.now(), out, io.pidAlive, io.kill));
+
+  program
+    .command("mcp")
+    .description("Let an MCP client talk to Roboto: `roboto mcp serve [dir]` speaks MCP over stdio (off unless [mcp_serve] enabled = true)")
+    .command("serve")
+    .argument("[dir]", "the repository", ".")
+    .action(async (dir: string) => {
+      await serve({ dir: resolve(dir), now: io.now, who: io.env.USER ?? "owner" }, (io.stdin ?? process.stdin) as NodeJS.ReadableStream, io.stdout);
+    });
+
+  program
+    .command("decide")
+    .description("Answer a question Roboto asked: roboto decide [dir] lists them; roboto decide <id> <number|\"text\"> answers one")
+    .argument("[first]", "the repository, or a decision id when an answer follows")
+    .argument("[answer]", "a choice number, or a message to Roboto")
+    .action((first: string | undefined, answer: string | undefined) => {
+      const asId = answer !== undefined;
+      decideCommand(asId ? (io.cwd?.() ?? ".") : (first ?? "."), asId ? first : undefined, answer, io.env.USER ?? "owner", io.now(), out);
+    });
 
   program.command("pause").description("Stop starting new runs").argument("[dir]", "the repository", ".").action((dir: string) => pause(dir, out));
   program.command("resume").description("Lift a pause").argument("[dir]", "the repository", ".").action((dir: string) => resume(dir, out));
