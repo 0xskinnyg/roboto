@@ -36,14 +36,14 @@ export function stateForTask(marker: Marker): JiraState {
   return marker === "done" ? "done" : marker === "human" ? "blocked" : marker === "active" ? "in_progress" : "todo";
 }
 
-export type ProgressEvent = "started" | "review" | "blocked" | "merged";
+export type ProgressEvent = "started" | "reopened" | "blocked" | "merged";
 
 const WHEN = (now: Date): string => now.toISOString();
 
 export function progressComment(event: ProgressEvent, now: Date): string {
   const what: Record<ProgressEvent, string> = {
     started: "Roboto started work on this ticket.",
-    review: "Roboto finished a change and sent it to review.",
+    reopened: "Roboto reopened this ticket.",
     blocked: "Roboto is blocked and needs a person to look at this.",
     merged: "Roboto merged the change for this ticket.",
   };
@@ -53,6 +53,8 @@ export function progressComment(event: ProgressEvent, now: Date): string {
 export function mergeComment(sha: string, now: Date): string {
   return `Roboto merged this into the base branch as commit ${sha}. (${WHEN(now)})`;
 }
+
+const EVENT_FOR: Record<JiraState, ProgressEvent> = { todo: "reopened", in_progress: "started", done: "merged", blocked: "blocked" };
 
 export interface SyncPlan {
   /** Issues to add to the backlog (render each with `taskLine`). */
@@ -71,7 +73,7 @@ export interface SyncOptions {
   merged?: Readonly<Record<string, string>>;
 }
 
-/** What to do to bring backlog and Jira level. Runs nothing; once it is applied, planning again gives an empty plan. */
+/** The backlog wins over Jira's status. What to do to bring backlog and Jira level. Runs nothing; once it is applied, planning again gives an empty plan. */
 export function planSync(issues: readonly JiraIssue[], backlog: string, opts: SyncOptions): SyncPlan {
   const plan: SyncPlan = { add: issuesToTasks(issues, backlog), transitions: [], comments: [] };
   const tasks = new Map<string, Task>(parseBacklog(backlog).map((t) => [t.key, t]));
@@ -86,7 +88,7 @@ export function planSync(issues: readonly JiraIssue[], backlog: string, opts: Sy
     plan.transitions.push({ key: i.key, to });
     const sha = opts.merged?.[i.key];
     if (to === "done" && sha) plan.comments.push({ key: i.key, body: mergeComment(sha, opts.now) });
-    else plan.comments.push({ key: i.key, body: progressComment(to === "done" ? "merged" : to === "blocked" ? "blocked" : to === "in_progress" ? "started" : "review", opts.now) });
+    else plan.comments.push({ key: i.key, body: progressComment(EVENT_FOR[to], opts.now) });
   }
   return plan;
 }

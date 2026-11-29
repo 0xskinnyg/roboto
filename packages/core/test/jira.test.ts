@@ -42,6 +42,18 @@ describe("jira mapping", () => {
     expect(plan.comments[0]!.body).toContain("abc1234");
   });
 
+  it("reopens: an open task whose ticket is In Progress goes back to To Do", () => {
+    const plan = planSync([issue("A-1", { status: "in_progress" })], "- [ ] A-1 Again\n", { now: NOW });
+    expect(plan.transitions).toEqual([{ key: "A-1", to: "todo" }]);
+    expect(plan.comments[0]!.body).toContain("reopened");
+    expect(plan.comments[0]!.body).not.toContain("review");
+  });
+
+  it("done with no known sha gets the generic merged comment", () => {
+    const plan = planSync([issue("A-1", { status: "in_progress" })], "- [x] A-1 Done\n", { now: NOW });
+    expect(plan.comments[0]!.body).toBe(progressComment("merged", NOW));
+  });
+
   it("marks an active task In Progress", () => {
     const plan = planSync([issue("A-1")], "- [ ] A-1 Go\n", { now: NOW, active: new Set(["A-1"]) });
     expect(plan.transitions).toEqual([{ key: "A-1", to: "in_progress" }]);
