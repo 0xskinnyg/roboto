@@ -1,9 +1,9 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeJira } from "@roboto/backlog-worker";
-import { startBacklogSync, watchFile, type RawWatch } from "../src/backlog-watch.js";
+import { appendEntries, startBacklogSync, watchFile, type RawWatch } from "../src/backlog-watch.js";
 
 const NOW = new Date("2026-11-29T10:00:00Z");
 const FULL = "# Goal\n- [ ] A-1 First\n  body one\n- [ ] A-2 Second\n";
@@ -164,5 +164,34 @@ describe("watchFile", () => {
     stop();
     t.fire();
     expect(t.watchers).toHaveLength(1);
+  });
+});
+
+describe("importing Jira tickets into the real file", () => {
+  it("appends to the end of backlog.md and leaves every existing byte alone", async () => {
+    const r2 = setup("# Goal\n- [ ] A-1 First");
+    r2.client.tickets.push({ id: "P-7", summary: "From Jira", description: "do it", labels: ["roboto"], status: "todo" });
+    r2.worker.refresh();
+    await r2.worker.idle();
+    const text = readFileSync(r2.path, "utf8");
+    expect(text.startsWith("# Goal\n- [ ] A-1 First\n")).toBe(true);
+    expect(text).toBe("# Goal\n- [ ] A-1 First\n- [ ] P-7 From Jira\n  do it\n");
+    // The append fires the watcher once; that pass changes nothing.
+    r2.t.open[0]!.listener("change");
+    r2.t.fire();
+    await r2.worker.idle();
+    expect(readFileSync(r2.path, "utf8")).toBe(text);
+    expect(r2.client.calls.filter((c) => c.op === "create" && c.input.summary === "From Jira")).toHaveLength(0);
+    r2.worker.stop();
+  });
+
+  it("appendEntries adds nothing for an empty list and creates a missing file", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "roboto-bw-"));
+    dirs.push(dir);
+    const p = join(dir, "backlog.md");
+    await appendEntries(p, []);
+    expect(() => readFileSync(p)).toThrow();
+    await appendEntries(p, ["- [ ] X-1 One"]);
+    expect(readFileSync(p, "utf8")).toBe("- [ ] X-1 One\n");
   });
 });

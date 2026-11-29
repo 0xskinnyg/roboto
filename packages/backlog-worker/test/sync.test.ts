@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FakeJira, syncOnce, taskLabel, type BacklogTask, type Ticket } from "../src/index.js";
+import { FakeJira, parseTasks, syncOnce, taskLabel, type BacklogTask, type Ticket } from "../src/index.js";
 
 const NOW = new Date("2026-11-29T10:00:00Z");
 const task = (key: string, o: Partial<BacklogTask> = {}): BacklogTask => ({ key, title: `Title ${key}`, status: "open", body: "", ...o });
@@ -9,21 +9,21 @@ describe("syncOnce", () => {
   it("creates one ticket per task for a full backlog with no tickets", async () => {
     const client = new FakeJira();
     const r = await syncOnce({ tasks: [task("A-1"), task("A-2", { status: "done" }), task("A-3")], client, now: NOW });
-    expect(r).toEqual({ created: 3, updated: 0, moved: 0, failed: [] });
+    expect(r).toEqual({ created: 3, updated: 0, moved: 0, imported: 0, failed: [] });
     expect(client.tickets.map((t) => [t.id, t.status])).toEqual([["FAKE-1", "todo"], ["FAKE-2", "done"], ["FAKE-3", "todo"]]);
   });
 
   it("updates a ticket whose task changed", async () => {
     const client = new FakeJira({ tickets: [ticket("A-1")] });
     const r = await syncOnce({ tasks: [task("A-1", { title: "New", body: "More" })], client, now: NOW });
-    expect(r).toEqual({ created: 0, updated: 1, moved: 0, failed: [] });
+    expect(r).toEqual({ created: 0, updated: 1, moved: 0, imported: 0, failed: [] });
     expect(client.tickets[0]).toMatchObject({ summary: "New", description: "More" });
   });
 
   it("moves a ticket on a status change", async () => {
     const client = new FakeJira({ tickets: [ticket("A-1")] });
     const r = await syncOnce({ tasks: [task("A-1", { status: "done" })], client, now: NOW });
-    expect(r).toEqual({ created: 0, updated: 0, moved: 1, failed: [] });
+    expect(r).toEqual({ created: 0, updated: 0, moved: 1, imported: 0, failed: [] });
     expect(client.tickets[0]!.status).toBe("done");
   });
 
@@ -33,7 +33,7 @@ describe("syncOnce", () => {
     await syncOnce({ tasks, client, now: NOW });
     client.calls = [];
     const r = await syncOnce({ tasks, client, now: NOW });
-    expect(r).toEqual({ created: 0, updated: 0, moved: 0, failed: [] });
+    expect(r).toEqual({ created: 0, updated: 0, moved: 0, imported: 0, failed: [] });
     expect(client.calls).toEqual([{ op: "list" }]);
   });
 
@@ -47,5 +47,48 @@ describe("syncOnce", () => {
     // the next run retries only the failed one
     const again = await syncOnce({ tasks: [task("A-1"), task("A-2"), task("A-3")], client: new FakeJira({ tickets: client.tickets }), now: NOW });
     expect(again.created).toBe(1);
+  });
+});
+
+describe("syncOnce import", () => {
+  const mk = () => new FakeJira({ tickets: [{ id: "P-7", summary: "From Jira", description: "do it", labels: ["roboto"], status: "todo" }] });
+  const sink = () => {
+    const got: string[][] = [];
+    return { got, appendTasks: async (e: string[]) => void got.push(e) };
+  };
+
+  it("appends a new task, tags the ticket, and a second run does nothing", async () => {
+    const client = mk();
+    const s = sink();
+    const r = await syncOnce({ tasks: [], client, now: new Date(), appendTasks: s.appendTasks });
+    expect(r).toMatchObject({ imported: 1, created: 0, failed: [] });
+    expect(s.got).toEqual([["- [ ] P-7 From Jira\n  do it"]]);
+    expect(client.tickets[0]!.labels).toEqual(["roboto", "roboto-task:P-7"]);
+    const again = await syncOnce({ tasks: parseTasks(s.got[0]![0]!), client, now: new Date(), appendTasks: s.appendTasks });
+    expect(again).toEqual({ created: 0, updated: 0, moved: 0, imported: 0, failed: [] });
+    expect(s.got).toHaveLength(1);
+  });
+
+  it("imports nothing without appendTasks", async () => {
+    const client = mk();
+    const r = await syncOnce({ tasks: [], client, now: new Date() });
+    expect(r.imported).toBe(0);
+    expect(client.tickets[0]!.labels).toEqual(["roboto"]);
+  });
+
+  it("does not tag when the append fails, so the next pass retries", async () => {
+    const client = mk();
+    const r = await syncOnce({ tasks: [], client, now: new Date(), appendTasks: async () => { throw new Error("disk full"); } });
+    expect(r.imported).toBe(0);
+    expect(r.failed[0]).toMatchObject({ error: "disk full" });
+    expect(client.tickets[0]!.labels).toEqual(["roboto"]);
+  });
+
+  it("tags only when the task is already there after a crash, without appending twice", async () => {
+    const client = mk();
+    const s = sink();
+    const r = await syncOnce({ tasks: parseTasks("- [ ] P-7 From Jira\n  do it\n"), client, now: new Date(), appendTasks: s.appendTasks });
+    expect(s.got).toEqual([]);
+    expect(r.imported).toBe(1);
   });
 });

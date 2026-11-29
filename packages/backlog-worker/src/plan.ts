@@ -83,3 +83,38 @@ export function planSync(input: PlanInput): SyncAction[] {
   }
   return actions;
 }
+
+/** What importing labelled tickets does: backlog entries to append, and tickets to tag with their task key. */
+export interface ImportPlan {
+  /** Whole `- [ ] KEY title` entries, each with its indented body lines. */
+  lines: string[];
+  /** The tasks those lines add, as parseTasks reads them back. */
+  tasks: BacklogTask[];
+  /** Tickets to relabel with `roboto-task:KEY`, including ones whose task is already in the backlog. `labels` is the full new list. */
+  tag: { ticket: string; taskKey: string; labels: string[] }[];
+}
+
+/**
+ * Jira → backlog. A ticket with the worker label and no task label is a human's ticket. It becomes the task
+ * named by its Jira key. Once tagged it is no longer new, so planning again gives nothing.
+ * If the backlog already has a task with that key (a crash between append and tag), only the tag is planned.
+ */
+export function planImport(tickets: readonly Ticket[], tasks: readonly BacklogTask[]): ImportPlan {
+  const have = new Set(tasks.map((t) => t.key));
+  const plan: ImportPlan = { lines: [], tasks: [], tag: [] };
+  const tagged = new Set<string>();
+  for (const t of tickets) {
+    if (!t.labels.includes(WORKER_LABEL) || taskKeyOf(t) !== undefined || !/^\S+$/.test(t.id)) continue;
+    if (tagged.has(t.id)) continue;
+    tagged.add(t.id);
+    plan.tag.push({ ticket: t.id, taskKey: t.id, labels: [...t.labels, taskLabel(t.id)] });
+    if (have.has(t.id)) continue;
+    have.add(t.id);
+    // The backlog format reads `(after: ...)` as a dependency, so it cannot appear in a title.
+    const title = norm(t.summary).replace(/\(after:/gi, "(after -") || t.id;
+    const body = t.description.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    plan.lines.push([`- [ ] ${t.id} ${title}`, ...body.map((l) => `  ${l}`)].join("\n"));
+    plan.tasks.push({ key: t.id, title, status: "open", body: body.join("\n") });
+  }
+  return plan;
+}

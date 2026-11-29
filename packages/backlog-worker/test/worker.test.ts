@@ -32,6 +32,10 @@ function rig(text: string, client = new FakeJira()) {
       timers = timers.filter((t) => t.id !== h);
     },
     onSync: (r) => reports.push(r),
+    appendTasks: async (entries) => {
+      file += entries.map((e) => e + "\n").join("");
+      onChange?.();
+    },
   });
   return {
     client,
@@ -141,5 +145,34 @@ describe("startWorker", () => {
     r.write(FULL + "- [ ] A-5 y\n");
     expect(r.pending).toBe(0);
     expect(r.client.tickets).toHaveLength(3);
+  });
+});
+
+describe("worker import", () => {
+  it("imports a labelled ticket, ignores its own append, and settles after one echo pass", async () => {
+    const client = new FakeJira({ tickets: [{ id: "P-7", summary: "From Jira", description: "", labels: ["roboto"], status: "todo" }] });
+    const r = rig("# Goal\n", client);
+    await r.worker.idle();
+    expect(r.reports[0]).toMatchObject({ imported: 1, created: 0 });
+    expect(client.tickets).toHaveLength(1);
+    expect(client.tickets[0]!.labels).toContain("roboto-task:P-7");
+    // The append fired the watcher. One more pass runs and finds nothing to do.
+    await r.fire();
+    expect(r.reports.at(-1)).toMatchObject({ imported: 0, created: 0, updated: 0, moved: 0, failed: [] });
+    const calls = client.calls.length;
+    await r.fire();
+    expect(client.calls.length).toBe(calls);
+    r.worker.stop();
+  });
+
+  it("refresh picks up a ticket that appeared with no backlog change", async () => {
+    const client = new FakeJira();
+    const r = rig("# Goal\n", client);
+    await r.worker.idle();
+    client.tickets.push({ id: "P-8", summary: "Late", description: "", labels: ["roboto"], status: "todo" });
+    r.worker.refresh();
+    await r.worker.idle();
+    expect(r.reports.at(-1)).toMatchObject({ imported: 1 });
+    r.worker.stop();
   });
 });

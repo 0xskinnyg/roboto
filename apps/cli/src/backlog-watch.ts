@@ -1,5 +1,5 @@
 import { watch as fsWatch, type FSWatcher } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { appendFile, readFile } from "node:fs/promises";
 import { startWorker, type JiraClient, type SyncReport, type Worker } from "@roboto/backlog-worker";
 
 /** The part of `fs.watch` this adapter uses. Injected so tests need no real files. */
@@ -71,12 +71,30 @@ export function watchFile(path: string, onChange: () => void, opts: WatchFileOpt
   };
 }
 
+/**
+ * Append whole task entries to the end of a file. Existing bytes are never rewritten: a human editing
+ * backlog.md at the same moment cannot lose a line to this. A file that does not end in a newline gets one first.
+ */
+export async function appendEntries(path: string, entries: string[], read: (p: string) => Promise<string> = (p) => readFile(p, "utf8")): Promise<void> {
+  if (entries.length === 0) return;
+  let existing = "";
+  try {
+    existing = await read(path);
+  } catch {
+    existing = "";
+  }
+  const lead = existing === "" || existing.endsWith("\n") ? "" : "\n";
+  await appendFile(path, lead + entries.map((e) => `${e}\n`).join(""), "utf8");
+}
+
 export interface BacklogSyncOptions {
   backlogPath: string;
   client: JiraClient;
   now: () => Date;
   debounceMs?: number;
   onSync?: (report: SyncReport | { error: string }) => void;
+  /** Adds task entries to the end of the backlog. Default: `appendEntries` on `backlogPath`. */
+  appendTasks?: (entries: string[]) => Promise<void>;
   /** Injection points for tests. The defaults use node:fs. */
   readFile?: (path: string) => Promise<string>;
   watch?: WatchFileOptions["watch"];
@@ -96,6 +114,7 @@ export function startBacklogSync(opts: BacklogSyncOptions): Worker {
     now: opts.now,
     debounceMs: opts.debounceMs,
     onSync: opts.onSync,
+    appendTasks: opts.appendTasks ?? ((entries) => appendEntries(opts.backlogPath, entries)),
     readFile: opts.readFile ?? ((p) => readFile(p, "utf8")),
     watch: (p, onChange) => watchFile(p, onChange, { watch: opts.watch, ...timers }),
     ...timers,
