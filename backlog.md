@@ -162,7 +162,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   The Status paragraph still says `roboto up`, the machine cap and the MCP server are not built. Rewrite it to match the milestones that are done (M3 rails, `up`, the machine cap, decisions, `ask_owner`, `mcp serve`). The only items left under "Not built yet" are the REST API, the benchmark results and the daemon, if the daemon is still unbuilt. Change no other section. Done when the README has no claim that contradicts the code. Check this against `apps/cli/src/main.ts` commands, and run `pnpm build`.
 - [x] D4 Test that docs/MCP.md matches the real tool list (after: D1)
   Add a test in `apps/cli/test/mcp-serve.test.ts`. It reads the tool names from the MCP server and checks that each one appears in `docs/MCP.md`. It also checks the reverse: every tool named in the doc exists. If the doc is out of date, the only file to change is `docs/MCP.md`. Done when the test passes with `pnpm test`.
-- [ ] IMP-1 Test `GitCli.ready` against real temporary git repositories
+- [x] IMP-1 Test `GitCli.ready` against real temporary git repositories
   `apps/cli/src/git.ts:43-55` decides `dirty_tree` and has no direct test. The only tests use a fake `GitPort` or a canned log line. Add `apps/cli/test/git-ready.test.ts`. It creates a temp repo with `git init` and one commit, and uses a temp `HOME` with a local git identity. Cases:
   - a clean tree on the base branch is ok;
   - a different branch is refused, and the reason names both branches;
