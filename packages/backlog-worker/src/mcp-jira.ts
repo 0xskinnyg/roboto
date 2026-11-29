@@ -15,6 +15,7 @@ export const MCP_TOOLS = {
   edit: "editJiraIssue",
   transitions: "getTransitionsForJiraIssue",
   transition: "transitionJiraIssue",
+  comment: "addCommentToJiraIssue",
 } as const;
 
 export const JIRA_STATUS_NAMES: Record<JiraState, string> = {
@@ -167,6 +168,10 @@ export function createMcpJiraClient(opts: McpJiraOptions): JiraClient {
 
     async setLabels(id, labels) {
       await call(MCP_TOOLS.edit, { issueIdOrKey: id, fields: { labels } });
+    },
+
+    async addComment(id, body) {
+      await call(MCP_TOOLS.comment, { issueIdOrKey: id, commentBody: body });
     },
   };
 }
