@@ -18,6 +18,13 @@ describe("roboto.toml", () => {
     expect(cfg.budget.global_daily_usd).toBe(8);
   });
 
+  it("ask_timeout_minutes defaults to 60 and rejects bad values", () => {
+    expect(parseConfig(DEFAULT_CONFIG_TOML).ask_timeout_minutes).toBe(60);
+    expect(parseConfig("ask_timeout_minutes = 5\n").ask_timeout_minutes).toBe(5);
+    expect(() => parseConfig("ask_timeout_minutes = 0\n")).toThrow(ConfigError);
+    expect(() => parseConfig("ask_timeout_minutes = \"x\"\n")).toThrow(ConfigError);
+  });
+
   it("reads the checks and budget", () => {
     const cfg = parseConfig('[budget]\ndaily_usd = 2.5\n[checks]\ncommands = ["pnpm test"]');
     expect(cfg.budget.daily_usd).toBe(2.5);

@@ -69,6 +69,8 @@ export const ConfigSchema = z
     stall_runs: z.number().int().min(1).default(4),
     /** A step that runs longer than this is aborted, and the run stops with `timeout`. */
     step_timeout_minutes: z.number().positive().default(30),
+    /** How long an agent waits for the owner to answer `ask_owner` before it carries on. */
+    ask_timeout_minutes: z.number().positive().default(60),
     budget: z
       .object({
         daily_usd: z.number().positive().default(5),
