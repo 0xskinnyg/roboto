@@ -32,6 +32,9 @@ importers:
       '@openai/codex-sdk':
         specifier: ^0.172.0
         version: 0.172.0
+      '@roboto/backlog-worker':
+        specifier: workspace:*
+        version: link:../../packages/backlog-worker
       '@roboto/codex-runner':
         specifier: workspace:*
         version: link:../../packages/codex-runner
