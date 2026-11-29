@@ -1,0 +1,122 @@
+import { createInterface } from "node:readline";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { parseBacklog } from "@roboto/core";
+import { UserError, loadConfig } from "./commands.js";
+import { handleCommand } from "./control.js";
+import { answerDecision, listOpen } from "./decisions.js";
+import { appendInbox } from "./inbox.js";
+
+export interface McpDeps {
+  dir: string;
+  now: () => Date;
+  /** Recorded as the one who answered a decision. */
+  who: string;
+}
+
+interface Tool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  run: (args: Record<string, unknown>) => string;
+}
+
+const str = (args: Record<string, unknown>, key: string): string => {
+  const v = args[key];
+  if (typeof v !== "string" || !v.trim()) throw new UserError(`${key} is required (a non-empty string)`);
+  return v.trim();
+};
+
+/** The four tools, with no transport. Errors are thrown as UserError. */
+export function handlers(d: McpDeps): Tool[] {
+  const none = { type: "object", properties: {}, additionalProperties: false };
+  return [
+    { name: "status", description: "Budget, last step and roles of the Roboto in this repository", inputSchema: none, run: () => handleCommand("!status", d) ?? "" },
+    {
+      name: "tasks",
+      description: "Open and done task counts, what is ready next, what needs the owner, and the open questions (ids for answer_decision)",
+      inputSchema: none,
+      run: () => {
+        const file = join(resolve(d.dir), loadConfig(d.dir).backlog);
+        const tasks = parseBacklog(existsSync(file) ? readFileSync(file, "utf8") : "");
+        const open = listOpen(d.dir).map((q) => `• ${q.id} ${q.question}\n${q.options.map((o, i) => `    ${i + 1}. ${o.label}`).join("\n")}`);
+        return [handleCommand("!tasks", d) ?? `${tasks.length} tasks`, open.length ? "Open questions:\n" + open.join("\n") : "No open questions."].join("\n");
+      },
+    },
+    {
+      name: "ask",
+      description: "Tell Roboto what to do: it becomes a task at the top of the backlog before the next run",
+      inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
+      run: (a) => {
+        appendInbox(d.dir, str(a, "text"));
+        return "Queued. It becomes a task at the top of the backlog before the next run.";
+      },
+    },
+    {
+      name: "answer_decision",
+      description: "Answer a question Roboto asked: a choice number, or free text",
+      inputSchema: { type: "object", properties: { id: { type: "string" }, answer: { type: "string" } }, required: ["id", "answer"], additionalProperties: false },
+      run: (a) => {
+        const done = answerDecision(d.dir, str(a, "id"), str(a, "answer"), d.who, d.now());
+        return `answered ${done.id}: ${done.answer?.text ?? done.options.find((o) => o.key === done.answer?.choice)?.label}`;
+      },
+    },
+  ];
+}
+
+type Json = Record<string, unknown>;
+
+/** One JSON-RPC message in, the reply out (undefined for notifications). */
+export function respond(tools: Tool[], msg: Json): Json | undefined {
+  const id = msg.id as string | number | undefined;
+  if (id === undefined || id === null) return undefined;
+  const ok = (result: unknown): Json => ({ jsonrpc: "2.0", id, result });
+  const fail = (code: number, message: string): Json => ({ jsonrpc: "2.0", id, error: { code, message } });
+  switch (msg.method) {
+    case "initialize":
+      return ok({ protocolVersion: (msg.params as Json | undefined)?.protocolVersion ?? "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "roboto", version: "0.0.1" } });
+    case "ping":
+      return ok({});
+    case "tools/list":
+      return ok({ tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
+    case "tools/call": {
+      const p = (msg.params ?? {}) as Json;
+      const tool = tools.find((t) => t.name === p.name);
+      if (!tool) return fail(-32602, `unknown tool ${String(p.name)}`);
+      try {
+        return ok({ content: [{ type: "text", text: tool.run((p.arguments ?? {}) as Json) }] });
+      } catch (e) {
+        if (!(e instanceof UserError)) throw e;
+        return ok({ isError: true, content: [{ type: "text", text: e.message }] });
+      }
+    }
+    default:
+      return fail(-32601, `method not found: ${String(msg.method)}`);
+  }
+}
+
+/** MCP over stdio: one JSON message per line. Resolves when stdin ends. Refuses to start unless `[mcp_serve] enabled = true`. */
+export async function serve(d: McpDeps, stdin: NodeJS.ReadableStream, stdout: { write(s: string): unknown }): Promise<void> {
+  if (!loadConfig(d.dir).mcp_serve.enabled) {
+    throw new UserError("roboto mcp serve is off. Enable it with [mcp_serve] enabled = true in roboto.toml");
+  }
+  const tools = handlers(d);
+  const send = (m: Json) => void stdout.write(JSON.stringify(m) + "\n");
+  const rl = createInterface({ input: stdin, crlfDelay: Infinity });
+  for await (const line of rl) {
+    if (!line.trim()) continue;
+    let msg: Json;
+    try {
+      msg = JSON.parse(line) as Json;
+    } catch {
+      send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } });
+      continue;
+    }
+    try {
+      const r = respond(tools, msg);
+      if (r) send(r);
+    } catch (e) {
+      send({ jsonrpc: "2.0", id: (msg.id as string | number | undefined) ?? null, error: { code: -32603, message: (e as Error).message } });
+    }
+  }
+}

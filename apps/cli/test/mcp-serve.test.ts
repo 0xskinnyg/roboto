@@ -1,0 +1,103 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { decisionFor } from "@roboto/core";
+import { describe, expect, it } from "vitest";
+import { saveDecision } from "../src/decisions.js";
+import { serve } from "../src/mcp-serve.js";
+
+const NOW = new Date("2026-11-28T12:00:00Z");
+
+function setup(enabled: boolean) {
+  const dir = mkdtempSync(join(tmpdir(), "roboto-mcp-"));
+  writeFileSync(join(dir, "roboto.toml"), `backlog = "backlog.md"\n${enabled ? "[mcp_serve]\nenabled = true\n" : ""}`);
+  writeFileSync(join(dir, "backlog.md"), "- [!] T1 First task\n- [ ] T2 Second\n");
+  mkdirSync(join(dir, ".roboto"));
+  saveDecision(dir, decisionFor({ code: "guard", message: "Msg.", task: "T1" }, { id: "d1", now: NOW })!);
+  return dir;
+}
+
+/** Sends the requests over in-memory streams and returns the replies by id. */
+async function talk(dir: string, calls: { method: string; params?: unknown }[]) {
+  const input = new PassThrough();
+  const lines: string[] = [];
+  const done = serve({ dir, now: () => NOW, who: "mcp-test" }, input, { write: (s) => lines.push(s) });
+  calls.forEach((c, i) => input.write(JSON.stringify({ jsonrpc: "2.0", id: i + 1, ...c }) + "\n"));
+  input.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
+  input.end();
+  await done;
+  return lines.join("").trim().split("\n").map((l) => JSON.parse(l));
+}
+const call = (name: string, args: unknown = {}) => ({ method: "tools/call", params: { name, arguments: args } });
+const text = (r: { result: { content: { text: string }[] } }) => r.result.content[0]!.text;
+
+describe("roboto mcp serve", () => {
+  it("is off unless [mcp_serve] enabled = true", async () => {
+    await expect(talk(setup(false), [])).rejects.toThrow(/\[mcp_serve\] enabled = true/);
+  });
+
+  it("lists the four tools and answers no reply to notifications", async () => {
+    const r = await talk(setup(true), [{ method: "initialize", params: { protocolVersion: "2024-11-05" } }, { method: "tools/list" }]);
+    expect(r).toHaveLength(2);
+    expect(r[0].result.serverInfo.name).toBe("roboto");
+    expect(r[1].result.tools.map((t: { name: string }) => t.name)).toEqual(["status", "tasks", "ask", "answer_decision"]);
+  });
+
+  it("status and tasks show the project and the open questions", async () => {
+    const r = await talk(setup(true), [call("status"), call("tasks")]);
+    expect(text(r[0])).toContain("```");
+    expect(text(r[1])).toContain("1 open");
+    expect(text(r[1])).toContain("T1 First task");
+    expect(text(r[1])).toContain("d1");
+  });
+
+  it("ask writes to the inbox", async () => {
+    const dir = setup(true);
+    const r = await talk(dir, [call("ask", { text: "add a README" }), call("ask", {})]);
+    expect(text(r[0])).toContain("Queued");
+    expect(readFileSync(join(dir, ".roboto", "inbox.md"), "utf8")).toContain("add a README");
+    expect(r[1].result.isError).toBe(true);
+  });
+
+  it("answer_decision accepts a number and refuses a second answer", async () => {
+    const dir = setup(true);
+    const r = await talk(dir, [call("answer_decision", { id: "d1", answer: "2" }), call("answer_decision", { id: "d1", answer: "2" })]);
+    expect(r[0].result.isError).toBeUndefined();
+    expect(text(r[0])).toContain("answered d1");
+    expect(r[1].result.isError).toBe(true);
+    expect(text(r[1])).toContain("already");
+    const saved = JSON.parse(readFileSync(join(dir, ".roboto", "decisions", "d1.json"), "utf8"));
+    expect(saved.answer.by).toBe("mcp-test");
+  });
+
+  it("answer_decision accepts free text", async () => {
+    const dir = setup(true);
+    const r = await talk(dir, [call("answer_decision", { id: "d1", answer: "please reword it" })]);
+    expect(text(r[0])).toContain("please reword it");
+    expect(readFileSync(join(dir, "backlog.md"), "utf8")).toContain("the owner says: please reword it");
+  });
+
+  it("refuses a bad id, a bare 0, an unknown tool and a path-like id", async () => {
+    const dir = setup(true);
+    const r = await talk(dir, [call("answer_decision", { id: "nope", answer: "1" }), call("answer_decision", { id: "../x", answer: "1" }), call("answer_decision", { id: "d1", answer: "0" }), call("nothing")]);
+    expect(r[0].result.isError).toBe(true);
+    expect(r[1].result.isError).toBe(true);
+    expect(r[2].result.isError).toBe(true);
+    expect(r[3].error.code).toBe(-32602);
+    expect(existsSync(join(dir, ".roboto", "decisions", "d1.json"))).toBe(true);
+  });
+
+  it("answers a bad line with a parse error and an unknown method with an error", async () => {
+    const dir = setup(true);
+    const input = new PassThrough();
+    const lines: string[] = [];
+    const done = serve({ dir, now: () => NOW, who: "x" }, input, { write: (s) => lines.push(s) });
+    input.write("not json\n" + JSON.stringify({ jsonrpc: "2.0", id: 1, method: "bogus" }) + "\n");
+    input.end();
+    await done;
+    const r = lines.join("").trim().split("\n").map((l) => JSON.parse(l));
+    expect(r[0].error.code).toBe(-32700);
+    expect(r[1].error.code).toBe(-32601);
+  });
+});

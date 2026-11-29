@@ -12,6 +12,7 @@ import { repoCreate } from "./repo.js";
 import { pause, realSleep, resume, runCommand } from "./run.js";
 import { appendInbox } from "./inbox.js";
 import { decideCommand } from "./decisions.js";
+import { serve } from "./mcp-serve.js";
 import { resetModel, setModel, showModels } from "./models.js";
 import type { ExecFn, Fetch } from "./channels.js";
 import { stepCommand } from "./step.js";
@@ -515,6 +516,15 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
     .argument("[dir]", "the repository", ".")
     .option("--now", "do not wait for the current task")
     .action((dir: string, o: { now?: boolean }) => stopCommand(dir, { now: Boolean(o.now) }, io.now(), out, io.pidAlive, io.kill));
+
+  program
+    .command("mcp")
+    .description("Let an MCP client talk to Roboto: `roboto mcp serve [dir]` speaks MCP over stdio (off unless [mcp_serve] enabled = true)")
+    .command("serve")
+    .argument("[dir]", "the repository", ".")
+    .action(async (dir: string) => {
+      await serve({ dir: resolve(dir), now: io.now, who: io.env.USER ?? "owner" }, (io.stdin ?? process.stdin) as NodeJS.ReadableStream, io.stdout);
+    });
 
   program
     .command("decide")
