@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { decisionFor } from "@roboto/core";
 import type { StopCode } from "@roboto/shared";
 import { describe, expect, it } from "vitest";
-import { listOpen, readDecision, saveDecision } from "../src/decisions.js";
+import { damagedDecisions, listOpen, readDecision, saveDecision } from "../src/decisions.js";
 import { run, type Env } from "../src/main.js";
 
 const NOW = new Date("2026-11-28T12:00:00Z");
@@ -117,3 +117,41 @@ async function runIn(dir: string, args: string[]) {
   });
   return { code, out: out.join(""), err: err.join("") };
 }
+
+describe("damaged decision files", () => {
+  const decisions = (dir: string) => join(dir, ".roboto", "decisions");
+
+  it("lists the good decision and warns about the broken file", async () => {
+    const dir = setup();
+    writeFileSync(join(decisions(dir), "broken.json"), "{ not json");
+    const r = await decide([dir]);
+    expect(r.out).toContain("1) Show me the change");
+    expect(r.out).toMatch(/warning: damaged decision file broken\.json: .+/);
+    expect(r.out).not.toContain("d1.json");
+  });
+
+  it("warns when the only decision is damaged", async () => {
+    const dir = setup();
+    writeFileSync(join(decisions(dir), "d1.json"), "");
+    const r = await decide([dir]);
+    expect(r.out).toContain("warning: damaged decision file d1.json");
+    expect(r.out).toContain("no open decisions");
+  });
+
+  it("prints no warning when every file is fine", async () => {
+    expect((await decide([setup()])).out).not.toContain("warning");
+  });
+
+  it("damagedDecisions reports invalid JSON, a missing field and a missing folder", () => {
+    const dir = setup();
+    writeFileSync(join(decisions(dir), "a.json"), "{ nope");
+    writeFileSync(join(decisions(dir), "b.json"), JSON.stringify({ id: "b", status: "open" }));
+    writeFileSync(join(decisions(dir), "c.json"), "[]");
+    const bad = damagedDecisions(dir);
+    expect(bad.map((x) => x.file)).toEqual(["a.json", "b.json", "c.json"]);
+    expect(bad[0]!.reason).toBeTruthy();
+    expect(bad[1]!.reason).toBe("missing field createdAt");
+    expect(bad[2]!.reason).toBe("not a JSON object");
+    expect(damagedDecisions(mkdtempSync(join(tmpdir(), "roboto-nodir-")))).toEqual([]);
+  });
+});
