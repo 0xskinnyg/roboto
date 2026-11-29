@@ -99,8 +99,8 @@ export function setConfig(dir: string, key: string, value: string, now: Date, ou
   if (!SETTINGS[key]) throw new UserError(`${key} cannot be changed here. Settings: ${Object.keys(SETTINGS).join(", ")}. Edit roboto.toml for the rest.`);
   const root = resolve(dir);
   loadConfig(root);
-  // Budget settings belong to this machine: they go to .roboto/local.toml, so the tracked roboto.toml stays clean.
-  const local = key.startsWith("budget.");
+  // Budget and pacing belong to this machine: they go to .roboto/local.toml, so the tracked roboto.toml stays clean.
+  const local = key.startsWith("budget.") || key === "step_delay_seconds" || key === "tick_seconds";
   mkdirSync(join(root, STATE_DIR), { recursive: true });
   const file = local ? join(root, STATE_DIR, LOCAL_FILE) : join(root, CONFIG_FILE);
   const next = setTomlValue(existsSync(file) ? readFileSync(file, "utf8") : "", key, toTomlValue(key, value));

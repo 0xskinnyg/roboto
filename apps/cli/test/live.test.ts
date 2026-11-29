@@ -72,6 +72,16 @@ describe("changing roboto.toml in place", () => {
     expect(readFileSync(join(dir, "roboto.toml"), "utf8")).toBe(before);
   });
 
+  it("pacing settings go to local.toml too, so a clone stays clean", () => {
+    const dir = project();
+    setConfig(dir, "tick_seconds", "0", NOW(), sink().out);
+    setConfig(dir, "step_delay_seconds", "0", NOW(), sink().out);
+    expect(git(dir, "status", "--porcelain")).not.toContain("roboto.toml");
+    const cfg = loadConfig(dir);
+    expect(cfg.tick_seconds).toBe(0);
+    expect(cfg.step_delay_seconds).toBe(0);
+  });
+
   it("budget settings go to this machine's local.toml and leave roboto.toml alone; enforce = false removes every cap", () => {
     const dir = project();
     const before = readFileSync(join(dir, "roboto.toml"), "utf8");
@@ -89,7 +99,8 @@ describe("changing roboto.toml in place", () => {
     const out: string[] = [];
     const io: Env = { stdout: { write: (s) => void out.push(s) }, stderr: { write: (s) => void out.push(s) }, env: {}, now: NOW };
     expect(await run(["config", "set", "step_delay_seconds", "0", "-d", dir], io)).toBe(0);
-    expect(readFileSync(join(dir, "roboto.toml"), "utf8")).toContain("step_delay_seconds = 0  # rest");
+    expect(readFileSync(join(dir, ".roboto", "local.toml"), "utf8")).toContain("step_delay_seconds = 0"); // pacing is this machine's, not the repository's
+    expect(readFileSync(join(dir, "roboto.toml"), "utf8")).toContain("step_delay_seconds = 3600"); // the tracked file is untouched
     expect(out.join("")).toContain("not running");
   });
 });
@@ -126,7 +137,7 @@ describe("a running Roboto", () => {
 
   it("an edit to roboto.toml does not count as uncommitted work", async () => {
     const dir = project();
-    setConfig(dir, "tick_seconds", "30", NOW(), sink().out);
+    setConfig(dir, "push_after_merge", "true", NOW(), sink().out);
     expect(git(dir, "status", "--porcelain")).toContain("roboto.toml");
     const s = sink();
     expect(await runCommand({ dir, once: true, fake: true, now: NOW, signal: new AbortController().signal }, s.out)).toBe(0);

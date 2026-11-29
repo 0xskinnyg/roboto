@@ -181,7 +181,7 @@ export class ConfigError extends Error {
 const asTable = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 /** Machine-specific settings that never go to git: only `notify` (channels, owners) may be set there. */
-export const LOCAL_KEYS = ["notify", "budget"] as const;
+export const LOCAL_KEYS = ["notify", "budget", "step_delay_seconds", "tick_seconds"] as const;
 
 /**
  * Parse the text of a roboto.toml, and optionally the text of `.roboto/local.toml` on top of it.
@@ -206,7 +206,7 @@ export function parseConfig(text: string, localText?: string): RobotoConfig {
     if (extra.length) throw new ConfigError(`.roboto/local.toml may only set ${LOCAL_KEYS.join(", ")}, not: ${extra.join(", ")}`);
     const base = asTable(raw.notify);
     const over = asTable(local.notify);
-    raw = { ...raw, budget: { ...asTable(raw.budget), ...asTable(local.budget) }, notify: { ...base, ...over, ...("discord" in over || "discord" in base ? { discord: { ...asTable(base.discord), ...asTable(over.discord) } } : {}) } };
+    raw = { ...raw, ...(local.step_delay_seconds !== undefined ? { step_delay_seconds: local.step_delay_seconds } : {}), ...(local.tick_seconds !== undefined ? { tick_seconds: local.tick_seconds } : {}), budget: { ...asTable(raw.budget), ...asTable(local.budget) }, notify: { ...base, ...over, ...("discord" in over || "discord" in base ? { discord: { ...asTable(base.discord), ...asTable(over.discord) } } : {}) } };
   }
   const res = ConfigSchema.safeParse(raw);
   if (!res.success) {

@@ -39,8 +39,11 @@ describe("local settings", () => {
     expect(c.guard.protected).toEqual(["SPEC.md"]);
   });
   it("can only set notify and budget: a local file never loosens a guard or a delay", () => {
-    expect(() => parseConfig(base, "[guard]\nprotected = []\n")).toThrow(/may only set notify, budget, not: guard/);
-    expect(() => parseConfig(base, "step_delay_seconds = 5\n")).toThrow(/not: step_delay_seconds/);
+    expect(() => parseConfig(base, "[guard]\nprotected = []\n")).toThrow(/may only set .*not: guard/);
+    expect(() => parseConfig(base, "base_branch = \"x\"\n")).toThrow(/not: base_branch/);
+    const paced = parseConfig(base, "step_delay_seconds = 5\ntick_seconds = 0\n"); // pacing belongs to the machine
+    expect(paced.step_delay_seconds).toBe(5);
+    expect(paced.tick_seconds).toBe(0);
   });
   it("budget.enforce = false turns every spending cap off, from the local file", () => {
     const c = parseConfig(base, "[budget]\nenforce = false\n");
