@@ -381,7 +381,7 @@ describe("roboto run --watch", () => {
     const io: Env = {
       stdout: { write: (s) => void out.push(s), isTTY: tty },
       stderr: { write: (s) => void out.push(s) },
-      env: {},
+      env: { ROBOTO_HOME: mkdtempSync(join(tmpdir(), "roboto-home-")) }, // never the real ~/.roboto: its machine cap would stop the run
       now: () => new Date(),
       sleep: (ms, signal) => new Promise((r) => { const t = setTimeout(r, Math.min(ms, 5)); signal.addEventListener("abort", () => (clearTimeout(t), r()), { once: true }); }),
       columns: () => 80,
