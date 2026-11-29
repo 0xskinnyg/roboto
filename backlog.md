@@ -9,8 +9,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 - [x] ASK-3 Prompt UI for bare `roboto`: in a terminal it opens an interactive screen with a NEW ASCII art mother spider and her spiderlings (draw fresh art, not the existing spider-art.ts pictures; fits 80 columns; 2-3 frame animation; static with --no-spiders or no TTY), a status line, and a prompt: typed text goes to Roboto like `roboto ask`; /status /pause /resume /stop /tasks /help work. Esc or Ctrl-C leaves without stopping Roboto. No TTY keeps today's banner. readline only; tests with fake stdin/stdo
 - [x] ASK-2 Add a task description on the cli watch command
 - [x] ASK-1 Please update Github readme ignore the current cap priority 1
-- [!] H1 Decision requests: when a task needs a person, Roboto offers clear choices
-  Roboto: it was not approved after 3 rounds. Last feedback: Nothing changed: the branch has no commits. Make the change and commit it. (branch roboto/h1-decision-requests-when-a-task-needs-a-pe-11282105)
+- [x] H1 Decision requests: when a task needs a person, Roboto offers clear choices
   Today a `human` stop only prints a reason. Add a pure `decisionFor(stop)` in packages/core that turns a stop
   into a request: `{id, task, question, options: [{key, label, action}], allowOther: true}`. Options by case,
   always ending with "Other: type a message to Roboto":
