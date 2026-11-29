@@ -162,3 +162,17 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   The Status paragraph still says `roboto up`, the machine cap and the MCP server are not built. Rewrite it to match the milestones that are done (M3 rails, `up`, the machine cap, decisions, `ask_owner`, `mcp serve`). The only items left under "Not built yet" are the REST API, the benchmark results and the daemon, if the daemon is still unbuilt. Change no other section. Done when the README has no claim that contradicts the code. Check this against `apps/cli/src/main.ts` commands, and run `pnpm build`.
 - [x] D4 Test that docs/MCP.md matches the real tool list (after: D1)
   Add a test in `apps/cli/test/mcp-serve.test.ts`. It reads the tool names from the MCP server and checks that each one appears in `docs/MCP.md`. It also checks the reverse: every tool named in the doc exists. If the doc is out of date, the only file to change is `docs/MCP.md`. Done when the test passes with `pnpm test`.
+- [ ] IMP-1 Test `GitCli.ready` against real temporary git repositories
+  `apps/cli/src/git.ts:43-55` decides `dirty_tree` and has no direct test. The only tests use a fake `GitPort` or a canned log line. Add `apps/cli/test/git-ready.test.ts`. It creates a temp repo with `git init` and one commit, and uses a temp `HOME` with a local git identity. Cases:
+  - a clean tree on the base branch is ok;
+  - a different branch is refused, and the reason names both branches;
+  - an untracked file is refused and the reason lists it;
+  - a modified tracked file is refused;
+  - a modified `roboto.toml` alone is tolerated, both unstaged (` M`) and staged (`M `);
+  - `roboto.toml` plus another file is refused, and the reason does not list `roboto.toml`;
+  - more than 5 dirty files lists only the first 5.
+  If a case shows a defect, fix `ready` in the same change. Done when `pnpm typecheck && pnpm test` passes and the new file runs.
+- [ ] IMP-2 Keep every test away from the real `~/.roboto` (after: IMP-1)
+  The project memory records `budget_day` failures in tests once the real daily cap is spent. Only 10 test files set `ROBOTO_HOME`, and tests like `run.test.ts` and `cli.test.ts` call `run` without it. Add a vitest `setupFiles` entry in `vitest.config.ts`. It sets `ROBOTO_HOME` to a fresh temp folder and `HOME` to a temp folder for each test file, and removes them afterwards. Then keep the per-test overrides that already exist. Add a small test that asserts `process.env.ROBOTO_HOME` is under the OS temp dir. Done when the whole suite passes with a real `~/.roboto` whose ledger shows the daily cap already spent (try it with a copy of that state), and `pnpm typecheck && pnpm test && pnpm build` passes.
+- [ ] IMP-3 Warn clearly when the local state folder can't be parsed or is unreadable (after: IMP-2)
+  `readInstances` in `apps/cli/src/instance.ts` skips damaged registry files without saying so. A broken entry then makes `roboto ps` and the machine cap (`global_daily_usd`) quietly undercount spend. Make `readInstances` return the skipped file names, or take an `onSkip(file, reason)` callback. Have `roboto ps` print one line, "skipped N unreadable instance files: …". Core stays pure, and the callback is supplied by `apps/cli`. Test with a temp `ROBOTO_HOME` that holds one valid and one corrupt instance file. The valid one is listed, the corrupt one is reported, and nothing is deleted. Done when that test passes along with `pnpm typecheck && pnpm test`.
