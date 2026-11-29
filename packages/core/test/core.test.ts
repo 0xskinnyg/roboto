@@ -130,3 +130,13 @@ describe("stallWindow", () => {
     expect(stallWindow(runs, since, 0)).toEqual([]);
   });
 });
+
+import { usageLimitText } from "../src/index.js";
+describe("usageLimitText", () => {
+  it("finds the sign-in's limit sentence and ignores ordinary text", () => {
+    expect(usageLimitText("You've hit your 5-hour limit · resets 12:40am (America/Sao_Paulo)")).toBe("You've hit your 5-hour limit · resets 12:40am (America/Sao_Paulo)");
+    expect(usageLimitText("Claude usage limit reached. Your limit will reset at 3pm")).toContain("usage limit reached");
+    expect(usageLimitText("TASK: A1 First thing\nWHY: the limit of the loop is 5")).toBeNull();
+    expect(usageLimitText(undefined)).toBeNull();
+  });
+});

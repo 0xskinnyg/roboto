@@ -251,6 +251,17 @@ describe("review rounds", () => {
   });
 });
 
+describe("the sign-in's usage window", () => {
+  it("is told apart from an answer: any role's reply that says so stops the run as sdk_error with that sentence", async () => {
+    const LIMIT = { text: "You've hit your 5-hour limit · resets 12:40am (America/Sao_Paulo)" };
+    const d = stopped(await runOnce(world({ dispatcher: [LIMIT] }).deps));
+    expect(d.code).toBe("sdk_error");
+    expect(d.message).toContain("5-hour limit");
+    const e = stopped(await runOnce(world({ dispatcher: [DISPATCH], executor: [LIMIT] }).deps));
+    expect(e.message).toContain("resets 12:40am");
+  });
+});
+
 describe("the scope guard", () => {
   it("never merges a change that touches a protected file", async () => {
     const w = world({ dispatcher: [DISPATCH], executor: [{}] });

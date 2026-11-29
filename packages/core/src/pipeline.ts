@@ -1,4 +1,5 @@
 import type { AgentSpec, StopCode } from "@roboto/shared";
+import { usageLimitText } from "./limit.js";
 import { findTask, parseBacklog, ready, setStatus, type Task } from "./backlog.js";
 import { MAX_PLAN_TASKS, parsePlan, planPrompt, renderPlan, type PlanContext } from "./plan.js";
 import { checkBudgets, dayKey } from "./budget.js";
@@ -151,6 +152,8 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
   };
   const step = (role: "dispatcher" | "executor" | "observer", prompt: string, cwd: string, resume?: string) => stepAs(role, deps.specs[role], prompt, cwd, resume);
   const failed = (result: StepResult, role: string, task?: string): RunOutcome | null => {
+    const limit = usageLimitText(result.text);
+    if (limit) return stop("sdk_error", limit, task); // the sign-in's usage window is used up: not an answer, and not a failure of the task
     const code = timedOut && result.outcome !== "success" ? "timeout" : stopCodeFor(result.outcome);
     return code ? stop(code, `${role}: ${result.outcome}${result.errors.length ? `: ${result.errors.join("; ")}` : ""}`, task) : null;
   };

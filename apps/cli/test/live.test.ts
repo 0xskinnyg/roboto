@@ -1,3 +1,4 @@
+import { FakeAgent } from "@roboto/core";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -315,5 +316,20 @@ describe("an idle Roboto that keeps looking", () => {
     await runCommand({ dir, once: false, fake: true, now: NOW, signal: ctl.signal, sleep }, s.out);
     expect(ms.length).toBeGreaterThanOrEqual(4); // it did look again, every 5 s
     expect(s.text().match(/idle: no task is ready/g)).toHaveLength(1);
+  });
+});
+
+describe("a used-up usage window", () => {
+  it("is waited out for a quarter of an hour, said once, and never counts toward a stall", async () => {
+    const dir = project("push_after_merge = false\nstep_delay_seconds = 0\ntick_seconds = 0\nstall_runs = 2\n");
+    const ctl = new AbortController();
+    const s = sink();
+    const ms: number[] = [];
+    const sleep = async (m: number) => { ms.push(m); if (ms.length >= 4) ctl.abort(); };
+    const runner = new FakeAgent([{ type: "assistant.text", text: "You've hit your 5-hour limit · resets 12:40am (America/Sao_Paulo)" }]);
+    await runCommand({ dir, once: false, fake: false, runner, now: NOW, signal: ctl.signal, sleep }, s.out);
+    expect(ms.slice(0, 3)).toEqual([900_000, 900_000, 900_000]);
+    expect(s.text()).not.toContain("stall");
+    expect(s.text().match(/usage limit reached/g)!.length).toBeGreaterThanOrEqual(1);
   });
 });

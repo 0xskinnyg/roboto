@@ -16,6 +16,7 @@ import {
   type PipelineConfig,
   type PipelineDeps,
   type RunOutcome,
+  usageLimitText,
   mergeInbox,
   messageFor,
   shouldSend,
@@ -94,6 +95,7 @@ function readReadme(dir: string): string {
 
 /** roboto run: develop the repository from its backlog, one task at a time, until stopped. Returns the exit code. */
 const IDLE_FLOOR_SECONDS = 5;
+const LIMIT_WAIT_SECONDS = 15 * 60; // the usage window is hours long: look again every quarter of an hour
 
 export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   const dir = resolve(opts.dir);
@@ -318,7 +320,10 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
       }
 
       const headBefore = headSha(dir);
-      const outcome = await runOnce(deps);
+      const ran = await runOnce(deps);
+      // A used-up usage window is not a failure of the task: wait for it quietly (and it never counts toward a stall).
+      const limit = ran.kind === "stopped" && ran.code === "sdk_error" ? usageLimitText(ran.message) : null;
+      const outcome: RunOutcome = limit ? { kind: "idle", reason: `usage limit reached (${limit}). Waiting.` } : ran;
       currentTask = ""; // the task is over (merged, stopped or idle): `roboto ps` must not keep showing it
       listed();
       // Idle again for the same reason is not news: say it once, not every few seconds.
@@ -358,6 +363,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
       if (opts.once) return outcome.kind === "stopped" ? 1 : 0;
 
       if (outcome.kind === "merged") await nap(cfg.step_delay_seconds, "resting before the next task");
+      else if (limit) await nap(LIMIT_WAIT_SECONDS, "usage limit reached: waiting for the window to reset");
       else if (outcome.kind === "idle") {
         // tick_seconds = 0 means "keep looking", not "spin": a short silent pause so the dispatcher is not asked in a tight loop
         if (cfg.tick_seconds === 0) await nap(IDLE_FLOOR_SECONDS, "", true);
