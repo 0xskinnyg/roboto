@@ -248,4 +248,3 @@ protected = []             # globs the executor must not change, e.g. ["docs/**"
 
 export * from "./agent.js";
 export * from "./decision.js";
-export * from "./jira.js";

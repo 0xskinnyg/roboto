@@ -1,4 +1,4 @@
-import type { JiraState } from "@roboto/shared";
+import type { JiraState } from "./plan.js";
 import type { JiraClient, NewTicket } from "./jira-client.js";
 import type { Ticket } from "./plan.js";
 

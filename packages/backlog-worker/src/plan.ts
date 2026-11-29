@@ -1,4 +1,6 @@
-import type { JiraState } from "@roboto/shared";
+/** Where a Jira ticket stands, in the four states the worker moves it between. */
+export const JIRA_STATES = ["todo", "in_progress", "done", "blocked"] as const;
+export type JiraState = (typeof JIRA_STATES)[number];
 
 /** A backlog task as the worker sees it. The worker reads backlog.md itself; core never sees Jira. */
 export interface BacklogTask {
