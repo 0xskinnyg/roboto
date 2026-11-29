@@ -1,7 +1,7 @@
 import { clip } from "./step.js";
 import type { Task } from "./backlog.js";
 
-export type Dispatch = { kind: "task"; key: string } | { kind: "none"; why: string } | { kind: "human"; question: string };
+export type Dispatch = { kind: "task"; key: string; /** What the chosen piece leaves undone; absent when it finishes the whole task. */ left?: string } | { kind: "none"; why: string } | { kind: "human"; question: string };
 
 /** Reads the dispatcher's answer (see agents/dispatcher.md): a TASK line first. */
 export function parseDispatch(text: string): Dispatch | null {
@@ -11,7 +11,9 @@ export function parseDispatch(text: string): Dispatch | null {
   const rest = text.slice(m.index + m[0].length).trim();
   if (key.toLowerCase() === "none") return { kind: "none", why: rest || m[2]!.trim() };
   if (key.toLowerCase() === "human") return { kind: "human", question: rest || m[2]!.trim() };
-  return { kind: "task", key };
+  const l = /^\s*LEFT:\s*(.+)$/im.exec(text)?.[1]?.replace(/[`*_]/g, "").trim();
+  const left = l && !/^(none|nothing|n\/a|nil|no|-)\b/i.test(l) ? l.slice(0, 300) : undefined;
+  return left ? { kind: "task", key, left } : { kind: "task", key };
 }
 
 export interface Verdict {
@@ -41,6 +43,8 @@ export function dispatchPrompt(backlog: string, candidates: readonly Task[], che
     "",
     `Tasks ready to start (their dependencies are done), in priority order: ${candidates.map((t) => t.key).join(", ")}.`,
     "Choose only one of these. Answer with the TASK line first, as your instructions say.",
+    "If you cut the task and the change you plan does NOT finish all of it, add a line `LEFT: <what is still undone>` so the task stays open;",
+    "if the change finishes the whole task, add `LEFT: none`. A task is only done when every part of its description exists.",
     checks.length ? `\nThe project's checks are: ${checks.join(" && ")}` : "",
     "",
     "The backlog (backlog.md):",

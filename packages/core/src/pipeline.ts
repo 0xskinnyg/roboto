@@ -266,8 +266,10 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
       // 4. Approved, and the checks pass: merge.
       const merged = await git.merge(branch, `Merge ${task.key}: ${task.title}`);
       if (!merged.ok) return stop("merge_conflict", tail(merged.error), task.key);
-      backlog.write(setStatus(backlog.read(), task.key, "done"));
-      await git.commitFiles([backlog.path], `chore(backlog): ${task.key} done`);
+      // A piece of a larger task leaves the task open, with a note of what is left, so the rest is not forgotten.
+      const left = dispatch.left;
+      backlog.write(left ? setStatus(backlog.read(), task.key, "open", `first piece merged. Still to do: ${left}`) : setStatus(backlog.read(), task.key, "done"));
+      await git.commitFiles([backlog.path], left ? `chore(backlog): ${task.key} first piece merged` : `chore(backlog): ${task.key} done`);
       removed = true;
       await git.removeWorktree(wt, branch, true).catch(() => {}); // merged: the branch is no longer needed
       let pushed = false;

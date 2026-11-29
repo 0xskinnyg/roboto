@@ -157,6 +157,18 @@ describe("a run that works", () => {
     expect(w.checks.runs).toEqual([{ cwd: "/wt", commands: ["pnpm test"] }]);
   });
 
+  it("a task cut to its first piece stays open with a note of what is left, instead of being marked done", async () => {
+    const piece = { text: DISPATCH.text + "\nLEFT: the WebSocket server itself" };
+    const w = world({ dispatcher: [piece], executor: [{ text: "CHANGED: src/a.ts" }], observer: [APPROVE] });
+    expect(await runOnce(w.deps)).toMatchObject({ kind: "merged", task: "A1" });
+    expect(parseBacklog(w.backlog.text).map((t) => t.status)).toEqual(["open", "open"]);
+    expect(w.backlog.text).toContain("Roboto: first piece merged. Still to do: the WebSocket server itself");
+    expect(w.git.committed[0]!.message).toBe("chore(backlog): A1 first piece merged");
+    const whole = world({ dispatcher: [{ text: DISPATCH.text + "\nLEFT: none" }], executor: [{ text: "CHANGED: src/a.ts" }], observer: [APPROVE] });
+    await runOnce(whole.deps);
+    expect(parseBacklog(whole.backlog.text).map((t) => t.status)).toEqual(["done", "open"]);
+  });
+
   it("the executor works in the worktree and the dispatcher reads the repository", async () => {
     const w = world({ dispatcher: [DISPATCH], observer: [APPROVE] });
     await runOnce(w.deps);
@@ -421,6 +433,8 @@ describe("failures", () => {
 describe("reading the agents' answers", () => {
   it("dispatch", () => {
     expect(parseDispatch("TASK: W3 Title\nWHY: x")).toEqual({ kind: "task", key: "W3" });
+    expect(parseDispatch("TASK: W3 Title\nLEFT: the second half")).toEqual({ kind: "task", key: "W3", left: "the second half" });
+    expect(parseDispatch("TASK: W3 Title\nLEFT: **none**")).toEqual({ kind: "task", key: "W3" });
     expect(parseDispatch("**TASK:** W3")).toBeNull(); // the format is a plain TASK: line
     expect(parseDispatch("TASK: `W3`.")).toEqual({ kind: "task", key: "W3" });
     expect(parseDispatch("TASK: none")).toEqual({ kind: "none", why: "" });
