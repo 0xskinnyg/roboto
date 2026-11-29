@@ -5,11 +5,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FakeJira } from "@roboto/backlog-worker";
 import { init } from "../src/commands.js";
 import type { Prompter } from "../src/discord-setup.js";
-import { httpCallTool, jiraRemove, jiraSetup, jiraStatus, readJiraConfig, startBacklogWorker } from "../src/jira.js";
+import { jira, TOKEN } from "./fake-jira-http.js";
+import { jiraLine, jiraRemove, jiraSetup, jiraStatus, jiraSync, normalizeSite, readJiraConfig, startBacklogWorker } from "../src/jira.js";
 import { loadSecrets, saveSecret } from "../src/secrets.js";
 
 const NOW = new Date("2026-11-29T10:00:00Z");
-const TOKEN = "atl-SECRET-token-value";
 const FULL = "# Goal\n- [ ] A-1 First\n  body one\n- [ ] A-2 Second\n";
 
 const dirs: string[] = [];
@@ -46,88 +46,117 @@ const watches = () => {
   return { open, watch };
 };
 
+const SETUP = { site: "acme.atlassian.net", email: "me@acme.com", project: "ROB" };
+
 describe("jira setup, status, remove", () => {
-  it("writes the config and the secret, and the token is not in roboto.toml or the config", async () => {
+  it("asks, checks the sign-in, and keeps the token out of the config and the output", async () => {
     const r = rig();
-    await jiraSetup({ dir: r.dir, home: r.home, out: r.out, prompt: prompt(["acme.atlassian.net", "PROJ", TOKEN]) });
-    expect(readJiraConfig(r.dir)).toEqual({ site: "acme.atlassian.net", project: "PROJ" });
-    expect(loadSecrets(r.home).ATLASSIAN_TOKEN).toBe(TOKEN);
+    const j = jira();
+    await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: j.fetch, prompt: prompt(["https://Acme.atlassian.net/", "me@acme.com", "rob", TOKEN]) });
+    expect(readJiraConfig(r.dir)).toEqual(SETUP);
+    expect(loadSecrets(r.home).ROBOTO_JIRA_TOKEN).toBe(TOKEN);
     expect(readFileSync(join(r.dir, "roboto.toml"), "utf8")).not.toContain(TOKEN);
     expect(readFileSync(join(r.dir, ".roboto", "jira.json"), "utf8")).not.toContain(TOKEN);
     expect(r.lines.join("\n")).not.toContain(TOKEN);
+    expect(r.lines.join("\n")).toContain("signed in as Ricardo");
+    expect(r.lines.join("\n")).toContain("starts and stops with Roboto");
   });
 
-  it("refuses a bad site or project key", async () => {
+  it("a wrong token or project saves nothing", async () => {
     const r = rig();
-    await expect(jiraSetup({ dir: r.dir, home: r.home, out: r.out, prompt: prompt(["not a site", "PROJ", TOKEN]) })).rejects.toThrow(/site/);
-    await expect(jiraSetup({ dir: r.dir, home: r.home, out: r.out, prompt: prompt(["a.atlassian.net", "bad key", TOKEN]) })).rejects.toThrow(/project key/);
+    await expect(jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: jira({ badToken: true }).fetch, ...SETUP, token: TOKEN, prompt: prompt([]) })).rejects.toThrow("does not accept that email and API token");
+    await expect(jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: jira({ noProject: true }).fetch, ...SETUP, token: TOKEN, prompt: prompt([]) })).rejects.toThrow("project key");
     expect(readJiraConfig(r.dir)).toBeNull();
+    expect(loadSecrets(r.home)).toEqual({});
   });
 
-  it("status reports the token without showing it, and remove forgets it", async () => {
+  it("refuses a bad site, email or project key before asking Jira", async () => {
     const r = rig();
-    jiraStatus(r.dir, r.home, {}, r.out);
+    const j = jira();
+    const base = { dir: r.dir, home: r.home, out: r.out, fetch: j.fetch, token: TOKEN, prompt: prompt([]) };
+    await expect(jiraSetup({ ...base, ...SETUP, site: "not a site" })).rejects.toThrow(/site/);
+    await expect(jiraSetup({ ...base, ...SETUP, email: "nope" })).rejects.toThrow(/email/);
+    await expect(jiraSetup({ ...base, ...SETUP, project: "bad key" })).rejects.toThrow(/project key/);
+    expect(j.calls).toEqual([]);
+  });
+
+  it("without a terminal and without flags it says which flags to pass", async () => {
+    const r = rig();
+    await expect(jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: jira().fetch, prompt: { secret: async () => TOKEN, choose: async () => 0 } })).rejects.toThrow("--site");
+  });
+
+  it("a saved token is reused", async () => {
+    const r = rig();
+    saveSecret(r.home, "ROBOTO_JIRA_TOKEN", TOKEN);
+    await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: jira().fetch, ...SETUP, prompt: { secret: async () => { throw new Error("should not ask"); }, choose: async () => 0 } });
+    expect(r.lines.join("\n")).toContain("Using the token saved");
+  });
+
+  it("normalizes sites", () => {
+    expect(normalizeSite("https://Acme.atlassian.net/jira/x")).toBe("acme.atlassian.net");
+    expect(normalizeSite("acme")).toBe("acme.atlassian.net");
+    expect(normalizeSite("jira.example.com")).toBe("jira.example.com");
+  });
+
+  it("status reports the token without showing it, counts tickets, and remove forgets it", async () => {
+    const r = rig();
+    const j = jira();
+    await jiraStatus(r.dir, r.home, {}, r.out, j.fetch);
     expect(r.lines.at(-1)).toMatch(/not set up/);
-    await jiraSetup({ dir: r.dir, home: r.home, out: r.out, site: "acme.atlassian.net", project: "PROJ", token: TOKEN, prompt: prompt([]) });
+    expect(jiraLine(r.dir)).toMatch(/^off: not set up/);
+    await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: j.fetch, ...SETUP, token: TOKEN, prompt: prompt([]) });
+    expect(await jiraSync(r.dir, r.home, {}, NOW, r.out, j.fetch)).toBe(true);
+    expect(r.lines.join("\n")).toContain("2 tasks: 2 tickets created");
     r.lines.length = 0;
-    jiraStatus(r.dir, r.home, {}, r.out);
-    expect(r.lines.join("\n")).toMatch(/PROJ[\s\S]*found/);
+    await jiraStatus(r.dir, r.home, {}, r.out, j.fetch);
+    expect(r.lines.join("\n")).toMatch(/ROB[\s\S]*found[\s\S]*2 in Jira for 2 backlog tasks/);
     expect(r.lines.join("\n")).not.toContain(TOKEN);
+    expect(jiraLine(r.dir)).toMatch(/^on: ROB at acme.atlassian.net/);
     jiraRemove(r.dir, r.home, r.out);
-    expect(loadSecrets(r.home).ATLASSIAN_TOKEN).toBeUndefined();
+    expect(loadSecrets(r.home).ROBOTO_JIRA_TOKEN).toBeUndefined();
     expect(readJiraConfig(r.dir)).toBeNull();
+  });
+
+  it("sync before setup, or with the token gone, says what to do", async () => {
+    const r = rig();
+    await expect(jiraSync(r.dir, r.home, {}, NOW, r.out, jira().fetch)).rejects.toThrow("roboto jira setup");
+    await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: jira().fetch, ...SETUP, token: TOKEN, prompt: prompt([]) });
+    saveSecret(r.home, "ROBOTO_JIRA_TOKEN", null);
+    await expect(jiraSync(r.dir, r.home, {}, NOW, r.out, jira().fetch)).rejects.toThrow("token is not saved");
   });
 });
 
 describe("startBacklogWorker", () => {
   const base = (r: ReturnType<typeof rig>) => ({ dir: r.dir, home: r.home, env: {}, now: () => NOW, log: (l: string) => void r.lines.push(l) });
 
-  it("does nothing when Jira is not set up", () => {
+  it("says it is off, in one line, when Jira is not set up", () => {
     const r = rig();
     expect(startBacklogWorker({ ...base(r), client: new FakeJira() })).toBeNull();
-    expect(r.lines).toEqual([]);
+    expect(r.lines).toEqual(["  … Jira worker off: not set up (`roboto jira setup` turns it on)"]);
   });
 
   it("returns null with one line when the token is missing, and does not throw", async () => {
     const r = rig();
-    await jiraSetup({ dir: r.dir, home: r.home, out: r.out, site: "acme.atlassian.net", project: "PROJ", token: TOKEN, prompt: prompt([]) });
-    saveSecret(r.home, "ATLASSIAN_TOKEN", null);
+    await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: jira().fetch, ...SETUP, token: TOKEN, prompt: prompt([]) });
+    saveSecret(r.home, "ROBOTO_JIRA_TOKEN", null);
     r.lines.length = 0;
     expect(startBacklogWorker(base(r))).toBeNull();
     expect(r.lines).toHaveLength(1);
-    expect(r.lines[0]).toMatch(/ATLASSIAN_TOKEN/);
+    expect(r.lines[0]).toMatch(/ROBOTO_JIRA_TOKEN/);
   });
 
   it("syncs a ticket per task on start and closes the watch on stop", async () => {
     const r = rig();
-    await jiraSetup({ dir: r.dir, home: r.home, out: r.out, site: "acme.atlassian.net", project: "PROJ", token: TOKEN, prompt: prompt([]) });
+    await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: jira().fetch, ...SETUP, token: TOKEN, prompt: prompt([]) });
     const client = new FakeJira();
     const w = watches();
     const worker = startBacklogWorker({ ...base(r), client, watch: w.watch })!;
     expect(worker).not.toBeNull();
+    expect(r.lines.some((l) => l.includes("Jira worker on: ROB at acme.atlassian.net"))).toBe(true);
     await worker.idle();
     expect(client.calls.filter((c) => c.op === "create")).toHaveLength(2);
     expect(w.open.filter((x) => !x.closed)).toHaveLength(1);
     worker.stop();
     expect(w.open.every((x) => x.closed)).toBe(true);
-  });
-});
-
-describe("httpCallTool", () => {
-  it("initializes once, sends the token as a bearer header, and returns tool text", async () => {
-    const seen: { auth: string | undefined; method: string; args?: Record<string, unknown> }[] = [];
-    const fetchFn = (async (_u: string, init: { headers: Record<string, string>; body?: string }) => {
-      const b = JSON.parse(init.body ?? "{}") as { method: string; params?: { arguments?: Record<string, unknown> } };
-      seen.push({ auth: init.headers.authorization, method: b.method, args: b.params?.arguments });
-      const result = b.method === "tools/call" ? { content: [{ type: "text", text: '{"ok":true}' }] } : {};
-      const text = `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: 1, result })}\n\n`;
-      return { ok: true, status: 200, headers: { get: () => "s1" }, text: async () => text, json: async () => ({}) };
-    }) as never;
-    const call = httpCallTool("acme.atlassian.net", TOKEN, fetchFn);
-    await call("a", { x: 1 });
-    await call("b", {});
-    expect(seen.map((s) => s.method)).toEqual(["initialize", "notifications/initialized", "tools/call", "tools/call"]);
-    expect(seen.every((s) => s.auth === `Bearer ${TOKEN}`)).toBe(true);
-    expect(seen[2]!.args).toEqual({ cloudId: "acme.atlassian.net", x: 1 });
   });
 });

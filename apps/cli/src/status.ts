@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { checkBudget, dayKey, parseBacklog, secondsUntilReset } from "@roboto/core";
+import { jiraLine } from "./jira.js";
 import { loadConfig, type Out } from "./commands.js";
 import { capLabel, type RobotoConfig } from "@roboto/shared";
 import { instanceView, realPidAlive, type PidAlive } from "./instance.js";
@@ -41,6 +42,7 @@ export function status(target: string, now: Date, out: Out, view: { paint?: Pain
   out.line(`pacing       ${cfg.step_delay_seconds === 0 ? "non-stop (no rest between tasks)" : `a step every ${cfg.step_delay_seconds}s`}, review rounds up to ${cfg.max_review_rounds}`);
   out.line(`checks       ${cfg.checks.commands.length ? cfg.checks.commands.join("  &&  ") : "none set"}`);
   out.line(`roles        ${rolesLine(cfg)}`);
+  out.line(`jira         ${jiraLine(dir)}`);
 
   const file = join(dir, cfg.backlog);
   if (existsSync(file)) {

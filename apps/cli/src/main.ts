@@ -28,7 +28,7 @@ import { readMemory } from "./dream.js";
 import { discordRemove, discordSetup, discordStatus, type Prompter } from "./discord-setup.js";
 import { terminalPrompter } from "./prompt.js";
 import { withSecrets } from "./secrets.js";
-import { jiraRemove, jiraSetup, jiraStatus, startBacklogWorker } from "./jira.js";
+import { jiraRemove, jiraSetup, jiraStatus, jiraSync, startBacklogWorker } from "./jira.js";
 import { stopCommand } from "./stop.js";
 import { RUN_LOG, detachRun, waitForInstance } from "./detach.js";
 import { instanceView, realPidAlive } from "./instance.js";
@@ -304,7 +304,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
         : undefined;
       const go = async () => {
         // The Jira worker is best-effort and separate from the run: it never stops it, and it ends with it.
-        const worker = o.fake ? null : startBacklogWorker({ dir, home, env: io.env, now: io.now, log: (l) => runOut.line(l) });
+        const worker = o.fake ? null : startBacklogWorker({ dir, home, env: io.env, now: io.now, fetch: io.fetch as never, log: (l) => runOut.line(l) });
         try {
           return await runIt();
         } finally {
@@ -464,25 +464,29 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
   discord.command("status").argument("[dir]", "the repository", ".").description("Is it set up, is the token found, how many owners").action((dir: string) => discordStatus(dir, robotoHome(io.env), io.env, out));
   discord.command("remove").argument("[dir]", "the repository", ".").description("Turn commands off and forget the token").action((dir: string) => discordRemove(dir, robotoHome(io.env), out));
 
-  const jira = program.command("jira").description("Keep Jira in step with backlog.md: guided setup, status, and removal");
+  const jira = program.command("jira").description("Keep one Jira ticket per backlog task. Set it up once; the worker then starts and stops with Roboto");
   jira
     .command("setup")
-    .description("Connect Jira: asks for the site and project key, and keeps the Atlassian token in a private file")
+    .description("Connect Jira: asks for the site, your email, the project key and an API token, checks them, and keeps the token in a private file")
     .argument("[dir]", "the repository", ".")
     .option("--site <site>", "the Atlassian site, for example mycompany.atlassian.net")
+    .option("--email <email>", "the email of your Atlassian account")
     .option("--project <key>", "the Jira project key")
     .option("--token-env <name>", "read the token from this environment variable instead of asking")
     .option("--new-token", "enter a token even if one is already saved on this machine")
-    .action(async (dir: string, o: { site?: string; project?: string; tokenEnv?: string; newToken?: boolean }) => {
+    .action(async (dir: string, o: { site?: string; email?: string; project?: string; tokenEnv?: string; newToken?: boolean }) => {
       const token = o.tokenEnv ? io.env[o.tokenEnv] : undefined;
       if (o.tokenEnv && !token) throw new UserError(`${o.tokenEnv} is not set.`);
       await jiraSetup({
         dir, home: robotoHome(io.env), out,
         prompt: io.prompt ?? terminalPrompter(process.stdin, (s) => void io.stdout.write(s)),
-        site: o.site, project: o.project, token, newToken: o.newToken,
+        site: o.site, email: o.email, project: o.project, token, newToken: o.newToken, fetch: io.fetch as never,
       });
     });
-  jira.command("status").argument("[dir]", "the repository", ".").description("Is it set up, is the token found").action((dir: string) => jiraStatus(dir, robotoHome(io.env), io.env, out));
+  jira.command("status").argument("[dir]", "the repository", ".").description("Is it set up, is the token found, how many tickets").action((dir: string) => jiraStatus(dir, robotoHome(io.env), io.env, out, io.fetch as never));
+  jira.command("sync").argument("[dir]", "the repository", ".").description("Once, now: a ticket for every task that has none, and the rest brought level (the worker does this by itself while Roboto runs)").action(async (dir: string) => {
+    if (!(await jiraSync(dir, robotoHome(io.env), io.env, io.now(), out, io.fetch as never))) process.exitCode = 1;
+  });
   jira.command("remove").argument("[dir]", "the repository", ".").description("Turn the worker off and forget the token").action((dir: string) => jiraRemove(dir, robotoHome(io.env), out));
 
   const models = program.command("models").description("See and change which model runs each role (dispatcher, executor, observer)");
