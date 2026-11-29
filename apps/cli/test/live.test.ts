@@ -290,3 +290,19 @@ describe("tick_seconds = 0", () => {
     expect(s.text()).not.toContain("resting before");
   });
 });
+
+describe("an idle Roboto that keeps looking", () => {
+  it("says why it is idle once, however many times it looks again", async () => {
+    const dir = project("push_after_merge = false\nstep_delay_seconds = 0\ntick_seconds = 0\n");
+    writeFileSync(join(dir, "backlog.md"), "# Backlog\n- [!] H1 Needs a decision\n- [ ] T1 Waits on it (after: H1)\n");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "chore: blocked");
+    const ctl = new AbortController();
+    const s = sink();
+    const ms: number[] = [];
+    const sleep = async (m: number) => { ms.push(m); if (ms.length >= 4) ctl.abort(); };
+    await runCommand({ dir, once: false, fake: true, now: NOW, signal: ctl.signal, sleep }, s.out);
+    expect(ms.length).toBeGreaterThanOrEqual(4); // it did look again, every 5 s
+    expect(s.text().match(/idle: no task is ready/g)).toHaveLength(1);
+  });
+});
