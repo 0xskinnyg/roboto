@@ -1,4 +1,4 @@
-import { mkdirSync, openSync } from "node:fs";
+import { closeSync, mkdirSync, openSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 import { STATE_DIR } from "./commands.js";
@@ -7,12 +7,21 @@ import { instanceView, type PidAlive } from "./instance.js";
 export const RUN_LOG = "run.log";
 
 /** Starts `roboto run <dir>` (or, for Roboto itself, `roboto start <dir>`, which supervises it) as its own process, so closing or interrupting this terminal does not end it. Its output goes to `.roboto/run.log`. */
-export function detachRun({ dir, fake, entry, supervise }: { dir: string; fake: boolean; entry?: string; supervise?: boolean }): void {
+export function detachRun({ dir, fake, entry, supervise, spawnFn = spawn, onError }: { dir: string; fake: boolean; entry?: string; supervise?: boolean; spawnFn?: typeof spawn; onError?: (message: string) => void }): void {
   const root = resolve(dir);
+  const report = onError ?? ((m: string) => void process.stderr.write(`${m}\n`));
   mkdirSync(join(root, STATE_DIR), { recursive: true });
   const log = openSync(join(root, STATE_DIR, RUN_LOG), "a");
-  const child = spawn(process.execPath, [...process.execArgv, entry ?? process.argv[1]!, "--no-spiders", supervise ? "start" : "run", root, "--foreground", ...(fake ? ["--fake"] : [])], { cwd: root, detached: true, stdio: ["ignore", log, log] });
-  child.unref();
+  try {
+    const child = spawnFn(process.execPath, [...process.execArgv, entry ?? process.argv[1]!, "--no-spiders", supervise ? "start" : "run", root, "--foreground", ...(fake ? ["--fake"] : [])], { cwd: root, detached: true, stdio: ["ignore", log, log] });
+    // Without a listener, a failed start would be an uncaught exception.
+    child.on("error", (e) => report(`Could not start Roboto in ${root}: ${e.message}`));
+    child.unref();
+  } catch (e) {
+    throw new Error(`Could not start Roboto in ${root}: ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    closeSync(log);
+  }
 }
 
 /** Waits until a Roboto holds the workspace, or says no after `ms`. */
