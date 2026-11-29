@@ -3,7 +3,7 @@ base_branch = "main"
 backlog = "backlog.md"
 push_after_merge = true
 step_delay_seconds = 0   # non-stop: the next task starts as soon as the last one merges
-tick_seconds = 600
+tick_seconds = 0
 max_review_rounds = 3
 stall_runs = 3
 
