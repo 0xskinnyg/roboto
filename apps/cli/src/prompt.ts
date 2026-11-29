@@ -3,7 +3,7 @@ import { Writable } from "node:stream";
 import type { Prompter } from "./discord-setup.js";
 
 /** Questions in a terminal. A secret is not echoed. */
-export function terminalPrompter(input: NodeJS.ReadableStream, write: (s: string) => void): Prompter {
+export function terminalPrompter(input: NodeJS.ReadableStream, write: (s: string) => void): Prompter & { ask(question: string): Promise<string> } {
   const ask = (question: string, hidden: boolean) =>
     new Promise<string>((done, fail) => {
       let muted = false;
@@ -22,6 +22,7 @@ export function terminalPrompter(input: NodeJS.ReadableStream, write: (s: string
     });
   return {
     secret: (q) => ask(q, true),
+    ask: (q) => ask(q, false),
     async choose(q, options) {
       for (;;) {
         write(`${q}\n${options.map((o, i) => `  ${i + 1}) ${o}`).join("\n")}\n`);
