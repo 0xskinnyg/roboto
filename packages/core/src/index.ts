@@ -17,3 +17,4 @@ export * from "./report.js";
 export * from "./memory.js";
 export * from "./promote.js";
 export * from "./decision.js";
+export * from "./auth.js";
