@@ -93,25 +93,28 @@ export async function jiraSetup(d: JiraSetupDeps): Promise<void> {
   const token = (d.token ?? saved ?? (await d.prompt.secret("Paste your API token (it is not shown): "))).trim();
   if (!token) throw new UserError("No token given.");
 
-  // A token pasted into a later question still works: it is taken as the token, and the questions go on.
-  let site = d.site ?? before?.site;
-  let email = d.email ?? before?.email;
-  if (site === undefined) {
-    const a = await ask("Your Jira site (for example mycompany.atlassian.net): ", undefined);
-    if (looksLikeToken(a)) throw new UserError("That looks like the API token, which was already asked for first. Run `roboto jira setup --new-token` to paste a new one, then type your site name here. Revoke the one you just pasted.");
-    site = a;
-  }
-  site = normalizeSite(site);
-  // Never echo what was typed: a secret pasted at the wrong question would be printed back.
-  if (!SITE.test(site)) throw new UserError("That is not a site name like mycompany.atlassian.net.");
-  if (email === undefined) {
-    const a = await ask("The email of your Atlassian account: ", undefined, d.defaultEmail);
-    if (looksLikeToken(a)) throw new UserError("That looks like the API token, not an email. Type the email of your Atlassian account.");
-    email = a;
-  }
-  if (!EMAIL.test(email)) throw new UserError("That is not an email address. Use the email of your Atlassian account.");
+  // A token pasted at a later question is refused, never printed back. A blank answer (a stray Enter after the paste) is asked again.
+  const need = async (q: string, given: string | undefined, valid: (v: string) => boolean, bad: string, fallback?: string): Promise<string> => {
+    if (given !== undefined) {
+      if (!valid(given)) throw new UserError(bad);
+      return given;
+    }
+    for (let tries = 0; tries < 4; tries++) {
+      const a = await ask(q, undefined, fallback);
+      if (a === "") continue;
+      if (looksLikeToken(a)) throw new UserError("That looks like the API token, which was already asked for first. Run `roboto jira setup --new-token` to paste a new one, and revoke the one you just pasted.");
+      if (valid(a)) return a;
+      say(`${bad} (I read ${a.length} characters.) Try again.`);
+    }
+    throw new UserError(`${bad} Giving up after four tries.`);
+  };
+  say(`✓ token received (${token.length} characters).`);
+  const site = normalizeSite(
+    await need("Your Jira site (for example mycompany.atlassian.net, or just mycompany): ", d.site ?? before?.site, (v) => SITE.test(normalizeSite(v)), "That is not a site name like mycompany.atlassian.net."),
+  );
+  const email = await need("The email of your Atlassian account: ", d.email ?? before?.email, (v) => EMAIL.test(v), "That is not an email address.", d.defaultEmail);
 
-  const client = (project: string) => new JiraRestClient({ site: site!, email: email!, token, project, fetch: d.fetch ?? realFetch });
+  const client = (project: string) => new JiraRestClient({ site, email, token, project, fetch: d.fetch ?? realFetch });
   let who: string;
   try {
     who = await client("X").whoami();
