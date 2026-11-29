@@ -15,4 +15,6 @@ export interface JiraClient {
   transition(id: string, to: JiraState): Promise<void>;
   /** Replace the ticket's labels with this full list. */
   setLabels(id: string, labels: string[]): Promise<void>;
+  /** Add a comment to the ticket. */
+  addComment(id: string, body: string): Promise<void>;
 }

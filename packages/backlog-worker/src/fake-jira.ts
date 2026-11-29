@@ -7,7 +7,8 @@ export type FakeCall =
   | { op: "create"; input: NewTicket }
   | { op: "update"; id: string; fields: { summary?: string; description?: string } }
   | { op: "transition"; id: string; to: JiraState }
-  | { op: "labels"; id: string; labels: string[] };
+  | { op: "labels"; id: string; labels: string[] }
+  | { op: "comment"; id: string; body: string };
 
 export interface FakeJiraOptions {
   tickets?: Ticket[];
@@ -21,6 +22,8 @@ export interface FakeJiraOptions {
 export class FakeJira implements JiraClient {
   tickets: Ticket[];
   calls: FakeCall[] = [];
+  /** Comments added so far, per ticket id. */
+  comments: Record<string, string[]> = {};
   private n = 0;
   private readonly nextId: () => string;
   private readonly failFn: (call: FakeCall) => Error | undefined;
@@ -70,5 +73,11 @@ export class FakeJira implements JiraClient {
   async setLabels(id: string, labels: string[]): Promise<void> {
     this.record({ op: "labels", id, labels });
     this.find(id).labels = [...labels];
+  }
+
+  async addComment(id: string, body: string): Promise<void> {
+    this.record({ op: "comment", id, body });
+    this.find(id);
+    (this.comments[id] ??= []).push(body);
   }
 }
