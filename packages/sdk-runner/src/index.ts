@@ -7,6 +7,7 @@ import { clip, matchesAny, type AgentRunner, type StepEventBody, type StepReques
 type Body = Exclude<StepEventBody, { type: "step.started" | "step.finished" }>;
 
 export { bashGuardHook, checkBashCommand } from "./bash-guard.js";
+export { NO_ANSWER, askOwner, type AskOwnerDeps, type AskOwnerInput, type OwnerAnswer } from "./ask-owner.js";
 
 const WITHHELD_ENV = new Set(["GH_TOKEN", "GITHUB_TOKEN", "NPM_TOKEN", "SSH_AUTH_SOCK"]);
 
