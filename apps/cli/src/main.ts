@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command, CommanderError } from "commander";
-import { UserError, init, ps, up } from "./commands.js";
+import { UserError, down, init, ps, up } from "./commands.js";
 import { status } from "./status.js";
 import { LEAVE, watchCommand } from "./watch.js";
 import { shouldSupervise, type AgentRunner } from "@roboto/core";
@@ -155,6 +155,16 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
         const runner = isSelfDir(home, dir) ? readSelf(home)?.runner : undefined;
         detach({ dir, fake: false, ...(runner ? { entry: entryOf(runner), supervise: true } : {}) });
       } }, out);
+      if (!ok) process.exitCode = 1;
+    });
+
+  program
+    .command("down")
+    .description("Stop the running instance of a project, or every instance with --all")
+    .argument("[dir]", "the project folder", ".")
+    .option("--all", "stop every instance on this machine")
+    .action((dir: string, o: { all?: boolean }) => {
+      const ok = down(dir, Boolean(o.all), { home: robotoHome(io.env), alive: io.pidAlive ?? realPidAlive, kill: io.kill ?? process.kill }, out);
       if (!ok) process.exitCode = 1;
     });
 
