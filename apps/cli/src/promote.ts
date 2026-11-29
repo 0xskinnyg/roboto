@@ -1,10 +1,35 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { realSh, type Sh } from "./self.js";
 
 export const entryOf = (runner: string) => join(runner, "apps", "cli", "dist", "roboto.mjs");
 
+/** Where the `roboto` command on the PATH lives (see scripts/install.sh). */
+export const commandLink = (env: NodeJS.ProcessEnv = process.env): string => join(env.ROBOTO_BIN_DIR || join(homedir(), ".local", "bin"), "roboto");
+
+/**
+ * Points an existing `roboto` symlink at the runner, so the command you type is always the newest promoted build.
+ * Only a symlink is moved: a real file, or no command at all, is left alone. Returns true when it moved the link.
+ */
+export function pointCommandAt(link: string, runner: string): boolean {
+  try {
+    if (!lstatSync(link).isSymbolicLink()) return false;
+    const entry = entryOf(runner);
+    if (!existsSync(entry)) return false;
+    const tmp = `${link}.${process.pid}.tmp`;
+    rmSync(tmp, { force: true });
+    symlinkSync(entry, tmp);
+    renameSync(tmp, link);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export interface PromoteOptions {
+  /** The `roboto` command to repoint at the new runner once it is in place. Left alone when it is not a symlink. */
+  bin?: string;
   /** The dev clone with the merged code. */
   dev: string;
   /** The runner folder in use; `<runner>.next` and `<runner>.prev` sit beside it. */
@@ -66,6 +91,7 @@ export function promote(o: PromoteOptions): PromoteResult {
     return fail("swap", e instanceof Error ? e.message : String(e));
   }
   say(`  … switched to version ${v.out.trim()}`);
+  if (o.bin && pointCommandAt(o.bin, o.runner)) say(`  … the roboto command now runs this version (${o.bin})`);
   return { ok: true, version: v.out.trim() };
 }
 

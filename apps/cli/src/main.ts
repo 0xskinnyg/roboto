@@ -22,7 +22,7 @@ import { report } from "./report.js";
 import { setConfig, showConfig } from "./config-cmd.js";
 import { bundledAgentsDir } from "./step.js";
 import { defaultSelf, ensureDev, isSelfDir, readSelf, realSh, robotoHome, writeSelf, type Sh } from "./self.js";
-import { entryOf, promote, rollback } from "./promote.js";
+import { commandLink, entryOf, promote, rollback } from "./promote.js";
 import { supervise } from "./supervise.js";
 import { aheadOfOrigin, git as runGit } from "./git.js";
 import { readMemory } from "./dream.js";
@@ -280,7 +280,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
         writeSelf(home, cfg);
         if (!existsSync(entryOf(cfg.runner))) {
           out.line("Building Roboto's runner for the first time. This takes a minute.");
-          const r = promote({ dev: cfg.dev, runner: cfg.runner, sh, now: io.now, log: (l) => out.line(l) });
+          const r = promote({ bin: commandLink(io.env), dev: cfg.dev, runner: cfg.runner, sh, now: io.now, log: (l) => out.line(l) });
           if (!r.ok) throw new UserError(`could not build the runner (${r.step}): ${r.message}`);
         }
         dir = cfg.dev;
@@ -307,7 +307,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
       const runOut = watching ? { line: (s = "") => void log.push(s) } : out;
       const afterCodeMerge = selfRunner && !o.fake
         ? async (): Promise<"restart" | "continue"> => {
-            const r = promote({ dev: resolve(dir), runner: selfRunner!, sh, now: io.now, log: (l) => runOut.line(l) });
+            const r = promote({ bin: commandLink(io.env), dev: resolve(dir), runner: selfRunner!, sh, now: io.now, log: (l) => runOut.line(l) });
             if (!r.ok) throw new Error(`${r.step}: ${r.message}`);
             // Only a supervisor can start Roboto again; without one the new version waits for the next start.
             return io.env.ROBOTO_SUPERVISED === "1" ? "restart" : "continue";
@@ -421,7 +421,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
     .action(() => {
       const cfg = readSelf(robotoHome(io.env));
       if (!cfg) throw new UserError("Not set up yet. `roboto start` (with no folder) sets it up.");
-      const r = promote({ dev: cfg.dev, runner: cfg.runner, sh: io.sh ?? realSh, now: io.now, log: (l) => out.line(l) });
+      const r = promote({ bin: commandLink(io.env), dev: cfg.dev, runner: cfg.runner, sh: io.sh ?? realSh, now: io.now, log: (l) => out.line(l) });
       if (!r.ok) throw new UserError(`the new build was not used (${r.step}): ${r.message}`);
       out.line(`switched to ${r.version}.`);
     });
@@ -439,7 +439,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
         if (instanceView(cfg.dev, io.now(), alive).running) throw new UserError("Roboto did not stop in 30 seconds. Nothing was changed. Try `roboto stop --now` again.");
       }
       out.line(ensureDev(cfg, io.sh ?? realSh));
-      const r = promote({ dev: cfg.dev, runner: cfg.runner, sh: io.sh ?? realSh, now: io.now, log: (l) => out.line(l) });
+      const r = promote({ bin: commandLink(io.env), dev: cfg.dev, runner: cfg.runner, sh: io.sh ?? realSh, now: io.now, log: (l) => out.line(l) });
       out.line(r.ok ? `runner is now version ${r.version}.` : `the new build was not used (${r.step}): ${r.message}. Starting the old runner again.`);
       await run(["--no-spiders", "start"], io);
     });
