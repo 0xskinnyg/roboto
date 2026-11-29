@@ -179,7 +179,7 @@ describe("commands without a folder, while Roboto runs on its own clone", () => 
     expect(await go(g, ["status"])).not.toContain("Showing that");
   });
 
-  it("in a checkout of Roboto's own repository shows that folder and points at the running clone", async () => {
+  it("in a checkout of Roboto's own repository, commands go to the clone", async () => {
     const f = twoFolders();
     lock(f.dev);
     writeFileSync(join(f.mine, "roboto.toml"), "push_after_merge = false\n");
@@ -187,9 +187,20 @@ describe("commands without a folder, while Roboto runs on its own clone", () => 
     sh("init", "-q");
     sh("remote", "add", "origin", "o");
     const t = await go(f, ["status"]);
-    expect(t).not.toContain("Showing that");
-    expect(t).toContain(`roboto status ${f.dev}`);
-    expect(t).toMatch(/not running|NOT RUNNING|stopped/i);
+    expect(t).toContain("checkout of Roboto's own repository");
+    expect(t).toContain(f.dev);
+  });
+
+  it("jira commands in that checkout act on the clone, so setup is never needed in both folders", async () => {
+    const f = twoFolders();
+    lock(f.dev);
+    writeFileSync(join(f.mine, "roboto.toml"), "push_after_merge = false\n");
+    const sh = (...a: string[]) => execFileSync("git", a, { cwd: f.mine, stdio: "ignore" });
+    sh("init", "-q");
+    sh("remote", "add", "origin", "o");
+    const t = await go(f, ["jira", "status"]);
+    expect(t).toContain("Using that");
+    expect(t).toContain(f.dev);
   });
 
   it("works for the commands that take the folder as an option too", async () => {
@@ -204,7 +215,7 @@ describe("commands without a folder, while Roboto runs on its own clone", () => 
     same(f.mine, "git@github.com:0xskinnyg/roboto.git");
     writeFileSync(join(f.home, "self.json"), JSON.stringify({ origin: "https://github.com/0xskinnyg/roboto", dev: f.dev, runner: join(f.home, "r") }));
     const t = await go(f, ["status"]); // nothing runs anywhere
-    expect(t).toContain("Showing that");
+    expect(t).toContain("Using that");
     expect(t).toContain(f.dev);
     const other = twoFolders();
     same(other.mine, "https://github.com/someone/else.git");
