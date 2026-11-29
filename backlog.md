@@ -41,7 +41,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   `ask_owner({question, options?})`. It creates a decision (H1), notifies through every channel (terminal and
   Discord), and returns the owner's answer to the agent, waiting at most `ask_timeout_minutes` (default 60, then
   it returns "no answer yet, continue with the safest option or stop"). Tests with a fake runner and fake clock.
-- [ ] H5 Sign-in and secrets requests (after: H1)
+- [x] H5 Sign-in and secrets requests (after: H1)
   When a step fails with an authentication error (Vercel, AWS, GitHub, Anthropic, or any "401/403/not logged in"
   from a command), stop with a `human` decision that names the service and the exact command or variable the owner
   must provide (for example `vercel login` or `export VERCEL_TOKEN=...`), never asking for the secret in
