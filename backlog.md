@@ -65,7 +65,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   `npx vercel@latest deploy [--prod] --yes` with `VERCEL_TOKEN` from the environment, prints the URL, and for
   `--prod` first opens a decision (H1) asking the owner to approve, unless `deploy.vercel.auto_prod = true`.
   Test with a fake exec: token missing gives an H5 request, approval gate, URL parsing.
-- [ ] M3 Discord as an MCP tool for chat-driven work (after: M1, H3)
+- [x] M3 Discord as an MCP tool for chat-driven work (after: M1, H3)
   Document and test `roboto mcp serve` (stdio): exposes `status`, `tasks`, `ask` and `answer_decision` so any MCP
   client (Claude Code, the owner's other agents) can talk to a running Roboto the way the Discord commands do.
   Same permissions as the Discord `allowed_user_ids` model: off unless enabled in the config.
