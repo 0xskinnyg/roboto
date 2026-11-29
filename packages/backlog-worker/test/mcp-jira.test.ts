@@ -22,6 +22,30 @@ describe("createMcpJiraClient", () => {
     expect(String(f.calls[0]!.args.jql)).toContain('project = "P"');
   });
 
+  it("fetches every page", async () => {
+    const issue = (k: string) => ({ key: k, fields: { summary: k, labels: [], status: { name: "To Do" } } });
+    const f = fake({ [MCP_TOOLS.search]: (a) => (a.nextPageToken ? { issues: [issue("P-3")], isLast: true } : { issues: [issue("P-1"), issue("P-2")], nextPageToken: "t2" }) });
+    const r = await createMcpJiraClient({ callTool: f.callTool, project: "P" }).listTickets();
+    expect(r.map((t) => t.id)).toEqual(["P-1", "P-2", "P-3"]);
+    expect(f.calls[1]!.args.nextPageToken).toBe("t2");
+  });
+
+  it("throws on a full page with no end marker instead of returning a partial list", async () => {
+    const issues = Array.from({ length: 100 }, (_, i) => ({ key: `P-${i}`, fields: {} }));
+    const f = fake({ [MCP_TOOLS.search]: () => ({ issues }) });
+    await expect(createMcpJiraClient({ callTool: f.callTool, project: "P" }).listTickets()).rejects.toThrow(/truncated/);
+  });
+
+  it("works when its methods are destructured", async () => {
+    const f = fake({ [MCP_TOOLS.create]: () => ({ key: "P-9" }), [MCP_TOOLS.transitions]: () => transitions, [MCP_TOOLS.transition]: () => ({}) });
+    const { createTicket } = createMcpJiraClient({ callTool: f.callTool, project: "P" });
+    expect(await createTicket({ summary: "S", description: "", labels: [], status: "in_progress" })).toMatchObject({ id: "P-9" });
+  });
+
+  it("rejects a project key that could break the JQL", () => {
+    expect(() => createMcpJiraClient({ callTool: async () => ({}), project: 'P" OR 1=1 --' })).toThrow(/not a valid Jira project key/);
+  });
+
   it("creates a ticket and moves it when the status is not todo", async () => {
     const f = fake({
       [MCP_TOOLS.create]: () => JSON.stringify({ key: "P-2" }),
