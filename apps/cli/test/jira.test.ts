@@ -80,6 +80,16 @@ describe("jira setup, status, remove", () => {
     expect(j.calls).toEqual([]);
   });
 
+  it("never prints back what was typed, so a token pasted at the wrong question is not echoed", async () => {
+    const r = rig();
+    const err = await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: jira().fetch, prompt: prompt(["ATATT3xF_fake-token=bfe55352", "me@acme.com", "ROB", TOKEN]) }).then(() => "", (e: Error) => e.message);
+    expect(err).toContain("not a site name");
+    expect(err).not.toContain("ATATT3xF");
+    expect(r.lines.join("\n")).not.toContain(TOKEN);
+    const bad = await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: jira().fetch, ...SETUP, email: TOKEN, token: TOKEN, prompt: prompt([]) }).then(() => "", (e: Error) => e.message);
+    expect(bad).not.toContain(TOKEN);
+  });
+
   it("without a terminal and without flags it says which flags to pass", async () => {
     const r = rig();
     await expect(jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: jira().fetch, prompt: { secret: async () => TOKEN, choose: async () => 0 } })).rejects.toThrow("--site");

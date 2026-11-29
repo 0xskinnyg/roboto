@@ -80,15 +80,17 @@ export async function jiraSetup(d: JiraSetupDeps): Promise<void> {
   say("Connect Roboto's Jira worker. It keeps one Jira ticket for every backlog task. The API token is kept in a private file, never in the repository.\n");
   say(`First create an API token (any Jira plan, free included): ${TOKEN_PAGE}  →  Create API token.\n`);
   const before = readJiraConfig(dir);
-  const site = normalizeSite(await ask("Atlassian site (for example mycompany.atlassian.net): ", d.site ?? before?.site));
-  if (!SITE.test(site)) throw new UserError(`"${site}" is not a site name like mycompany.atlassian.net.`);
-  const email = await ask("Email of your Atlassian account: ", d.email ?? before?.email);
-  if (!EMAIL.test(email)) throw new UserError(`"${email}" is not an email address.`);
-  const project = (await ask("Jira project key (for example PROJ): ", d.project ?? before?.project)).toUpperCase();
-  if (!PROJECT.test(project)) throw new UserError(`"${project}" is not a Jira project key.`);
+  say("Four questions, in this order: site, email, project key, API token.\n");
+  const site = normalizeSite(await ask("1/4 Atlassian site (for example mycompany.atlassian.net): ", d.site ?? before?.site));
+  // Never echo what was typed: a token pasted at the wrong question would be printed back.
+  if (!SITE.test(site)) throw new UserError("That is not a site name like mycompany.atlassian.net. The questions come in order: site, email, project key, then the token last. If you pasted the API token here, revoke it and make a new one.");
+  const email = await ask("2/4 Email of your Atlassian account: ", d.email ?? before?.email);
+  if (!EMAIL.test(email)) throw new UserError("That is not an email address. Use the email of your Atlassian account.");
+  const project = (await ask("3/4 Jira project key (for example PROJ): ", d.project ?? before?.project)).toUpperCase();
+  if (!PROJECT.test(project)) throw new UserError("That is not a Jira project key. It is the short code before the dash in a ticket, like PROJ in PROJ-12.");
   const saved = d.newToken ? undefined : loadSecrets(d.home)[JIRA_TOKEN_VAR];
   if (saved && !d.token) say("Using the token saved on this machine (`--new-token` to enter another).");
-  const token = (d.token ?? saved ?? (await d.prompt.secret("Paste the API token (it will not be shown): "))).trim();
+  const token = (d.token ?? saved ?? (await d.prompt.secret("4/4 Paste the API token (it will not be shown): "))).trim();
   if (!token) throw new UserError("No token given.");
 
   let who;
