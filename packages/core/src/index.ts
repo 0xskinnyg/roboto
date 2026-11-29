@@ -19,4 +19,3 @@ export * from "./promote.js";
 export * from "./decision.js";
 export { usageLimitText } from "./limit.js";
 export * from "./auth.js";
-export * from "./jira.js";

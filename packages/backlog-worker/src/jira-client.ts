@@ -1,5 +1,4 @@
-import type { JiraState } from "@roboto/shared";
-import type { Ticket } from "./plan.js";
+import type { JiraState, Ticket } from "./plan.js";
 
 export interface NewTicket {
   summary: string;
