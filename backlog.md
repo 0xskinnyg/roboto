@@ -223,3 +223,4 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   132|     expect(s.out()).toContain("pushed 1 of its own");
   133|     expect(s.out()).toContain("runner is now version 0.0.1");
   ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+- [ ] KAN-54 Should update JIRA tickets from To Do to In Progress if a task is started. Need to tell the reason of the tag "blocked" as well, on the ticket description. If needs human interaction, tell how to unblock it.
