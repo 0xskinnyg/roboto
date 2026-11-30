@@ -55,8 +55,17 @@ describe("starting as a program", () => {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 45_000,
+      // A temp home, so the machine's daily cap cannot affect the result.
+      env: { ...process.env, ROBOTO_HOME: mkdtempSync(join(tmpdir(), "roboto-home-")) },
     });
-    expect(r.stdout.trim()).toBe("0.0.1");
+    // One object, so a failure shows the exit status, the signal (a timeout is
+    // SIGTERM) and stderr, not just an empty stdout.
+    expect({ status: r.status, signal: r.signal, stdout: r.stdout.trim(), stderr: r.stderr }).toEqual({
+      status: 0,
+      signal: null,
+      stdout: "0.0.1",
+      stderr: "",
+    });
   }, 60_000);
 });
 
