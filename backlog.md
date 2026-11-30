@@ -250,7 +250,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `checkGit` in `packages/sdk-runner/src/bash-guard.ts` skips only `-C` and `-c` with their values. For `git --git-dir .git push --force`, `git --work-tree x push -f` or `git --namespace n push origin :main`, it takes the flag's value as the subcommand, so `sub` is not `push` and the command is allowed.
   Change: skip the separate value for `--git-dir`, `--work-tree`, `--namespace`, `--exec-path` and `--config-env`, and for `-C` and `-c`. Keep `--opt=value` forms working.
   Done when: new cases in `packages/sdk-runner/test/bash-guard.test.ts` deny each of those forms with `push --force`, `push :main` and `config`, and `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-21 Bash guard test for `git branch` and `git push` deletion forms, and `rm` flag edges (after: IMP-20)
+- [x] IMP-21 Bash guard test for `git branch` and `git push` deletion forms, and `rm` flag edges (after: IMP-20)
   Evidence: `checkGit` and `checkRm` handle `branch -D main`, `rm -r -f /x`, `rm -rf -- ~/x` and `rm --recursive --force`, but the tests do not obviously cover each one. CLAUDE.md says no guard without a test.
   Change: add tests only. If one of them exposes a bypass (for example `rm -rf -- /x`, where `--` is treated as a flag), fix it in `checkRm` so that `--` ends option parsing.
   Done when: the tests pass, the `--` case is denied for paths outside the working directory, and `pnpm typecheck && pnpm test` passes.
