@@ -3,7 +3,15 @@ import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 
 const BASE_BRANCHES = new Set(["main", "master"]);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);
-const WRAPPERS = new Set(["sudo", "command", "env", "nohup", "time", "exec", "xargs"]);
+const WRAPPERS = new Set(["sudo", "command", "env", "nohup", "time", "exec", "xargs", "nice"]);
+/** Wrapper options that take a separate value. The value is not the command. */
+const WRAPPER_VALUE_FLAGS: Record<string, Set<string>> = {
+  sudo: new Set(["-u", "-g", "-C", "-h", "-p", "--user", "--group", "--close-from", "--host", "--prompt"]),
+  env: new Set(["-u", "-C", "-S", "--unset", "--chdir", "--split-string"]),
+  xargs: new Set(["-I", "-n", "-P", "-d", "-L", "--max-args", "--max-procs", "--delimiter", "--max-lines"]),
+  nice: new Set(["-n", "--adjustment"]),
+  time: new Set(["-f", "-o", "--format", "--output"]),
+};
 const SECRET_PATH = /(~[^/\s]*|\$\{?HOME\}?|\/(Users|home)\/[^/\s]+|\/root)\/(\.ssh|\.config\/gh)(\/|$)/;
 
 /** Splits a command into simple commands, each a list of words. Quotes group words; `& ; |`, parentheses, backticks and newlines separate commands. */
@@ -94,8 +102,39 @@ function checkRm(args: string[], cwd: string): string | null {
 function checkSegment(words: string[], cwd: string, depth: number): string | null {
   for (const w of words) if (SECRET_PATH.test(w)) return "reading ~/.ssh or ~/.config/gh is not allowed";
   // Drop `VAR=value` prefixes and wrappers such as `sudo` or `env`, with their flags.
+  // A flag that takes a separate value (`sudo -u root`) skips that value too.
   let i = 0;
-  while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i] as string) || WRAPPERS.has(words[i] as string) || (i > 0 && isFlag(words[i] as string)))) i++;
+  let wrapper = "";
+  let unsure = false;
+  const inner: string[] = [];
+  while (i < words.length) {
+    const w = words[i] as string;
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) i++;
+    else if (WRAPPERS.has(w)) {
+      wrapper = w;
+      i++;
+    } else if (i > 0 && isFlag(w)) {
+      if (WRAPPER_VALUE_FLAGS[wrapper]?.has(w)) {
+        if (wrapper === "env" && (w === "-S" || w === "--split-string") && words[i + 1] !== undefined) inner.push(words[i + 1] as string);
+        i += 2;
+      } else {
+        if (w.startsWith("--") && w !== "--" && !w.includes("=")) unsure = true; // an unknown long option may take a value
+        i++;
+      }
+    } else break;
+  }
+  for (const s of inner) {
+    const reason = depth < 4 ? checkBashCommand(s, cwd, depth + 1) : null;
+    if (reason) return reason;
+  }
+  if (unsure) {
+    // Not sure where the real command starts: check every later word that names a dangerous command.
+    for (let k = i; k < words.length; k++) {
+      if (!["git", "rm"].includes((words[k] as string).split("/").pop() ?? "")) continue;
+      const reason = checkSegment(words.slice(k), cwd, depth + 1);
+      if (reason) return reason;
+    }
+  }
   const cmd = (words[i] ?? "").split("/").pop() ?? "";
   const args = words.slice(i + 1);
   if (SHELLS.has(cmd)) {
