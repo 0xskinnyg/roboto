@@ -58,6 +58,9 @@ const isFlag = (w: string) => w.startsWith("-") && w !== "-";
 /** True when a short-flag cluster such as `-fu` contains `letter`. */
 const hasShort = (w: string, letter: string) => /^-[A-Za-z]+$/.test(w) && w.includes(letter);
 
+/** True for a base branch name, bare or as `refs/heads/<name>`. */
+const isBase = (name: string) => BASE_BRANCHES.has(name.replace(/^refs\/heads\//, ""));
+
 function checkGit(args: string[]): string | null {
   // Skip global options: `git -C dir -c k=v push`.
   let i = 0;
@@ -70,11 +73,13 @@ function checkGit(args: string[]): string | null {
       if (a === "--force" || a === "--force-with-lease" || a.startsWith("--force-with-lease=") || a === "--force-if-includes" || hasShort(a, "f"))
         return "force push is not allowed";
       if (a.startsWith("+")) return "force push (+refspec) is not allowed";
+      if (a === "--mirror" || a === "--prune" || a.startsWith("--prune=")) return "git push --mirror and --prune overwrite or delete remote branches and are not allowed";
+      if (a.startsWith("--delete=") && isBase(a.slice("--delete=".length))) return "deleting the base branch is not allowed";
     }
     const deleting = rest.includes("--delete") || rest.some((a) => hasShort(a, "d"));
     for (const a of rest.filter((x) => !isFlag(x))) {
-      if (BASE_BRANCHES.has(a) && deleting) return "deleting the base branch is not allowed";
-      if (a.startsWith(":") && BASE_BRANCHES.has(a.slice(1))) return "deleting the base branch is not allowed";
+      if (isBase(a) && deleting) return "deleting the base branch is not allowed";
+      if (a.startsWith(":") && isBase(a.slice(1))) return "deleting the base branch is not allowed";
     }
   }
   if (sub === "branch") {

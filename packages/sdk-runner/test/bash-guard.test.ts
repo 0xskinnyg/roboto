@@ -14,6 +14,10 @@ describe("checkBashCommand", () => {
     for (const c of ["git branch -D main", "git branch -d master", "git push origin --delete main", "git push origin :main"]) denied(c);
     for (const c of ["git branch -D feature", "git branch main", "git push origin --delete feature", "git push origin :feature"]) allowed(c);
   });
+  it("denies push --mirror, --prune and --delete=<base>", () => {
+    for (const c of ["git push --mirror", "git push origin --mirror", "git push --prune origin", "git push --prune=x origin", "git push origin --delete=main", "git push origin --delete=refs/heads/master", "git push origin -d main", "git push origin --delete refs/heads/main", "git push origin :refs/heads/main", "git -C dir push --mirror"]) denied(c);
+    for (const c of ["git push origin feature", "git push -u origin feature", "git push origin --delete feature-x", "git push origin --delete=feature-x", "git push origin -d feature-x"]) allowed(c);
+  });
   it("denies rm -rf outside the working directory", () => {
     for (const c of ["rm -rf /", "rm -rf ~/x", "rm -fr ../x", "rm -r -f /tmp/x", "rm -rf $HOME/x", "rm -rf sub/../../x", "rm -rf /repo/.. "]) denied(c);
     for (const c of ["rm -rf node_modules", "rm -rf ./dist", "rm -rf /repo/dist", "rm file", "rm -r /tmp/x", "rm -f ../x"]) allowed(c);
