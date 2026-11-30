@@ -1,17 +1,17 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { run, type Env } from "../src/main.js";
+import { git, initRepo, useGitEnv } from "./helpers/git-env.js";
 import { realSh, type Sh } from "../src/self.js";
 
-const git = (cwd: string, ...a: string[]) => execFileSync("git", a, { cwd, encoding: "utf8" }).trim();
+useGitEnv();
 
 /** A "GitHub": a local repository with Roboto-shaped files to clone. */
 function origin() {
   const d = mkdtempSync(join(tmpdir(), "roboto-origin-"));
-  git(d, "init", "-q", "-b", "main");
+  initRepo(d);
   git(d, "config", "user.name", "T");
   git(d, "config", "user.email", "t@example.com");
   mkdirSync(join(d, "agents"));
@@ -75,7 +75,7 @@ describe("roboto start with no folder", () => {
   it("starts the project in the current folder when it is another Roboto project, not Roboto itself", async () => {
     const home = mkdtempSync(join(tmpdir(), "roboto-home-"));
     const proj = mkdtempSync(join(tmpdir(), "roboto-proj-"));
-    git(proj, "init", "-q", "-b", "main");
+    initRepo(proj);
     git(proj, "config", "user.email", "a@b.c");
     git(proj, "config", "user.name", "a");
     git(proj, "config", "commit.gpgsign", "false");
@@ -173,7 +173,7 @@ describe("commands without a folder, while Roboto runs on its own clone", () => 
     expect(t).not.toContain(f.dev);
     const g = twoFolders();
     lock(g.dev);
-    const sh = (...a: string[]) => execFileSync("git", a, { cwd: g.mine, stdio: "ignore" });
+    const sh = (...a: string[]) => git(g.mine, ...a);
     sh("init", "-q");
     sh("remote", "add", "origin", "https://github.com/someone/cinderpit.git");
     expect(await go(g, ["status"])).not.toContain("Showing that");
@@ -183,7 +183,7 @@ describe("commands without a folder, while Roboto runs on its own clone", () => 
     const f = twoFolders();
     lock(f.dev);
     writeFileSync(join(f.mine, "roboto.toml"), "push_after_merge = false\n");
-    const sh = (...a: string[]) => execFileSync("git", a, { cwd: f.mine, stdio: "ignore" });
+    const sh = (...a: string[]) => git(f.mine, ...a);
     sh("init", "-q");
     sh("remote", "add", "origin", "o");
     const t = await go(f, ["status"]);
@@ -195,7 +195,7 @@ describe("commands without a folder, while Roboto runs on its own clone", () => 
     const f = twoFolders();
     lock(f.dev);
     writeFileSync(join(f.mine, "roboto.toml"), "push_after_merge = false\n");
-    const sh = (...a: string[]) => execFileSync("git", a, { cwd: f.mine, stdio: "ignore" });
+    const sh = (...a: string[]) => git(f.mine, ...a);
     sh("init", "-q");
     sh("remote", "add", "origin", "o");
     const t = await go(f, ["jira", "status"]);
@@ -211,7 +211,7 @@ describe("commands without a folder, while Roboto runs on its own clone", () => 
 
   it("after the clone stops, a checkout of the same repository still shows the clone, but another project does not", async () => {
     const f = twoFolders();
-    const same = (dir: string, url: string) => { execFileSync("git", ["init", "-q"], { cwd: dir }); execFileSync("git", ["remote", "add", "origin", url], { cwd: dir }); };
+    const same = (dir: string, url: string) => { git(dir, "init", "-q"); git(dir, "remote", "add", "origin", url); };
     same(f.mine, "git@github.com:0xskinnyg/roboto.git");
     writeFileSync(join(f.home, "self.json"), JSON.stringify({ origin: "https://github.com/0xskinnyg/roboto", dev: f.dev, runner: join(f.home, "r") }));
     const t = await go(f, ["status"]); // nothing runs anywhere

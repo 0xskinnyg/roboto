@@ -1,20 +1,20 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { run, type Env } from "../src/main.js";
+import { git as g, initRepo, useGitEnv } from "./helpers/git-env.js";
 import { realSh, syncClone, type Sh } from "../src/self.js";
 
-const g = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "user.name=T", "-c", "user.email=t@example.com", ...a], { cwd, encoding: "utf8" }).trim();
+useGitEnv();
 const tmp = () => mkdtempSync(join(tmpdir(), "roboto-sync-"));
 
 /** A GitHub (bare), Roboto's clone of it, and a second clone standing in for the person's checkout. */
 function trio() {
   const bare = tmp();
-  g(bare, "init", "-q", "--bare", "-b", "main");
+  initRepo(bare, "--bare");
   const mine = tmp();
-  g(mine, "init", "-q", "-b", "main");
+  initRepo(mine);
   g(mine, "remote", "add", "origin", bare);
   writeFileSync(join(mine, "a.txt"), "one\n");
   writeFileSync(join(mine, "b.txt"), "one\n");
