@@ -134,7 +134,7 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
 
   // 1. Is it safe to start?
   const rdy = await git.ready(cfg.baseBranch);
-  if (!rdy.ok) return stop("dirty_tree", rdy.reason);
+  if (!rdy.ok) return stop("dirty_tree", `${rdy.reason} Commit or stash your changes, and switch to ${cfg.baseBranch}, then run again.`);
   if (isStalled(deps.recentRuns(), cfg.stallRuns)) return stop("stall", `The last ${cfg.stallRuns} runs ended without a merge.`);
   const today = dayKey(deps.now());
   const budget = () => checkBudgets({ spentTodayUsd: deps.spentToday(), capUsd: cfg.dailyUsd, othersSpentTodayUsd: deps.othersSpentToday?.() ?? 0, globalCapUsd: cfg.globalDailyUsd });

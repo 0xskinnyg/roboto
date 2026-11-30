@@ -350,10 +350,15 @@ describe("starting", () => {
   it("does nothing on a dirty tree, and spends nothing", async () => {
     const w = world({});
     w.git.readyResult = { ok: false, reason: "uncommitted changes in src/a.ts" };
+    const before = w.backlog.text;
     const out = stopped(await runOnce(w.deps));
     expect(out).toMatchObject({ code: "dirty_tree", costUsd: 0 });
     expect(out.message).toContain("uncommitted changes in src/a.ts");
+    expect(out.message).toContain("Commit or stash");
+    expect(out.message).toContain("switch to main");
     expect(w.agent.requests).toHaveLength(0);
+    expect(w.git.calls).toHaveLength(0);
+    expect(w.backlog.text).toBe(before);
   });
 
   it("is idle when nothing is ready, and says who is waiting", async () => {
