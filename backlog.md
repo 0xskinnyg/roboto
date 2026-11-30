@@ -224,7 +224,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   133|     expect(s.out()).toContain("runner is now version 0.0.1");
   ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
 - [x] KAN-54 Should update JIRA tickets from To Do to In Progress if a task is started. Need to tell the reason of the tag "blocked" as well, on the ticket description. If needs human interaction, tell how to unblock it.
-- [ ] IMP-14 Give every real network call a timeout
+- [x] IMP-14 Give every real network call a timeout
   Evidence: the real `fetch` wrappers in `apps/cli/src/jira.ts:55`, `apps/cli/src/main.ts:467` and `apps/cli/src/run.ts:116` pass no `signal`. Nothing times out the Discord and Jira calls in `channels.ts`, `control.ts`, `discord-setup.ts` and `rest-client.ts`. A hung server therefore blocks the Jira worker, the control poll or a notification forever.
   Add one helper in `apps/cli`, for example `timedFetch(ms = 30_000)`, that wraps `fetch` with `AbortSignal.timeout`. Use it in those three places. No I/O goes into `packages/core`.
   Done when a new test with a fake fetch that never resolves shows the call rejecting with a clear "timed out" message, and `pnpm typecheck && pnpm test && pnpm build` pass.
