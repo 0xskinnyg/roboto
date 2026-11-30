@@ -7,6 +7,7 @@ import { startBacklogSync, type BacklogSyncOptions } from "./backlog-watch.js";
 import { STATE_DIR, UserError, loadConfig, type Out } from "./commands.js";
 import type { Prompter } from "./discord-setup.js";
 import { loadSecrets, saveSecret, withSecrets } from "./secrets.js";
+import { timedFetch } from "./timed-fetch.js";
 
 /** Jira settings that are not secret. Kept apart from roboto.toml: Jira is a separate worker and core never reads this. */
 export const JIRA_FILE = "jira.json";
@@ -52,7 +53,7 @@ function writeJiraConfig(dir: string, c: JiraConfig): void {
 /** Jira Cloud pushes changes only to a public web address (webhooks), which a laptop does not have, and has no socket to listen on. So Roboto asks, once a minute: one search call. */
 export const JIRA_POLL_MS = 60_000;
 
-const realFetch: HttpFetch = (url, init) => fetch(url, init) as ReturnType<HttpFetch>;
+const realFetch: HttpFetch = timedFetch();
 const tokenOf = (home: string, env: NodeJS.ProcessEnv): string | undefined => env[JIRA_TOKEN_VAR] || loadSecrets(home)[JIRA_TOKEN_VAR] || undefined;
 const asUserError = (e: unknown): never => {
   if (e instanceof JiraError) throw new UserError(e.message);

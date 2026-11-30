@@ -38,6 +38,7 @@ import { spiderPicture } from "./watch-view.js";
 import { runPromptScreen, type PromptStdin } from "./prompt-loop.js";
 
 const readTail = (file: string, chars: number): string => (existsSync(file) ? readFileSync(file, "utf8").slice(-chars).trim() : "");
+import { timedFetch } from "./timed-fetch.js";
 
 export const VERSION = "0.0.1";
 
@@ -464,7 +465,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
       if (o.tokenEnv && !token) throw new UserError(`${o.tokenEnv} is not set.`);
       await discordSetup({
         dir, home: robotoHome(io.env), env: io.env, out,
-        fetch: io.fetch ?? ((url, init) => fetch(url, init) as ReturnType<Fetch>),
+        fetch: io.fetch ?? timedFetch(),
         sleep: (ms) => (io.sleep ?? realSleep)(ms, new AbortController().signal),
         random: io.random ?? (() => randomInt(0, 1_000_000) / 1_000_000),
         prompt: io.prompt ?? terminalPrompter(process.stdin, (s) => void io.stdout.write(s)),

@@ -23,6 +23,7 @@ import {
 } from "@roboto/core";
 import { loadConfig, excludeFromGit, STATE_DIR, type Out } from "./commands.js";
 import { buildNotifier, realExec, type ExecFn, type Fetch } from "./channels.js";
+import { timedFetch } from "./timed-fetch.js";
 import { controlLoop } from "./control.js";
 import { takeInbox } from "./inbox.js";
 import { acquireLock, heartbeatEveryMs, readInstances, realPidAlive, registerInstance, unregisterInstance, type PidAlive } from "./instance.js";
@@ -113,7 +114,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   const runner = withMemory(baseRunner, dir);
   const sleep = opts.sleep ?? realSleep;
   const env = opts.env ?? process.env;
-  const doFetch = opts.fetch ?? ((url, init) => fetch(url, init) as ReturnType<Fetch>);
+  const doFetch = opts.fetch ?? timedFetch();
   const notifyError = (e: unknown) => out.line(`  … could not reach a notification channel: ${e instanceof Error ? e.message : String(e)}`);
   const notifier = buildNotifier(cfg.notify, { env, fetch: doFetch, exec: opts.notifyExec ?? realExec, onError: notifyError });
   let currentTask = "";
