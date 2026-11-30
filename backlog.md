@@ -267,7 +267,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   - A stream that throws while the signal is aborted returns `aborted`.
   - A stream that throws with no abort rethrows the error, and the abort listener is removed in both cases.
   Done when `pnpm typecheck && pnpm test` pass.
-- [ ] IMP-24 Check that a runner that throws becomes `error_during_execution` with the message, and that the stop is recorded (after: IMP-23)
+- [x] IMP-24 Check that a runner that throws becomes `error_during_execution` with the message, and that the stop is recorded (after: IMP-23)
   Evidence: `packages/core/src/step.ts` line 108 says a throwing runner is reported as `error_during_execution`, and `stopCodeFor` maps that to `sdk_error`. I found no test that proves the full chain.
   Check `packages/core/test/step.test.ts` first. If the case is missing, add a test with a fake runner that throws.
   The test must show three things:
