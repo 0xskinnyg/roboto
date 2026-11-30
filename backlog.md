@@ -254,7 +254,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `checkGit` and `checkRm` handle `branch -D main`, `rm -r -f /x`, `rm -rf -- ~/x` and `rm --recursive --force`, but the tests do not obviously cover each one. CLAUDE.md says no guard without a test.
   Change: add tests only. If one of them exposes a bypass (for example `rm -rf -- /x`, where `--` is treated as a flag), fix it in `checkRm` so that `--` ends option parsing.
   Done when: the tests pass, the `--` case is denied for paths outside the working directory, and `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-22 Bash guard must catch `git push` inside `$(...)`, `eval` and `xargs`-style indirection (after: IMP-21)
+- [x] IMP-22 Bash guard must catch `git push` inside `$(...)`, `eval` and `xargs`-style indirection (after: IMP-21)
   Evidence: `checkSegment` recurses only into shells run with `-c`, wrappers and `env -S`. `eval "git push --force"` and `bash <<< "git push -f"` are not inspected, because `eval` is not in `WRAPPERS`. Run `checkBashCommand('eval "git push -f"', cwd)` to confirm.
   Change: treat `eval` as a command whose joined arguments are checked as a new command line. Deny here-string (`<<<`) input to a shell if it contains a denied command.
   Done when: tests in `bash-guard.test.ts` deny both forms, a harmless `eval "echo hi"` still passes, and `pnpm typecheck && pnpm test` passes.
