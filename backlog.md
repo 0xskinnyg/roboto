@@ -202,5 +202,24 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Tests: add them to `apps/cli/test/live.test.ts` with a fake `kill` that throws an error with `code` ESRCH, and one with EPERM. Check the output text and that nothing is thrown for ESRCH. Done when `pnpm typecheck && pnpm test` passes.
 - [x] IMP-12 A damaged line in `ledger.jsonl` must not crash Roboto
   Evidence: `apps/cli/src/store.ts` `ledger()` (about line 99) runs `JSON.parse` on every line with no try/catch. A line cut short by a crash or a full disk makes `spentOn`, `checkBudgets`, `status`, `report` and `run` throw. Skip lines that don't parse or lack a numeric `costUsd` and `day`. Return the skipped count (or warn once) so the owner knows. Add tests in `apps/cli/test` with a temp workspace. A ledger with one good line, one truncated line and one more good line gives the sum of the good lines and does not throw. `spentOn` and `status` also work on that ledger. Done when `pnpm typecheck && pnpm test` pass.
-- [ ] IMP-13 A damaged line in `runs.jsonl` must not crash Roboto (after: IMP-12)
+- [x] IMP-13 A damaged line in `runs.jsonl` must not crash Roboto (after: IMP-12)
   Evidence: `apps/cli/src/store.ts` `runs()` and `recentRuns()` (about line 112) parse each line with no guard. `report`, `status` and the prompt screen read them. Apply the same rule: skip lines that don't parse or aren't objects. Add a test with a temp workspace whose `runs.jsonl` has a truncated middle line. `runs()` returns the good entries in order, and `roboto report` and `roboto status` exit 0 on it. Done when `pnpm typecheck && pnpm test` pass.
+- [ ] KAN-53 Fix github build
+  ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+  Duration  20.51s (transform 1.75s, setup 951ms, collect 9.25s, tests 29.68s, environment 23ms, prepare 7.42s)
+  FAIL  apps/cli/test/sync.test.ts > roboto self update > stops Roboto, syncs both ways, rebuilds the runner and starts it again
+  AssertionError: expected 'stopping Roboto (pid 4242) now. The t…' to contain 'took 1 commit from GitHub'
+  - Expected
+  + Received
+  - took 1 commit from GitHub
+  + stopping Roboto (pid 4242) now. The task it was on is left for the next run.
+  + roboto: /tmp/roboto-sync-pjkH9C/dev and GitHub both changed the same lines (conflict). Nothing was changed. Resolve it by hand in /tmp/roboto-sync-pjkH9C/dev, then run this again.
+  +
+  ❯ apps/cli/test/sync.test.ts:131:21
+  129|     await run(["--no-spiders", "self", "update"], { ...s.io, pidAlive:…
+  130|     expect(s.killed).toEqual([4242]);
+  131|     expect(s.out()).toContain("took 1 commit from GitHub");
+  |                     ^
+  132|     expect(s.out()).toContain("pushed 1 of its own");
+  133|     expect(s.out()).toContain("runner is now version 0.0.1");
+  ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
