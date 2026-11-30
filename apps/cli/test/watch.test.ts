@@ -287,6 +287,29 @@ describe("roboto watch", () => {
     expect(text).toContain("■ observer success");
   });
 
+  it("ignores lines that are not objects with a string type", async () => {
+    const dir = repo();
+    mkdirSync(join(dir, ".roboto"), { recursive: true });
+    const good = (n: number, text: string) => JSON.stringify(ev({ seq: n, type: "assistant.text", text }));
+    writeFileSync(join(dir, ".roboto", "events.jsonl"), ["42", "null", "[]", "{}", '{"type":"assistant.te', good(1, "first valid"), good(2, "second valid")].join("\n") + "\n");
+    const out: string[] = [];
+    const io: Env = {
+      stdout: { write: (s) => void out.push(s), isTTY: false },
+      stderr: { write: (s) => void out.push(s) },
+      env: { ROBOTO_HOME: mkdtempSync(join(tmpdir(), "roboto-home-")) },
+      now: () => NOW,
+      sleep: async () => {},
+      columns: () => 80,
+    };
+    expect(await run(["watch", dir, "--once", "--plain"], io)).toBe(0);
+    const text = out.join("");
+    expect(text).toContain("first valid");
+    expect(text).toContain("second valid");
+    expect(text).not.toContain("undefined");
+    expect(text).not.toContain("42");
+    expect(text).not.toContain("assistant.te");
+  });
+
   describe("the task's description", () => {
     const once = async (dir: string) => {
       mkdirSync(join(dir, ".roboto"), { recursive: true });

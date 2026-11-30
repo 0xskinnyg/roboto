@@ -65,8 +65,11 @@ export class Tail {
 const inputs = (lines: string[]): WatchInput[] =>
   lines.flatMap((l): WatchInput[] => {
     try {
-      const v = JSON.parse(l) as Line;
-      return v.type === "activity" ? [{ src: "activity", a: v }] : [{ src: "event", e: v }];
+      const v = JSON.parse(l) as unknown;
+      if (typeof v !== "object" || v === null || Array.isArray(v)) return [];
+      if (typeof (v as { type?: unknown }).type !== "string") return [];
+      const line = v as Line;
+      return line.type === "activity" ? [{ src: "activity", a: line }] : [{ src: "event", e: line as StepEvent }];
     } catch {
       return [];
     }
