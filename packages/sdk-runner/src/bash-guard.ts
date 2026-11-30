@@ -99,6 +99,24 @@ function checkRm(args: string[], cwd: string): string | null {
   return bad === undefined ? null : `rm -rf ${bad} is outside the working directory`;
 }
 
+/** Wrapper options known to take no value. */
+const WRAPPER_PLAIN_FLAGS: Record<string, Set<string>> = {
+  sudo: new Set(["-E", "-H", "-n", "-S", "-i", "-s", "-b", "-k", "-A"]),
+  env: new Set(["-i", "-0", "-v"]),
+  xargs: new Set(["-0", "-t", "-r", "-x", "-o"]),
+  time: new Set(["-p", "-v", "-a"]),
+  command: new Set(["-p", "-v", "-V"]),
+};
+
+/** True when `flag` is understood: `--`, a no-value flag, or a value flag with the value attached (`-n1`, `--user=root`). */
+function knownFlag(wrapper: string, flag: string): boolean {
+  if (flag === "--" || WRAPPER_PLAIN_FLAGS[wrapper]?.has(flag)) return true;
+  const values = WRAPPER_VALUE_FLAGS[wrapper];
+  if (!values) return false;
+  if (flag.startsWith("--")) return flag.includes("=") && values.has(flag.slice(0, flag.indexOf("=")));
+  return values.has(flag.slice(0, 2));
+}
+
 function checkSegment(words: string[], cwd: string, depth: number): string | null {
   for (const w of words) if (SECRET_PATH.test(w)) return "reading ~/.ssh or ~/.config/gh is not allowed";
   // Drop `VAR=value` prefixes and wrappers such as `sudo` or `env`, with their flags.
@@ -118,7 +136,7 @@ function checkSegment(words: string[], cwd: string, depth: number): string | nul
         if (wrapper === "env" && (w === "-S" || w === "--split-string") && words[i + 1] !== undefined) inner.push(words[i + 1] as string);
         i += 2;
       } else {
-        if (w.startsWith("--") && w !== "--" && !w.includes("=")) unsure = true; // an unknown long option may take a value
+        if (!knownFlag(wrapper, w)) unsure = true; // an unknown option may take a value
         i++;
       }
     } else break;
