@@ -165,8 +165,24 @@ function checkSegment(words: string[], cwd: string, depth: number): string | nul
   if (SHELLS.has(cmd)) {
     const c = args.findIndex((a) => hasShort(a, "c"));
     const inner = c >= 0 ? args[c + 1] : undefined;
-    return inner !== undefined && depth < 4 ? checkBashCommand(inner, cwd, depth + 1) : null;
+    if (depth >= 4) return null;
+    if (inner !== undefined) {
+      const reason = checkBashCommand(inner, cwd, depth + 1);
+      if (reason) return reason;
+    }
+    // A here-string (`bash <<< "git push -f"`) is run as a command line.
+    for (let k = 0; k < args.length; k++) {
+      const a = args[k] as string;
+      if (!a.startsWith("<<<")) continue;
+      const text = a.length > 3 ? a.slice(3) : args[k + 1];
+      if (text === undefined) continue;
+      const reason = checkBashCommand(text, cwd, depth + 1);
+      if (reason) return reason;
+    }
+    return null;
   }
+  // `eval` runs its joined arguments as a new command line.
+  if (cmd === "eval") return args.length > 0 && depth < 4 ? checkBashCommand(args.join(" "), cwd, depth + 1) : null;
   if (cmd === "git") return checkGit(args);
   if (cmd === "rm") return checkRm(args, cwd);
   if (["npm", "pnpm", "yarn", "cargo"].includes(cmd) && args.some((a, k) => a === "publish" && args[k - 1] !== "run")) return "publishing packages is not allowed";

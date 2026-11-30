@@ -53,6 +53,10 @@ describe("checkBashCommand", () => {
     for (const c of ["sudo -u root git push -f", "env -u FOO git push --force", "xargs -n1 git push -f", "xargs -n 1 git push -f", "sudo -u root rm -rf /", "env -C /tmp git push -f", "nice -n 5 git push -f", "env -S 'git push -f'", "sudo --user root git push -f", "sudo --unknown x git push -f", "sudo -r role git push -f", "xargs -E x git push -f", "sudo -T 5 rm -rf /", "sudo -r role bash -c 'git push -f'", "sudo -r role npm publish"]) denied(c);
     for (const c of ["sudo -E ls", "xargs -0 echo", "sudo -E git push", "sudo -r role ls", "sudo -u root ls", "env -u FOO ls", "xargs -n1 echo", "xargs -I {} echo {}", "nice -n 5 ls", "sudo -u root git push", "env -u FOO git status"]) allowed(c);
   });
+  it("sees through eval and shell here-strings", () => {
+    for (const c of ['eval "git push -f"', "eval git push --force", 'eval eval "git push -f"', 'eval "echo hi; git push -f"', 'bash <<< "git push -f"', "sh <<<'git push --force'", 'bash <<<"git push -f"', 'sudo bash <<< "npm publish"', 'eval "bash <<< \'git push -f\'"']) denied(c);
+    for (const c of ['eval "echo hi"', "eval", "eval eval", 'bash <<< "echo hi"', 'cat <<< "git push -f"', 'eval "git push origin feature"']) allowed(c);
+  });
   it("sees through chaining, subshells and bash -c", () => {
     for (const c of ["echo hi && git push -f", "ls; npm publish", "ls | git config x", "echo a\ngit push --force", "bash -c 'git push -f'", "sudo rm -rf /", "FOO=1 git push -f", "(git push -f)", "echo $(git push -f)"]) denied(c);
     allowed("echo 'a && git push -f'");
