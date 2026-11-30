@@ -145,10 +145,9 @@ function checkSegment(words: string[], cwd: string, depth: number): string | nul
     const reason = depth < 4 ? checkBashCommand(s, cwd, depth + 1) : null;
     if (reason) return reason;
   }
-  if (unsure) {
-    // Not sure where the real command starts: check every later word that names a dangerous command.
+  if (unsure && depth < 4) {
+    // Not sure where the real command starts: check every suffix of the words as if it were the command.
     for (let k = i; k < words.length; k++) {
-      if (!["git", "rm"].includes((words[k] as string).split("/").pop() ?? "")) continue;
       const reason = checkSegment(words.slice(k), cwd, depth + 1);
       if (reason) return reason;
     }
