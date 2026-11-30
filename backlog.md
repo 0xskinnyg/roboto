@@ -234,7 +234,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 - [x] IMP-16 Test that `rest-client` handles odd Jira answers
   Evidence: `packages/backlog-worker/src/rest-client.ts:105-114` reads `r.text()` after the status check. Add tests in `packages/backlog-worker/test/rest-client.test.ts` for an empty 204 body, a 200 with a non-JSON body (for example an HTML login page), a 401 and a 429. Each must give the owner a clear message and never an uncaught `SyntaxError`. Fix the client only if a test shows a real defect.
   Done when the new tests pass and the checks are green.
-- [ ] IMP-17 `roboto mcp serve` must survive a JSON line that is not an object
+- [x] IMP-17 `roboto mcp serve` must survive a JSON line that is not an object
   Evidence: `serve` in `apps/cli/src/mcp-serve.ts:106-121` parses each line and passes the result to `respond`. A line that is `null` parses to `null`, so `msg.id` throws a TypeError inside `respond`. The `catch` block then reads `msg.id` again and throws a second TypeError. `serve` rejects, and the MCP server dies on one bad line from a client.
   Change: after `JSON.parse`, reject anything that is not a plain object (`null`, numbers, strings, arrays) with a JSON-RPC `-32600` "invalid request" reply and carry on. In the `catch`, read the id safely. `tools/call` must also treat non-object `params` or `arguments` as an error reply, not a thrown TypeError.
   Prove it in `apps/cli/test/mcp-serve.test.ts` with a fake stdin. Feed `null`, `42`, `[]`, `"x"`, a `tools/call` with `params: null`, and then a valid `tools/list`. Check that each bad line gets an error reply, that the valid request is still answered, and that `serve` resolves. `pnpm typecheck && pnpm test` passes.
