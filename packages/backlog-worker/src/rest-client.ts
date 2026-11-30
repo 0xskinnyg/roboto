@@ -112,7 +112,12 @@ export class JiraRestClient implements JiraClient {
       );
     }
     const text = await r.text();
-    return (text.trim() === "" ? undefined : JSON.parse(text)) as T;
+    if (text.trim() === "") return undefined as T;
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      throw new JiraError(`Jira answered ${r.status} (${where}) but not with JSON. Check the site name: it may be a login or error page.`);
+    }
   }
 
   private ticket(i: RawIssue): Ticket {
