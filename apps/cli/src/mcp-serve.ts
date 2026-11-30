@@ -66,6 +66,14 @@ export function handlers(d: McpDeps): Tool[] {
 
 type Json = Record<string, unknown>;
 
+const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** The id of a message, or null when there is none to read. Never throws. */
+const idOf = (msg: unknown): string | number | null => {
+  const id = isObject(msg) ? msg.id : undefined;
+  return typeof id === "string" || typeof id === "number" ? id : null;
+};
+
 /** One JSON-RPC message in, the reply out (undefined for notifications). */
 export function respond(tools: Tool[], msg: Json): Json | undefined {
   const id = msg.id as string | number | undefined;
@@ -80,11 +88,13 @@ export function respond(tools: Tool[], msg: Json): Json | undefined {
     case "tools/list":
       return ok({ tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
     case "tools/call": {
-      const p = (msg.params ?? {}) as Json;
+      const p = msg.params;
+      if (!isObject(p)) return fail(-32602, "invalid params: params must be an object");
       const tool = tools.find((t) => t.name === p.name);
       if (!tool) return fail(-32602, `unknown tool ${String(p.name)}`);
+      if (p.arguments !== undefined && !isObject(p.arguments)) return fail(-32602, "invalid params: arguments must be an object");
       try {
-        return ok({ content: [{ type: "text", text: tool.run((p.arguments ?? {}) as Json) }] });
+        return ok({ content: [{ type: "text", text: tool.run(p.arguments ?? {}) }] });
       } catch (e) {
         if (!(e instanceof UserError)) throw e;
         return ok({ isError: true, content: [{ type: "text", text: e.message }] });
@@ -105,18 +115,22 @@ export async function serve(d: McpDeps, stdin: NodeJS.ReadableStream, stdout: { 
   const rl = createInterface({ input: stdin, crlfDelay: Infinity });
   for await (const line of rl) {
     if (!line.trim()) continue;
-    let msg: Json;
+    let msg: unknown;
     try {
-      msg = JSON.parse(line) as Json;
+      msg = JSON.parse(line);
     } catch {
       send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } });
+      continue;
+    }
+    if (!isObject(msg)) {
+      send({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request: not a JSON object" } });
       continue;
     }
     try {
       const r = respond(tools, msg);
       if (r) send(r);
     } catch (e) {
-      send({ jsonrpc: "2.0", id: (msg.id as string | number | undefined) ?? null, error: { code: -32603, message: (e as Error).message } });
+      send({ jsonrpc: "2.0", id: idOf(msg), error: { code: -32603, message: (e as Error).message } });
     }
   }
 }

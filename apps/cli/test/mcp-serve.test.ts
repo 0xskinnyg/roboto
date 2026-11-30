@@ -111,4 +111,27 @@ describe("roboto mcp serve", () => {
     expect(r[0].error.code).toBe(-32700);
     expect(r[1].error.code).toBe(-32601);
   });
+
+  it("survives lines that are not objects and bad tools/call params", async () => {
+    const dir = setup(true);
+    const input = new PassThrough();
+    const lines: string[] = [];
+    const done = serve({ dir, now: () => NOW, who: "x" }, input, { write: (s) => lines.push(s) });
+    const rpc = (o: object) => JSON.stringify({ jsonrpc: "2.0", ...o });
+    input.write(["null", "42", "[]", '"x"', rpc({ id: 1, method: "tools/call", params: null }), rpc({ id: 2, method: "tools/call", params: { name: "status", arguments: "x" } }), rpc({ id: 3, method: "tools/list" })].join("\n") + "\n");
+    input.end();
+    await done;
+    const r = lines.join("").trim().split("\n").map((l) => JSON.parse(l));
+    expect(r).toHaveLength(7);
+    for (const i of [0, 1, 2, 3]) {
+      expect(r[i].error.code).toBe(-32600);
+      expect(r[i].id).toBeNull();
+    }
+    expect(r[4].id).toBe(1);
+    expect(r[4].error.code).toBe(-32602);
+    expect(r[5].id).toBe(2);
+    expect(r[5].error.code).toBe(-32602);
+    expect(r[6].id).toBe(3);
+    expect(r[6].result.tools).toHaveLength(4);
+  });
 });
