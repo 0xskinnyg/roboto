@@ -159,16 +159,21 @@ export function resultFrom(msg: Extract<SDKMessage, { type: "result" }>): StepRe
   return { ...base, outcome: msg.subtype, text: null, errors: msg.errors };
 }
 
+/** The part of the SDK's `query` that `SdkRunner` uses. */
+export type QueryFn = (params: { prompt: string; options: Options }) => AsyncIterable<SDKMessage>;
+
 /** Runs a step as one Claude Agent SDK `query()`. */
 export class SdkRunner implements AgentRunner {
   constructor(
     private readonly env: NodeJS.ProcessEnv = process.env,
     private readonly mcp: readonly McpServerConfig[] = [],
+    /** The SDK's `query`. Tests pass a fake; by default it is loaded on first use. */
+    private readonly queryFn?: QueryFn,
   ) {}
 
   async *run(req: StepRequest): AsyncGenerator<Body, StepResult> {
     // Loaded on first use, so commands that never run an agent do not need the SDK.
-    const { query } = await import("@anthropic-ai/claude-agent-sdk");
+    const query = this.queryFn ?? (await import("@anthropic-ai/claude-agent-sdk")).query;
     const abort = new AbortController();
     const onAbort = () => abort.abort();
     req.signal?.addEventListener("abort", onAbort, { once: true });

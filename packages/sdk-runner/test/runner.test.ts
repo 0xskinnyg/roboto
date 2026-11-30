@@ -1,7 +1,7 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { parseAgentFile, parseConfig } from "@roboto/shared";
-import { describe, expect, it } from "vitest";
-import { agentEnv, buildOptions, mcpOptionsFor, writeScopeHook, eventsFrom, resultFrom, usageFrom } from "../src/index.js";
+import { describe, expect, it, vi } from "vitest";
+import { SdkRunner, type QueryFn, agentEnv, buildOptions, mcpOptionsFor, writeScopeHook, eventsFrom, resultFrom, usageFrom } from "../src/index.js";
 
 const agent = (front: string) => parseAgentFile(`---\nname: a\nmodel: sonnet\n${front}\n---\nDo the work.`, "a.md");
 const req = (front = "", extra = {}) => ({ role: "a", spec: agent(front), prompt: "go", cwd: "/repo", maxBudgetUsd: 0.25, ...extra });
@@ -210,5 +210,69 @@ describe("mcpOptionsFor", () => {
 
   it("buildOptions without servers leaves mcpServers unset", () => {
     expect(buildOptions(req(), new AbortController(), {}).mcpServers).toBeUndefined();
+  });
+});
+
+describe("SdkRunner.run with a fake query", () => {
+  const success = msg({ type: "result", subtype: "success", result: "done", session_id: "s1", num_turns: 2, total_cost_usd: 0.1, errors: [] });
+
+  /** Runs the step to its end and returns the result, or the error it threw. */
+  async function drive(queryFn: QueryFn, signal: AbortSignal) {
+    const gen = new SdkRunner({}, [], queryFn).run(req("", { signal }));
+    try {
+      for (;;) {
+        const n = await gen.next();
+        if (n.done) return { result: n.value };
+      }
+    } catch (error) {
+      return { error };
+    }
+  }
+
+  function watched() {
+    const ctl = new AbortController();
+    const add = vi.spyOn(ctl.signal, "addEventListener");
+    const remove = vi.spyOn(ctl.signal, "removeEventListener");
+    const listenerRemoved = () => {
+      const added = add.mock.calls.find((c) => c[0] === "abort")?.[1];
+      expect(added).toBeDefined();
+      expect(remove).toHaveBeenCalledWith("abort", added);
+    };
+    return { ctl, listenerRemoved };
+  }
+
+  it("returns resultFrom for a result message", async () => {
+    const { ctl, listenerRemoved } = watched();
+    const out = await drive(async function* () { yield success; }, ctl.signal);
+    expect(out.result).toEqual(resultFrom(success as Extract<SDKMessage, { type: "result" }>));
+    expect(out.result?.outcome).toBe("success");
+    listenerRemoved();
+  });
+
+  it("returns error_during_execution when the stream ends without a result", async () => {
+    const { ctl, listenerRemoved } = watched();
+    const out = await drive(async function* () {}, ctl.signal);
+    expect(out.result).toMatchObject({ outcome: "error_during_execution", errors: ["the SDK ended without a result"] });
+    listenerRemoved();
+  });
+
+  it("returns aborted when the stream throws after the signal aborted", async () => {
+    const { ctl, listenerRemoved } = watched();
+    const out = await drive(async function* () {
+      ctl.abort();
+      throw new Error("boom");
+    }, ctl.signal);
+    expect(out.result).toMatchObject({ outcome: "aborted", errors: [] });
+    listenerRemoved();
+  });
+
+  it("rethrows an error the stream throws with no abort", async () => {
+    const { ctl, listenerRemoved } = watched();
+    const err = new Error("sdk exploded");
+    const out = await drive(async function* () {
+      throw err;
+    }, ctl.signal);
+    expect(out.error).toBe(err);
+    listenerRemoved();
   });
 });
