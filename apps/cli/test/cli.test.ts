@@ -145,3 +145,20 @@ describe("roboto", () => {
     expect(broken.err()).toContain("max_review_rounds");
   });
 });
+
+describe("README", () => {
+  it("lists every command the CLI accepts as `roboto <name>`", async () => {
+    const h = harness();
+    await run(["--help"], h.io);
+    const text = h.out() + h.err();
+    const section = text.split("Commands:\n")[1] ?? "";
+    const names = section
+      .split("\n")
+      .map((l) => /^ {2}([a-z][\w-]*)/.exec(l)?.[1])
+      .filter((n): n is string => n !== undefined && n !== "help");
+    expect(names.length).toBeGreaterThan(10);
+    const readme = readFileSync(join(__dirname, "..", "..", "..", "README.md"), "utf8");
+    const missing = names.filter((n) => !readme.includes(`roboto ${n}`));
+    expect(missing, `README.md does not mention these commands as \`roboto <name>\`: ${missing.join(", ")}`).toEqual([]);
+  });
+});
