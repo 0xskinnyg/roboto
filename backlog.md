@@ -246,7 +246,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `checkGit` in `packages/sdk-runner/src/bash-guard.ts:60-70` blocks `--force`, `-f`, `+refspec` and deleting `main` or `master`. It lets `git push --mirror`, `git push --prune` and `git push origin --delete` pass unchecked when the branch name sits behind an option such as `-d` or `--delete=main`. `--mirror` overwrites every remote ref, and `--prune` deletes remote branches that do not exist locally.
   Change: deny `--mirror`, `--prune` and `--delete=<base>`. Keep ordinary pushes allowed.
   Add denied and allowed cases to `packages/sdk-runner/test/bash-guard.test.ts`. The existing allowed pushes at line 11 must still pass. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-20 Bash guard must see the subcommand behind git global options that take a separate value
+- [x] IMP-20 Bash guard must see the subcommand behind git global options that take a separate value
   Evidence: `checkGit` in `packages/sdk-runner/src/bash-guard.ts` skips only `-C` and `-c` with their values. For `git --git-dir .git push --force`, `git --work-tree x push -f` or `git --namespace n push origin :main`, it takes the flag's value as the subcommand, so `sub` is not `push` and the command is allowed.
   Change: skip the separate value for `--git-dir`, `--work-tree`, `--namespace`, `--exec-path` and `--config-env`, and for `-C` and `-c`. Keep `--opt=value` forms working.
   Done when: new cases in `packages/sdk-runner/test/bash-guard.test.ts` deny each of those forms with `push --force`, `push :main` and `config`, and `pnpm typecheck && pnpm test` passes.
