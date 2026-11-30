@@ -23,6 +23,9 @@ function trio() {
   g(mine, "push", "-q", "origin", "main");
   const dev = join(tmp(), "dev");
   g(tmp(), "clone", "-q", bare, dev);
+  // syncClone makes merge commits itself, so the clone needs its own identity (CI has no global git config).
+  g(dev, "config", "user.name", "T");
+  g(dev, "config", "user.email", "t@example.com");
   // Roboto keeps its state folder out of git status, as `roboto run` does; the fake build output (dist) is ignored in a real repo too.
   mkdirSync(join(dev, ".git", "info"), { recursive: true });
   writeFileSync(join(dev, ".git", "info", "exclude"), ".roboto/\napps/\nagents/\n");
