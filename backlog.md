@@ -228,7 +228,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: the real `fetch` wrappers in `apps/cli/src/jira.ts:55`, `apps/cli/src/main.ts:467` and `apps/cli/src/run.ts:116` pass no `signal`. Nothing times out the Discord and Jira calls in `channels.ts`, `control.ts`, `discord-setup.ts` and `rest-client.ts`. A hung server therefore blocks the Jira worker, the control poll or a notification forever.
   Add one helper in `apps/cli`, for example `timedFetch(ms = 30_000)`, that wraps `fetch` with `AbortSignal.timeout`. Use it in those three places. No I/O goes into `packages/core`.
   Done when a new test with a fake fetch that never resolves shows the call rejecting with a clear "timed out" message, and `pnpm typecheck && pnpm test && pnpm build` pass.
-- [ ] IMP-15 A failed Discord or Jira call must not stop the run loop (after: IMP-14)
+- [x] IMP-15 A failed Discord or Jira call must not stop the run loop (after: IMP-14)
   Evidence: `control.ts:90` and `channels.ts:27,41` throw on a non-ok answer or a timeout. Add tests with a fake fetch that returns 500 and a fake fetch that rejects. They must show that `pollOnce`, the notifier and the Jira worker log the error and carry on, and that the next poll still works. If a caller lets the error escape and stop the run, catch it at that caller and add a test.
   Done when those tests pass with the checks green.
 - [x] IMP-16 Test that `rest-client` handles odd Jira answers
