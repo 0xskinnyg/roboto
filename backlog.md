@@ -224,3 +224,13 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   133|     expect(s.out()).toContain("runner is now version 0.0.1");
   ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
 - [x] KAN-54 Should update JIRA tickets from To Do to In Progress if a task is started. Need to tell the reason of the tag "blocked" as well, on the ticket description. If needs human interaction, tell how to unblock it.
+- [ ] IMP-14 Give every real network call a timeout
+  Evidence: the real `fetch` wrappers in `apps/cli/src/jira.ts:55`, `apps/cli/src/main.ts:467` and `apps/cli/src/run.ts:116` pass no `signal`. Nothing times out the Discord and Jira calls in `channels.ts`, `control.ts`, `discord-setup.ts` and `rest-client.ts`. A hung server therefore blocks the Jira worker, the control poll or a notification forever.
+  Add one helper in `apps/cli`, for example `timedFetch(ms = 30_000)`, that wraps `fetch` with `AbortSignal.timeout`. Use it in those three places. No I/O goes into `packages/core`.
+  Done when a new test with a fake fetch that never resolves shows the call rejecting with a clear "timed out" message, and `pnpm typecheck && pnpm test && pnpm build` pass.
+- [ ] IMP-15 A failed Discord or Jira call must not stop the run loop (after: IMP-14)
+  Evidence: `control.ts:90` and `channels.ts:27,41` throw on a non-ok answer or a timeout. Add tests with a fake fetch that returns 500 and a fake fetch that rejects. They must show that `pollOnce`, the notifier and the Jira worker log the error and carry on, and that the next poll still works. If a caller lets the error escape and stop the run, catch it at that caller and add a test.
+  Done when those tests pass with the checks green.
+- [ ] IMP-16 Test that `rest-client` handles odd Jira answers
+  Evidence: `packages/backlog-worker/src/rest-client.ts:105-114` reads `r.text()` after the status check. Add tests in `packages/backlog-worker/test/rest-client.test.ts` for an empty 204 body, a 200 with a non-JSON body (for example an HTML login page), a 401 and a 429. Each must give the owner a clear message and never an uncaught `SyntaxError`. Fix the client only if a test shows a real defect.
+  Done when the new tests pass and the checks are green.
