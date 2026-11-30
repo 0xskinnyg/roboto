@@ -275,7 +275,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   - The `step.finished` event is recorded.
   - `runPipeline` ends with a `sdk_error` stop and an unchanged backlog.
   Done when the new test passes. If the chain is already covered, add only the missing assertion.
-- [ ] IMP-25 Test that the pipeline stops with `dirty_tree` and leaves the tree and backlog untouched
+- [x] IMP-25 Test that the pipeline stops with `dirty_tree` and leaves the tree and backlog untouched
   Evidence: `packages/core/src/pipeline.ts` line 137 returns `dirty_tree` when `ready` fails. Recent runs stopped with `dirty_tree` (2026-11-29), and the stop message does not tell the owner what to do.
   Add a pipeline test with a fake git that reports not-ready, and assert three things: the stop code is `dirty_tree`, no worktree is created, and no agent is called.
   Make the `ready` reason (in `apps/cli/src/git.ts`) name the dirty files or the current branch and the base branch, if it does not already. Add a test for that text.
