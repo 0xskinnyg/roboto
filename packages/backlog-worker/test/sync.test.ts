@@ -135,9 +135,9 @@ describe("blocked description and in-progress move (KAN-54)", () => {
 
   it("leaves a ticket alone when the workflow has no In Progress step", async () => {
     const client = new FakeJira({ tickets: [ticket("A-1")] });
-    client.transition = async () => { throw new Error("no such step"); };
+    client.transition = async () => undefined; // what the REST client does when the step is missing
     const r = await syncOnce({ tasks: [task("A-1", { active: true })], client, now: NOW });
-    expect(r.failed).toHaveLength(1);
+    expect(r.failed).toEqual([]);
     expect(client.tickets[0]!.status).toBe("todo");
   });
 });

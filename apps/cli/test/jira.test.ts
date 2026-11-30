@@ -6,7 +6,8 @@ import { FakeJira } from "@roboto/backlog-worker";
 import { init } from "../src/commands.js";
 import type { Prompter } from "../src/discord-setup.js";
 import { jira, TOKEN } from "./fake-jira-http.js";
-import { jiraLine, jiraRemove, jiraSetup, jiraStatus, jiraSync, normalizeSite, readJiraConfig, startBacklogWorker } from "../src/jira.js";
+import { jiraLine, jiraRemove, jiraSetup, jiraStatus, jiraSync, normalizeSite, readJiraConfig, startBacklogWorker, unblockHelpFor, activeTaskIn } from "../src/jira.js";
+import { registerInstance } from "../src/instance.js";
 import { loadSecrets, saveSecret } from "../src/secrets.js";
 
 const NOW = new Date("2026-11-29T10:00:00Z");
@@ -189,5 +190,31 @@ describe("startBacklogWorker", () => {
     expect(w.open.filter((x) => !x.closed)).toHaveLength(1);
     worker.stop();
     expect(w.open.every((x) => x.closed)).toBe(true);
+  });
+});
+
+describe("unblockHelpFor and activeTaskIn (KAN-54)", () => {
+  const decision = { id: "d1", task: "A-2", question: "Widen the guard?", options: [{ key: "1", label: "Widen scope", action: { type: "skip" } }, { key: "2", label: "Skip", action: { type: "skip" } }], allowOther: true, status: "open", createdAt: NOW.toISOString() };
+
+  it("gives the question, command and options of the task's open decision, and undefined without one", () => {
+    const { dir } = rig();
+    expect(unblockHelpFor(dir, "A-2")).toBeUndefined();
+    mkdirSync(join(dir, ".roboto", "decisions"), { recursive: true });
+    writeFileSync(join(dir, ".roboto", "decisions", "d1.json"), JSON.stringify(decision));
+    const h = unblockHelpFor(dir, "A-2")!;
+    expect(h).toContain("Widen the guard?");
+    expect(h).toContain("roboto decide d1");
+    expect(h).toContain("1. Widen scope; 2. Skip");
+    expect(unblockHelpFor(dir, "A-1")).toBeUndefined();
+  });
+
+  it("reads the active task from the instance registry", () => {
+    const { dir, home } = rig();
+    expect(activeTaskIn(home, dir)).toBeUndefined();
+    registerInstance(home, { path: dir, pid: 1, started: NOW.toISOString(), heartbeat: NOW.toISOString(), task: "A-1" });
+    expect(activeTaskIn(home, dir)).toBe("A-1");
+    registerInstance(home, { path: dir, pid: 1, started: NOW.toISOString(), heartbeat: NOW.toISOString(), task: "" });
+    expect(activeTaskIn(home, dir)).toBeUndefined();
+    expect(activeTaskIn(home, join(dir, "other"))).toBeUndefined();
   });
 });

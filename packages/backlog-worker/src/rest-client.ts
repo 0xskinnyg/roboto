@@ -190,7 +190,8 @@ export class JiraRestClient implements JiraClient {
     const natively = (now.status === to && !hasBlockedLabel) || (hasBlockedLabel && !list.some((t) => sameCategory(t.to?.statusCategory?.key)));
     const choices = list.filter((t) => sameCategory(t.to?.statusCategory?.key));
     if (choices.length === 0) {
-      if (natively || hasBlockedLabel) return;
+      // A workflow without an In Progress step is normal: leave the ticket where it is.
+      if (natively || hasBlockedLabel || to === "in_progress") return;
       throw new JiraError(`${id} cannot move to ${to}: this project's workflow has no such step from where it is.`);
     }
     const pick = choices.find((t) => NAMES[to].includes((t.to?.name ?? "").toLowerCase())) ?? choices[0]!;

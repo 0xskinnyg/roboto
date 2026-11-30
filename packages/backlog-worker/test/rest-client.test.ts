@@ -8,12 +8,12 @@ type Cat = "new" | "indeterminate" | "done";
 interface Issue { key: string; summary: string; description: unknown; labels: string[]; status: string; cat: Cat }
 
 /** A small Jira Cloud: the endpoints the client uses, a three-step workflow, optionally with a Blocked status. */
-function jira(o: { blockedStatus?: boolean; status?: number } = {}) {
+function jira(o: { blockedStatus?: boolean; status?: number; noInProgress?: boolean } = {}) {
   const issues: Issue[] = [];
   const calls: { method: string; path: string; body?: any; auth?: string }[] = [];
   const comments: { key: string; body: string }[] = [];
   let n = 0;
-  const steps: { name: string; cat: Cat }[] = [{ name: "To Do", cat: "new" }, { name: "In Progress", cat: "indeterminate" }, { name: "Done", cat: "done" }, ...(o.blockedStatus ? [{ name: "Blocked", cat: "indeterminate" as Cat }] : [])];
+  const steps: { name: string; cat: Cat }[] = [{ name: "To Do", cat: "new" }, ...(o.noInProgress ? [] : [{ name: "In Progress", cat: "indeterminate" as Cat }]), { name: "Done", cat: "done" }, ...(o.blockedStatus ? [{ name: "Blocked", cat: "indeterminate" as Cat }] : [])];
   const raw = (i: Issue) => ({ key: i.key, fields: { summary: i.summary, description: i.description, labels: i.labels, status: { name: i.status, statusCategory: { key: i.cat } } } });
   const fetch: HttpFetch = async (url, init) => {
     const path = url.replace("https://acme.atlassian.net", "");
@@ -120,6 +120,52 @@ describe("jira rest client", () => {
     expect((await c.listTickets())[0]!.status).toBe("blocked");
     await c.transition("ROB-1", "todo");
     expect((await c.listTickets())[0]!.status).toBe("todo");
+  });
+
+  it("moves a ticket to In Progress, matching the step name without regard to case", async () => {
+    const j = jira();
+    const c = client(j);
+    await c.createTicket(NEW);
+    j.issues[0]!.status = "To Do";
+    await c.transition("ROB-1", "in_progress");
+    expect(j.issues[0]!.status).toBe("In Progress");
+    expect(j.calls.filter((x) => x.method === "POST" && x.path.endsWith("/transitions"))).toHaveLength(1);
+  });
+
+  it("matches a differently-cased step name such as IN PROGRESS", async () => {
+    const j = jira();
+    const c = client(j);
+    await c.createTicket(NEW);
+    const real = j.fetch;
+    const loud: HttpFetch = async (url, init) => {
+      const r = await real(url, init);
+      if (!url.endsWith("/transitions") || init.method !== "GET") return r;
+      const v = (await r.json()) as { transitions: { id: string; to: { name: string } }[] };
+      for (const t of v.transitions) t.to.name = t.to.name.toUpperCase();
+      return { ...r, text: async () => JSON.stringify(v), json: async () => v };
+    };
+    await new JiraRestClient({ site: "acme.atlassian.net", email: "me@acme.com", token: TOKEN, project: "ROB", fetch: loud }).transition("ROB-1", "in_progress");
+    expect(j.issues[0]!.status).toBe("In Progress");
+  });
+
+  it("does nothing when the ticket is already In Progress", async () => {
+    const j = jira();
+    const c = client(j);
+    await c.createTicket(NEW);
+    await c.transition("ROB-1", "in_progress");
+    const before = j.calls.length;
+    await c.transition("ROB-1", "in_progress");
+    expect(j.calls.slice(before).filter((x) => x.method === "POST")).toEqual([]);
+    expect(j.issues[0]!.status).toBe("In Progress");
+  });
+
+  it("quietly skips a workflow that has no In Progress step", async () => {
+    const j = jira({ noInProgress: true });
+    const c = client(j);
+    await c.createTicket(NEW);
+    await expect(c.transition("ROB-1", "in_progress")).resolves.toBeUndefined();
+    expect(j.issues[0]!.status).toBe("To Do");
+    expect(j.calls.filter((x) => x.method === "POST" && x.path.endsWith("/transitions"))).toEqual([]);
   });
 
   it("blocked falls back to a label when there is no Blocked status, and the label comes off again", async () => {
