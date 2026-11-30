@@ -288,7 +288,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: KAN-53 ("Fix github build") failed in CI at `apps/cli/test/sync.test.ts:131`. The temp repos reported "GitHub and dev both changed the same lines (conflict)" where the test expects "took 1 commit from GitHub". The test uses real git, so its result depends on the global git config, such as the default branch name, the pull and rebase settings, and the identity.
   Change: give every git call in `sync.test.ts` and `start-self.test.ts` a fixed environment: `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` set to an empty temp file or `/dev/null`, `GIT_AUTHOR_*` and `GIT_COMMITTER_*` fixed, and `init -b main`. Put it in one shared test helper.
   Done when the tests pass, and they still pass when run with `GIT_CONFIG_GLOBAL` pointing to a file that sets `init.defaultBranch=trunk` and `pull.rebase=true`. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-28 Check that the README command table lists every command the CLI accepts
+- [x] IMP-28 Check that the README command table lists every command the CLI accepts
   Evidence: README says commands were added over many tasks (`up`, `down`, `decide`, `jira`, `mcp serve`, `dream`, `self`, `discord`). `apps/cli/src/main.ts` and `commands.ts` are the real list, and the table is written by hand.
   Change: add a test in `apps/cli/test/cli.test.ts`. It reads the command names from the CLI's help or command list and reads `README.md`. It fails and names each command that README does not mention as `roboto <name>`. Then fix README for each missing command with one line that says what it does. Do not touch `SPEC.md` or `docs/DECISIONS.md`.
   Done when the test passes and `pnpm typecheck && pnpm test && pnpm build` pass.
