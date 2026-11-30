@@ -231,6 +231,6 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 - [ ] IMP-15 A failed Discord or Jira call must not stop the run loop (after: IMP-14)
   Evidence: `control.ts:90` and `channels.ts:27,41` throw on a non-ok answer or a timeout. Add tests with a fake fetch that returns 500 and a fake fetch that rejects. They must show that `pollOnce`, the notifier and the Jira worker log the error and carry on, and that the next poll still works. If a caller lets the error escape and stop the run, catch it at that caller and add a test.
   Done when those tests pass with the checks green.
-- [ ] IMP-16 Test that `rest-client` handles odd Jira answers
+- [x] IMP-16 Test that `rest-client` handles odd Jira answers
   Evidence: `packages/backlog-worker/src/rest-client.ts:105-114` reads `r.text()` after the status check. Add tests in `packages/backlog-worker/test/rest-client.test.ts` for an empty 204 body, a 200 with a non-JSON body (for example an HTML login page), a 401 and a 429. Each must give the owner a clear message and never an uncaught `SyntaxError`. Fix the client only if a test shows a real defect.
   Done when the new tests pass and the checks are green.
