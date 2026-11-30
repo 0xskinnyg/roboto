@@ -27,6 +27,11 @@ only runs when setup is complete and the token is found; otherwise Roboto says w
 - First start with a full backlog and no tickets: a ticket for every task. Afterwards a ticket for every new task, and
   title, text and state follow the backlog. Open → To Do, done → Done, `[!]` → Blocked (or the label `blocked` if the
   workflow has no Blocked status). The backlog wins: edits to those fields in Jira are overwritten.
+- When Roboto starts a task, its ticket moves from To Do to In Progress (within a minute; the worker reads which task is
+  running from Roboto's instance registry). If the project has no such step the ticket stays as it is.
+- A blocked task's ticket description ends with a generated block: why it is blocked (the backlog text, which holds the
+  last feedback) and `How to unblock:`. When Roboto asked an open question for that task (`roboto decide`), the block names
+  the question, the command and the options. Once the task is unblocked the block is removed on the next sync.
 - A ticket you create in Jira with the label `roboto` becomes a backlog task named by its Jira key.
 - Roboto comments on the ticket when it starts a task, when it merges (with the commit link) and when it is blocked.
 - Tickets carry the labels `roboto` and `roboto-task:<KEY>`.

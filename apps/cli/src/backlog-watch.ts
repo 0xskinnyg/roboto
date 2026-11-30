@@ -97,6 +97,10 @@ export interface BacklogSyncOptions {
   onSync?: (report: SyncReport | { error: string }) => void;
   /** Adds task entries to the end of the backlog. Default: `appendEntries` on `backlogPath`. */
   appendTasks?: (entries: string[]) => Promise<void>;
+  /** The task Roboto is working on now; its ticket moves to In Progress. */
+  activeTask?: () => string | undefined;
+  /** How a person unblocks a blocked task, for the ticket description. */
+  unblockHelp?: (taskKey: string) => string | undefined;
   /** Injection points for tests. The defaults use node:fs. */
   readFile?: (path: string) => Promise<string>;
   watch?: WatchFileOptions["watch"];
@@ -117,6 +121,8 @@ export function startBacklogSync(opts: BacklogSyncOptions): Worker {
     debounceMs: opts.debounceMs,
     pollMs: opts.pollMs,
     onSync: opts.onSync,
+    activeTask: opts.activeTask,
+    unblockHelp: opts.unblockHelp,
     appendTasks: opts.appendTasks ?? ((entries) => appendEntries(opts.backlogPath, entries)),
     readFile: opts.readFile ?? ((p) => readFile(p, "utf8")),
     watch: (p, onChange) => watchFile(p, onChange, { watch: opts.watch, ...timers }),

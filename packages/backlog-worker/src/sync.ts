@@ -21,6 +21,8 @@ export interface SyncInput {
   now: Date;
   /** Adds whole task entries to the end of backlog.md. Never rewrites. Without it, nothing is imported. */
   appendTasks?: (entries: string[]) => Promise<void>;
+  /** How a person unblocks a blocked task, if more is known than the backlog text (for example an open decision). Best-effort. */
+  unblockHelp?: (taskKey: string) => string | undefined;
 }
 
 /** One pass: list tickets, plan, apply. A failed action is reported and the rest still run. Listing failures throw. */
@@ -52,7 +54,17 @@ export async function syncOnce(input: SyncInput): Promise<SyncReport> {
     }
     tickets = tickets.map((t) => (tagged.has(t.id) ? { ...t, labels: tagged.get(t.id)! } : t));
   }
-  const actions = planSync({ tasks, tickets, now: input.now });
+  const help = new Map<string, string>();
+  for (const t of tasks) {
+    if (t.status !== "human" || !input.unblockHelp) continue;
+    try {
+      const h = input.unblockHelp(t.key);
+      if (h) help.set(t.key, h);
+    } catch {
+      // Help is a nicety: the default text is used.
+    }
+  }
+  const actions = planSync({ tasks, tickets, now: input.now, help });
   for (const action of actions) {
     try {
       if (action.type === "create") {

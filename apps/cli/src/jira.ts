@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { JiraError, JiraRestClient, parseTasks, syncOnce, type HttpFetch, type JiraClient, type Worker } from "@roboto/backlog-worker";
+import { listOpen } from "./decisions.js";
+import { readInstances } from "./instance.js";
 import { startBacklogSync, type BacklogSyncOptions } from "./backlog-watch.js";
 import { STATE_DIR, UserError, loadConfig, type Out } from "./commands.js";
 import type { Prompter } from "./discord-setup.js";
@@ -227,6 +229,20 @@ export interface StartWorkerDeps {
   pollMs?: number;
 }
 
+/** How a person unblocks a task: the question and numbered options of its open decision, if there is one. */
+export function unblockHelpFor(dir: string, taskKey: string): string | undefined {
+  const d = listOpen(dir).find((x) => x.task === taskKey);
+  if (!d) return undefined;
+  const options = d.options.map((o) => `${o.key}. ${o.label}`).join("; ");
+  return `Roboto asks: ${d.question} Answer with \`roboto decide ${d.id} <number>\` (or a message instead of a number). Options: ${options}.`;
+}
+
+/** The task Roboto is working on in this folder, from the instance registry; undefined when none. */
+export function activeTaskIn(home: string, dir: string): string | undefined {
+  const here = resolve(dir);
+  return readInstances(home).find((e) => resolve(e.path) === here)?.task || undefined;
+}
+
 /** Starts the Jira worker when Jira is set up and the token is there. Says so in one line either way. Never throws. */
 export function startBacklogWorker(d: StartWorkerDeps): Worker | null {
   try {
@@ -253,6 +269,8 @@ export function startBacklogWorker(d: StartWorkerDeps): Worker | null {
       now: d.now,
       debounceMs: d.debounceMs,
       pollMs,
+      activeTask: () => activeTaskIn(d.home, d.dir),
+      unblockHelp: (key) => unblockHelpFor(resolve(d.dir), key),
       watch: d.watch,
       readFile: d.readFile ?? ((p) => Promise.resolve(existsSync(p) ? readFileSync(p, "utf8") : "")),
       onSync: (r) => d.log("error" in r ? `  … Jira sync failed: ${r.error}` : `  … Jira synced (${JSON.stringify(r)})`),

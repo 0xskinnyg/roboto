@@ -232,3 +232,17 @@ describe("looking at Jira on a timer", () => {
     expect(polled(new FakeJira(), 0).timers).toHaveLength(0);
   });
 });
+
+describe("startWorker active task (KAN-54)", () => {
+  it("moves the ticket of the active task to In Progress", async () => {
+    const client = new FakeJira();
+    const text = "- [ ] A-1 First\n- [ ] A-2 Second\n";
+    const w = startWorker({
+      backlogPath: "/fake/backlog.md", client, readFile: async () => text, watch: () => () => undefined, now: () => NOW,
+      activeTask: () => "A-2", setTimer: () => 0, clearTimer: () => undefined,
+    });
+    await w.idle();
+    w.stop();
+    expect(client.tickets.map((t) => t.status)).toEqual(["todo", "in_progress"]);
+  });
+});

@@ -179,7 +179,7 @@ describe("jira rest client", () => {
     const b = await syncOnce({ tasks, client: c, now: new Date(0) });
     expect(b).toMatchObject({ created: 0, updated: 0, moved: 0, failed: [] });
     const edited = [task("A1", "done", "First, renamed", "body one"), task("A2", "done"), task("A3", "open", "Needs you")];
-    expect(await syncOnce({ tasks: edited, client: c, now: new Date(0) })).toMatchObject({ created: 0, updated: 1, moved: 2, failed: [] });
+    expect(await syncOnce({ tasks: edited, client: c, now: new Date(0) })).toMatchObject({ created: 0, updated: 2, moved: 2, failed: [] }); // A3 unblocked: its generated block goes too
     expect(await syncOnce({ tasks: edited, client: c, now: new Date(0) })).toMatchObject({ updated: 0, moved: 0 });
   });
 });

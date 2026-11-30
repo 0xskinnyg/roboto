@@ -92,3 +92,52 @@ describe("syncOnce import", () => {
     expect(r.imported).toBe(1);
   });
 });
+
+describe("blocked description and in-progress move (KAN-54)", () => {
+  it("moves a To Do ticket to In Progress when its task is active, once", async () => {
+    const client = new FakeJira({ tickets: [ticket("A-1")] });
+    const tasks = [task("A-1", { active: true })];
+    expect((await syncOnce({ tasks, client, now: NOW })).moved).toBe(1);
+    expect(client.tickets[0]!.status).toBe("in_progress");
+    expect((await syncOnce({ tasks, client, now: NOW })).moved).toBe(0);
+  });
+
+  it("writes why a [!] task is blocked and how to unblock it, with the label state", async () => {
+    const client = new FakeJira({ tickets: [ticket("A-1")] });
+    const tasks = [task("A-1", { status: "human", body: "Review blocked: tests fail." })];
+    await syncOnce({ tasks, client, now: NOW });
+    const t = client.tickets[0]!;
+    expect(t.status).toBe("blocked");
+    expect(t.description).toContain("Review blocked: tests fail.");
+    expect(t.description).toContain("How to unblock:");
+    expect(t.description).toContain("`[ ]`");
+    client.calls = [];
+    expect((await syncOnce({ tasks, client, now: NOW })).updated).toBe(0);
+  });
+
+  it("uses the open decision's steps when they are known, and falls back if the lookup throws", async () => {
+    const client = new FakeJira({ tickets: [ticket("A-1")] });
+    const tasks = [task("A-1", { status: "human", body: "Stopped." })];
+    await syncOnce({ tasks, client, now: NOW, unblockHelp: () => "Run roboto decide d1 1." });
+    expect(client.tickets[0]!.description).toContain("How to unblock: Run roboto decide d1 1.");
+    const other = new FakeJira({ tickets: [ticket("A-1")] });
+    const r = await syncOnce({ tasks, client: other, now: NOW, unblockHelp: () => { throw new Error("boom"); } });
+    expect(r.failed).toEqual([]);
+    expect(other.tickets[0]!.description).toContain("How to unblock:");
+  });
+
+  it("removes the generated block when the task is unblocked", async () => {
+    const client = new FakeJira({ tickets: [ticket("A-1")] });
+    await syncOnce({ tasks: [task("A-1", { status: "human", body: "Stopped." })], client, now: NOW });
+    await syncOnce({ tasks: [task("A-1", { body: "Stopped." })], client, now: NOW });
+    expect(client.tickets[0]).toMatchObject({ description: "Stopped.", status: "todo" });
+  });
+
+  it("leaves a ticket alone when the workflow has no In Progress step", async () => {
+    const client = new FakeJira({ tickets: [ticket("A-1")] });
+    client.transition = async () => { throw new Error("no such step"); };
+    const r = await syncOnce({ tasks: [task("A-1", { active: true })], client, now: NOW });
+    expect(r.failed).toHaveLength(1);
+    expect(client.tickets[0]!.status).toBe("todo");
+  });
+});

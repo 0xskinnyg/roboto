@@ -52,7 +52,9 @@ describe("planSync", () => {
   it("transitions: [x] to Done, [!] to Blocked, the active task to In Progress, and back to To Do", () => {
     const tasks = [task("A-1", { status: "done" }), task("A-2", { status: "human" }), task("A-3", { active: true }), task("A-4")];
     const tickets = [ticket("A-1"), ticket("A-2"), ticket("A-3"), ticket("A-4", { status: "in_progress" })];
-    expect(planSync({ tasks, tickets, now: NOW })).toEqual([
+    const actions = planSync({ tasks, tickets, now: NOW });
+    expect(actions[0]).toMatchObject({ type: "update", ticket: "P-A-2", description: expect.stringContaining("How to unblock:") });
+    expect(actions.filter((a) => a.type === "transition")).toEqual([
       { type: "transition", ticket: "P-A-1", to: "done" },
       { type: "transition", ticket: "P-A-2", to: "blocked" },
       { type: "transition", ticket: "P-A-3", to: "in_progress" },

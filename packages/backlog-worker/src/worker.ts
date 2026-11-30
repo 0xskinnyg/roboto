@@ -11,6 +11,10 @@ export interface WorkerDeps {
   now: () => Date;
   /** Adds whole task entries to the end of backlog.md. Without it, Jira tickets are not imported. */
   appendTasks?: (entries: string[]) => Promise<void>;
+  /** The task Roboto is working on right now. Its ticket is moved to In Progress. Read on every pass. */
+  activeTask?: () => string | undefined;
+  /** How a person unblocks a blocked task, for the ticket description. */
+  unblockHelp?: (taskKey: string) => string | undefined;
   /** Quiet time before a burst of events becomes one sync. Default 300. */
   debounceMs?: number;
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -44,9 +48,10 @@ export function startWorker(deps: WorkerDeps): Worker {
 
   const pass = async (): Promise<void> => {
     try {
-      const tasks = parseTasks(await deps.readFile(deps.backlogPath));
+      const active = deps.activeTask?.();
+      const tasks = parseTasks(await deps.readFile(deps.backlogPath)).map((t) => (active && t.key === active && t.status === "open" ? { ...t, active: true } : t));
       if (!changedSince(last, tasks)) return;
-      const report = await syncOnce({ tasks, client: deps.client, now: deps.now(), appendTasks: deps.appendTasks });
+      const report = await syncOnce({ tasks, client: deps.client, now: deps.now(), appendTasks: deps.appendTasks, unblockHelp: deps.unblockHelp });
       if (report.failed.length === 0) last = signature(tasks);
       deps.onSync?.(report);
     } catch (e) {

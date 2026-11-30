@@ -48,7 +48,25 @@ export function stateOf(task: BacklogTask): JiraState {
 
 const norm = (s: string): string => s.replace(/\s+/g, " ").trim();
 
+/** What a person does to unblock a task, when nothing more specific is known. */
+export const DEFAULT_UNBLOCK = "Read the reason above, fix what it names or reword the task in backlog.md, then change `[!]` back to `[ ]`. Roboto picks the task up on its next run.";
+
+/**
+ * The ticket description for a task. A blocked (`[!]`) task gets a generated block after its text: why it is blocked
+ * (the backlog text already holds the last feedback) and how to unblock it. `help` is more specific than the default,
+ * for example the question and options of an open decision. Once the task is unblocked the block is simply not
+ * generated, so the next sync removes it.
+ */
+export function descriptionOf(task: BacklogTask, help?: string): string {
+  const text = norm(task.body);
+  if (task.status !== "human") return text;
+  const why = text || "Roboto stopped on this task and left no further detail.";
+  return `${text ? `${text}\n\n` : ""}Blocked: Roboto cannot go on without a person.${text ? "" : ` ${why}`}\nHow to unblock: ${norm(help ?? "") || DEFAULT_UNBLOCK}`;
+}
+
 export interface PlanInput {
+  /** Unblock instructions by task key, for blocked tasks. */
+  help?: ReadonlyMap<string, string>;
   tasks: readonly BacklogTask[];
   tickets: readonly Ticket[];
   /** Unused by the rules today; callers pass it so the plan stays free of the clock. */
@@ -68,7 +86,7 @@ export function planSync(input: PlanInput): SyncAction[] {
     if (seen.has(task.key)) continue;
     seen.add(task.key);
     const summary = norm(task.title) || task.key;
-    const description = norm(task.body);
+    const description = descriptionOf(task, input.help?.get(task.key));
     const want = stateOf(task);
     const ticket = byTask.get(task.key);
     if (!ticket) {
@@ -77,7 +95,7 @@ export function planSync(input: PlanInput): SyncAction[] {
     }
     const changed: { summary?: string; description?: string } = {};
     if (norm(ticket.summary) !== summary) changed.summary = summary;
-    if (norm(ticket.description) !== description) changed.description = description;
+    if (norm(ticket.description) !== norm(description)) changed.description = description;
     if (Object.keys(changed).length > 0) actions.push({ type: "update", ticket: ticket.id, ...changed });
     if (ticket.status !== want) actions.push({ type: "transition", ticket: ticket.id, to: want });
   }
