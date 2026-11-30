@@ -130,11 +130,21 @@ export class FileStore {
     appendFileSync(this.file("runs.jsonl"), JSON.stringify(run) + "\n");
   }
 
-  /** Every run, oldest first. */
+  /** Every run, oldest first. Lines that do not parse or are not objects are skipped. */
   runs(): RunEntry[] {
     const f = join(this.dir, "runs.jsonl");
     if (!existsSync(f)) return [];
-    return readFileSync(f, "utf8").split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as RunEntry);
+    const out: RunEntry[] = [];
+    for (const l of readFileSync(f, "utf8").split("\n")) {
+      if (l.trim() === "") continue;
+      try {
+        const v: unknown = JSON.parse(l);
+        if (v && typeof v === "object" && !Array.isArray(v)) out.push(v as RunEntry);
+      } catch {
+        // damaged line: skip
+      }
+    }
+    return out;
   }
 
   /** Earlier runs, newest first. */
