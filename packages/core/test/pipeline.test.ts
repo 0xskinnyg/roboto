@@ -268,6 +268,25 @@ describe("review rounds", () => {
   });
 });
 
+describe("a runner that throws", () => {
+  it("stops the run as sdk_error with the message, records the step, and leaves the backlog unchanged", async () => {
+    const w = world({}, {
+      runner: {
+        // eslint-disable-next-line require-yield
+        async *run(): AsyncGenerator<never, StepResult> {
+          throw new Error("boom");
+        },
+      },
+    });
+    const out = stopped(await runOnce(w.deps));
+    expect(out.code).toBe("sdk_error");
+    expect(out.message).toContain("boom");
+    expect(w.events.at(-1)).toMatchObject({ type: "step.finished", result: { outcome: "error_during_execution", errors: ["boom"] } });
+    expect(w.records[0]?.result).toMatchObject({ outcome: "error_during_execution", errors: ["boom"] });
+    expect(w.backlog.text).toBe(BACKLOG);
+  });
+});
+
 describe("the sign-in's usage window", () => {
   it("is told apart from an answer: any role's reply that says so stops the run as sdk_error with that sentence", async () => {
     const LIMIT = { text: "You've hit your 5-hour limit · resets 12:40am (America/Sao_Paulo)" };

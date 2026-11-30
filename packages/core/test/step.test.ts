@@ -37,6 +37,8 @@ describe("executeStep", () => {
     const result = await executeStep(req(), d);
     expect(result).toMatchObject({ outcome: "error_during_execution", costUsd: 0, errors: ["network down"] });
     expect(events.at(-1)?.type).toBe("step.finished");
+    expect(events.at(-1)).toMatchObject({ type: "step.finished", result: { outcome: "error_during_execution", errors: ["network down"] } });
+    expect(stopCodeFor(result.outcome)).toBe("sdk_error");
   });
 
   it("stops when aborted", async () => {
