@@ -258,7 +258,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `checkSegment` recurses only into shells run with `-c`, wrappers and `env -S`. `eval "git push --force"` and `bash <<< "git push -f"` are not inspected, because `eval` is not in `WRAPPERS`. Run `checkBashCommand('eval "git push -f"', cwd)` to confirm.
   Change: treat `eval` as a command whose joined arguments are checked as a new command line. Deny here-string (`<<<`) input to a shell if it contains a denied command.
   Done when: tests in `bash-guard.test.ts` deny both forms, a harmless `eval "echo hi"` still passes, and `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-23 Test `SdkRunner.run` with a fake `query` (abort, thrown error, missing result)
+- [x] IMP-23 Test `SdkRunner.run` with a fake `query` (abort, thrown error, missing result)
   Evidence: `packages/sdk-runner/src/index.ts` (`SdkRunner.run`) loads `query` with a dynamic import, so its `catch`, `finally` and "the SDK ended without a result" branches have no test. Real runs ended in `sdk_error` (KAN-53), so these branches matter.
   Change: let the constructor take an optional `queryFn` that defaults to the dynamic import. Production behavior stays the same.
   Add tests in `packages/sdk-runner/test/runner.test.ts` for four cases:
