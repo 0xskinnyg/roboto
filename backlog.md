@@ -258,3 +258,25 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `checkSegment` recurses only into shells run with `-c`, wrappers and `env -S`. `eval "git push --force"` and `bash <<< "git push -f"` are not inspected, because `eval` is not in `WRAPPERS`. Run `checkBashCommand('eval "git push -f"', cwd)` to confirm.
   Change: treat `eval` as a command whose joined arguments are checked as a new command line. Deny here-string (`<<<`) input to a shell if it contains a denied command.
   Done when: tests in `bash-guard.test.ts` deny both forms, a harmless `eval "echo hi"` still passes, and `pnpm typecheck && pnpm test` passes.
+- [ ] IMP-23 Test `SdkRunner.run` with a fake `query` (abort, thrown error, missing result)
+  Evidence: `packages/sdk-runner/src/index.ts` (`SdkRunner.run`) loads `query` with a dynamic import, so its `catch`, `finally` and "the SDK ended without a result" branches have no test. Real runs ended in `sdk_error` (KAN-53), so these branches matter.
+  Change: let the constructor take an optional `queryFn` that defaults to the dynamic import. Production behavior stays the same.
+  Add tests in `packages/sdk-runner/test/runner.test.ts` for four cases:
+  - A `result` message returns `resultFrom`.
+  - A stream that ends with no result returns `error_during_execution`.
+  - A stream that throws while the signal is aborted returns `aborted`.
+  - A stream that throws with no abort rethrows the error, and the abort listener is removed in both cases.
+  Done when `pnpm typecheck && pnpm test` pass.
+- [ ] IMP-24 Check that a runner that throws becomes `error_during_execution` with the message, and that the stop is recorded (after: IMP-23)
+  Evidence: `packages/core/src/step.ts` line 108 says a throwing runner is reported as `error_during_execution`, and `stopCodeFor` maps that to `sdk_error`. I found no test that proves the full chain.
+  Check `packages/core/test/step.test.ts` first. If the case is missing, add a test with a fake runner that throws.
+  The test must show three things:
+  - The step result is `error_during_execution`, and it carries the error message.
+  - The `step.finished` event is recorded.
+  - `runPipeline` ends with a `sdk_error` stop and an unchanged backlog.
+  Done when the new test passes. If the chain is already covered, add only the missing assertion.
+- [ ] IMP-25 Test that the pipeline stops with `dirty_tree` and leaves the tree and backlog untouched
+  Evidence: `packages/core/src/pipeline.ts` line 137 returns `dirty_tree` when `ready` fails. Recent runs stopped with `dirty_tree` (2026-11-29), and the stop message does not tell the owner what to do.
+  Add a pipeline test with a fake git that reports not-ready, and assert three things: the stop code is `dirty_tree`, no worktree is created, and no agent is called.
+  Make the `ready` reason (in `apps/cli/src/git.ts`) name the dirty files or the current branch and the base branch, if it does not already. Add a test for that text.
+  Done when `pnpm typecheck && pnpm test` pass.
