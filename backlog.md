@@ -292,7 +292,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: README says commands were added over many tasks (`up`, `down`, `decide`, `jira`, `mcp serve`, `dream`, `self`, `discord`). `apps/cli/src/main.ts` and `commands.ts` are the real list, and the table is written by hand.
   Change: add a test in `apps/cli/test/cli.test.ts`. It reads the command names from the CLI's help or command list and reads `README.md`. It fails and names each command that README does not mention as `roboto <name>`. Then fix README for each missing command with one line that says what it does. Do not touch `SPEC.md` or `docs/DECISIONS.md`.
   Done when the test passes and `pnpm typecheck && pnpm test && pnpm build` pass.
-- [x] IMP-29 Test the scope-guard glob rules beyond the basic cases
+- [ ] IMP-29 Test the scope-guard glob rules beyond the basic cases
   Evidence: `packages/core/src/glob.ts` decides which files the executor may not touch (`ALWAYS_PROTECTED`, `protected_globs`, the role write scope). `packages/core/test/backlog.test.ts` only covers a handful of patterns, with no `?`, no `**` in the middle of a pattern, and no regex-special characters.
   Add a `packages/core/test/glob.test.ts` that checks `a/**/b.ts` (matches `a/b.ts`, `a/x/y/b.ts`, not `ab.ts`), `?` (one character, never `/`), `*` not crossing `/`, `.roboto/**` and `roboto.toml` (the always-protected files), characters such as `+ ( ) [ ] $ ^ |` in a path treated literally, and a leading `./` ignored. If a case shows a real defect, fix `glob.ts` in the same change. Done when `pnpm typecheck && pnpm test` passes.
 - [ ] IMP-30 Make the `--version` start-up test explain its failures (after: IMP-29)
