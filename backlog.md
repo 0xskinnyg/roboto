@@ -280,7 +280,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Add a pipeline test with a fake git that reports not-ready, and assert three things: the stop code is `dirty_tree`, no worktree is created, and no agent is called.
   Make the `ready` reason (in `apps/cli/src/git.ts`) name the dirty files or the current branch and the base branch, if it does not already. Add a test for that text.
   Done when `pnpm typecheck && pnpm test` pass.
-- [ ] IMP-26 `roboto watch` must ignore event lines that are not objects with a string `type`
+- [x] IMP-26 `roboto watch` must ignore event lines that are not objects with a string `type`
   Evidence: `inputs` in `apps/cli/src/watch.ts:65-73` only guards against a parse error. A line such as `42`, `"x"`, `[]` or `{}` parses fine and is passed on as an event with no `type`. `roboto logs` (`logs.ts:19-26`) already filters these lines, so the two commands disagree.
   Change: accept a line only when it is a plain object with a string `type`. Treat `activity` lines as before. Drop everything else.
   Test in `apps/cli/test/watch.test.ts`: an `events.jsonl` with `42`, `null`, `[]`, `{}`, a truncated line and two valid events. `--once` and `--plain` exit 0 and show only the two valid events. Done when `pnpm typecheck && pnpm test` passes.
