@@ -18,6 +18,13 @@ describe("checkBashCommand", () => {
     for (const c of ["git push --mirror", "git push origin --mirror", "git push --prune origin", "git push --prune=x origin", "git push origin --delete=main", "git push origin --delete=refs/heads/master", "git push origin -d main", "git push origin --delete refs/heads/main", "git push origin :refs/heads/main", "git -C dir push --mirror"]) denied(c);
     for (const c of ["git push origin feature", "git push -u origin feature", "git push origin --delete feature-x", "git push origin --delete=feature-x", "git push origin -d feature-x"]) allowed(c);
   });
+  it("sees the subcommand behind git global options that take a separate value", () => {
+    for (const opt of ["-C d", "-c a=b", "--git-dir .git", "--work-tree x", "--namespace n", "--exec-path p", "--config-env a=B", "--git-dir=.git", "--work-tree=x", "--namespace=n", "--exec-path=p", "--config-env=a=B"]) {
+      for (const tail of ["push --force", "push origin :main", "config user.name x"]) denied(`git ${opt} ${tail}`);
+    }
+    denied("git --git-dir .git -C d --namespace n push -f");
+    for (const c of ["git --git-dir .git status", "git --work-tree x push origin feature", "git --namespace n push origin :feature", "git --git-dir=.git status"]) allowed(c);
+  });
   it("denies rm -rf outside the working directory", () => {
     for (const c of ["rm -rf /", "rm -rf ~/x", "rm -fr ../x", "rm -r -f /tmp/x", "rm -rf $HOME/x", "rm -rf sub/../../x", "rm -rf /repo/.. "]) denied(c);
     for (const c of ["rm -rf node_modules", "rm -rf ./dist", "rm -rf /repo/dist", "rm file", "rm -r /tmp/x", "rm -f ../x"]) allowed(c);

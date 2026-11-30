@@ -61,10 +61,13 @@ const hasShort = (w: string, letter: string) => /^-[A-Za-z]+$/.test(w) && w.incl
 /** True for a base branch name, bare or as `refs/heads/<name>`. */
 const isBase = (name: string) => BASE_BRANCHES.has(name.replace(/^refs\/heads\//, ""));
 
+/** Git global options that take their value as the next word (`--opt=value` stays one word). */
+const GIT_VALUE_OPTIONS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"]);
+
 function checkGit(args: string[]): string | null {
-  // Skip global options: `git -C dir -c k=v push`.
+  // Skip global options: `git -C dir -c k=v --git-dir .git push`.
   let i = 0;
-  while (i < args.length && isFlag(args[i] as string)) i += args[i] === "-C" || args[i] === "-c" ? 2 : 1;
+  while (i < args.length && isFlag(args[i] as string)) i += GIT_VALUE_OPTIONS.has(args[i] as string) ? 2 : 1;
   const sub = args[i];
   const rest = args.slice(i + 1);
   if (sub === "config") return "git config is not allowed";
