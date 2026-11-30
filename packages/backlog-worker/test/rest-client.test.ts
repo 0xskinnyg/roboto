@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLOCKED_LABEL, JiraRestClient, adfText, toAdf, type HttpFetch } from "../src/rest-client.js";
+import { BLOCKED_LABEL, JiraError, JiraRestClient, adfText, toAdf, type HttpFetch } from "../src/rest-client.js";
 import { syncOnce } from "../src/sync.js";
 import type { BacklogTask } from "../src/plan.js";
 
@@ -192,6 +192,37 @@ describe("jira rest client", () => {
     const err = await new JiraRestClient({ site: "acme.atlassian.net", email: "a@b.c", token: TOKEN, project: "ROB", fetch: down }).listTickets().then(() => "", (e: Error) => e.message);
     expect(err).toContain("could not reach");
     expect(err).not.toContain(TOKEN);
+  });
+
+  describe("odd Jira answers", () => {
+    const reply = (status: number, text: string): HttpFetch => async () => ({ ok: status >= 200 && status < 300, status, text: async () => text, json: async () => { throw new SyntaxError("no json"); } });
+    const odd = (f: HttpFetch) => new JiraRestClient({ site: "acme.atlassian.net", email: "me@acme.com", token: TOKEN, project: "ROB", fetch: f });
+    const failure = (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e as Error);
+
+    it("an empty 204 body is no content, not an error", async () => {
+      await expect(odd(reply(204, "")).updateTicket("ROB-1", { summary: "x" })).resolves.toBeUndefined();
+    });
+
+    it("a 200 with an HTML login page gives a clear JiraError, not a SyntaxError", async () => {
+      const e = await failure(odd(reply(200, "<html><body>Log in to continue</body></html>")).whoami());
+      expect(e).toBeInstanceOf(JiraError);
+      expect(e).not.toBeInstanceOf(SyntaxError);
+      expect(e!.message).toContain("not with JSON");
+      expect(e!.message).not.toContain("<html>");
+      expect(e!.message).not.toContain(TOKEN);
+    });
+
+    it("a 401 tells the owner the email and token are not accepted", async () => {
+      const e = await failure(odd(reply(401, "<html>Unauthorized</html>")).whoami());
+      expect(e).toBeInstanceOf(JiraError);
+      expect(e!.message).toContain("email and API token");
+    });
+
+    it("a 429 says Jira is rate limiting", async () => {
+      const e = await failure(odd(reply(429, "")).listTickets());
+      expect(e).toBeInstanceOf(JiraError);
+      expect(e!.message).toContain("rate limited");
+    });
   });
 
   it("replaces labels and adds a comment", async () => {
