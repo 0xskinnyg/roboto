@@ -318,7 +318,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Change both functions to return `{ ok: false, reason: "budget_day" }` when `spentTodayUsd` or `othersSpentTodayUsd` is not finite, or when `capUsd` is `NaN` or `-Infinity`. `capUsd = +Infinity` stays "no cap" and returns ok. A negative spend counts as 0. `stepCap` returns 0 for a `NaN` input.
   Add tests in `packages/core/test/core.test.ts` for each case: a `NaN` spend, a `NaN` cap, a `-Infinity` cap, an `Infinity` spend, a negative spend, and a `+Infinity` cap that must return ok.
   Done when `pnpm typecheck && pnpm test` passes and the new tests fail on the old code. The old branch `roboto/imp-31-budget-checks-must-stop-on-a-spend-or-ca-11302349` already holds most of this and can be used as a reference.
-- [ ] IMP-34 Write `docs/OWNER_CHECKS.md` with the steps only the owner can do
+- [x] IMP-34 Write `docs/OWNER_CHECKS.md` with the steps only the owner can do
   Evidence: M2 and S11 were dropped because they need things Roboto may not change (`agents/`, `roboto.toml`). KAN-72 waits for confirmed model ids. `docs/OWNER_CHECKS.md` does not exist yet.
   Create `docs/OWNER_CHECKS.md` with one section per step. Give the exact edit or command and say which backlog item it closes:
   1. Vercel (M2): add this paragraph to `agents/executor.md` before "End with a report": run `npx vercel@latest docs search|inspect` and `kb search|inspect` before changing CI/CD or deploy config, and run no other Vercel command because Roboto does the deploys. Then ask Roboto to add the allowed-commands note to `docs/`.
