@@ -1,6 +1,6 @@
 import type { AgentSpec, StopCode } from "@roboto/shared";
 import { usageLimitText } from "./limit.js";
-import { findTask, parseBacklog, ready, setStatus, type Task } from "./backlog.js";
+import { duplicateKeys, findTask, parseBacklog, ready, setStatus, type Task } from "./backlog.js";
 import { MAX_PLAN_TASKS, applyDrops, parsePlan, planPrompt, renderPlan, type PlanContext } from "./plan.js";
 import { checkBudgets, dayKey } from "./budget.js";
 import { matchesAny } from "./glob.js";
@@ -176,6 +176,8 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
   let backlogText = backlog.read();
   let tasks = parseBacklog(backlogText);
   let candidates = ready(tasks);
+  const repeated = duplicateKeys(tasks);
+  if (repeated.length) log(`backlog.md repeats ${repeated.length > 1 ? "task keys" : "task key"} ${repeated.join(", ")}: only the first copy of each is used`);
 
   // 1b. Nothing is ready: plan, instead of waiting for a person. A task that is open but waits behind a [!] one is not ready either.
   // Once per run, and not again at an unchanged commit. With improving on, the planner also settles [!] tasks it can (TRIAGE in plan.ts).

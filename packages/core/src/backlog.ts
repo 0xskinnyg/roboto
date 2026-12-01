@@ -42,10 +42,26 @@ export function parseBacklog(text: string): Task[] {
   return tasks;
 }
 
-/** Open tasks whose dependencies are all done, in file order. */
+/** Open tasks whose dependencies are all done, in file order. A task whose key appeared earlier in the file is skipped. */
 export function ready(tasks: readonly Task[]): Task[] {
   const done = new Set(tasks.filter((t) => t.status === "done").map((t) => t.key));
-  return tasks.filter((t) => t.status === "open" && t.deps.every((d) => done.has(d)));
+  const seen = new Set<string>();
+  return tasks.filter((t) => {
+    const repeat = seen.has(t.key);
+    seen.add(t.key);
+    return !repeat && t.status === "open" && t.deps.every((d) => done.has(d));
+  });
+}
+
+/** Keys that appear more than once, each listed once, in the order of their first repeat. Pure. */
+export function duplicateKeys(tasks: readonly Task[]): string[] {
+  const seen = new Set<string>();
+  const dups = new Set<string>();
+  for (const t of tasks) {
+    if (seen.has(t.key)) dups.add(t.key);
+    seen.add(t.key);
+  }
+  return [...dups];
 }
 
 export class BacklogError extends Error {
