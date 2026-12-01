@@ -1,6 +1,6 @@
 import type { JiraState } from "./plan.js";
 import type { JiraClient, NewTicket } from "./jira-client.js";
-import { WORKER_LABEL, type Ticket } from "./plan.js";
+import { WORKER_LABEL, fitSummary, type Ticket } from "./plan.js";
 
 export type HttpFetch = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; text(): Promise<string>; json(): Promise<unknown> }>;
 
@@ -59,7 +59,7 @@ interface RawTransition {
   to?: { name?: string; statusCategory?: { key?: string } };
 }
 
-const summaryOf = (s: string): string => (s.length > 250 ? `${s.slice(0, 249).trimEnd()}…` : s);
+const summaryOf = fitSummary;
 
 /** Jira Cloud over its REST API (v3), with an email and an API token. Works on every Jira plan, free included. */
 export class JiraRestClient implements JiraClient {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { goalOf, nextImproveKey, parsePlan, planPrompt, renderPlan, parseBacklog, type Task } from "../src/index.js";
+import { applyDrops, goalOf, nextImproveKey, parsePlan, planPrompt, ready, renderPlan, parseBacklog, type Task } from "../src/index.js";
 
 const existing = (text: string): Task[] => parseBacklog(text);
 const GOOD = `GOAL: A working CLI with tests.
@@ -22,7 +22,7 @@ describe("parsePlan", () => {
     expect(parsePlan("Here is the plan:\n```\n" + GOOD + "\n```", []).ok).toBe(true);
   });
   it("reads DONE as nothing left to do", () => {
-    expect(parsePlan("DONE: the README is fully implemented.", [])).toEqual({ ok: true, done: true, why: "the README is fully implemented." });
+    expect(parsePlan("DONE: the README is fully implemented.", [])).toEqual({ ok: true, done: true, why: "the README is fully implemented.", drops: [] });
   });
   it("refuses an answer with no goal, no tasks, or an empty goal", () => {
     expect(parsePlan("- [ ] P1 Do it", [])).toMatchObject({ ok: false, error: expect.stringContaining("no GOAL") });
@@ -121,5 +121,31 @@ describe("keep improving", () => {
   });
   it("is silent about all this when not improving", () => {
     expect(planPrompt(ctx)).not.toContain("KEEP IMPROVING");
+  });
+});
+
+describe("DROP: settling tasks that wait for a person", () => {
+  const existing = parseBacklog("- [!] H1 Stuck\n- [ ] T1 Open\n- [x] D1 Done\n");
+  it("reads drops before DONE, and before a plan", () => {
+    expect(parsePlan("DROP: H1 - only a manual check was left\nDONE: nothing more", existing)).toEqual({ ok: true, done: true, why: "nothing more", drops: [{ key: "H1", why: "only a manual check was left" }] });
+    const p = parsePlan("DROP: H1 \u2014 wrong spec\nGOAL: g\n- [ ] IMP-1 New", existing);
+    expect(p).toMatchObject({ ok: true, done: false, drops: [{ key: "H1", why: "wrong spec" }] });
+  });
+  it("a drop alone, with no plan, is accepted", () => {
+    expect(parsePlan("DROP: H1 - gone", existing)).toMatchObject({ ok: true, done: true, drops: [{ key: "H1" }] });
+  });
+  it("refuses a drop of a task that is open, done or unknown, or has no reason", () => {
+    for (const bad of ["DROP: T1 - x", "DROP: D1 - x", "DROP: Z9 - x", "DROP: H1"]) expect(parsePlan(`${bad}\nDONE: x`, existing).ok, bad).toBe(false);
+  });
+  it("applyDrops closes the task and writes why under it, so what waited for it can run", () => {
+    const text = applyDrops("- [!] H1 Stuck\n- [ ] T1 After (after: H1)\n", [{ key: "H1", why: "replaced" }]);
+    expect(text).toContain("- [x] H1 Stuck\n  Roboto: settled by the audit without a person: replaced");
+    expect(ready(parseBacklog(text)).map((t) => t.key)).toEqual(["T1"]);
+  });
+  it("the planner is told to settle [!] tasks only when there are some, and only when improving", () => {
+    const base = { readme: "", tree: [], commits: [], checks: [] };
+    expect(planPrompt({ ...base, improve: true, backlog: "- [!] H1 x\n" })).toContain("TRIAGE");
+    expect(planPrompt({ ...base, improve: true, backlog: "- [x] H1 x\n" })).not.toContain("TRIAGE");
+    expect(planPrompt({ ...base, improve: false, backlog: "- [!] H1 x\n" })).not.toContain("TRIAGE");
   });
 });

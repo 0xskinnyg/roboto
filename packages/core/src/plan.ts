@@ -1,4 +1,4 @@
-import { parseBacklog, type Task } from "./backlog.js";
+import { parseBacklog, setStatus, type Task } from "./backlog.js";
 import { clip } from "./step.js";
 
 export const MAX_PLAN_TASKS = 8;
@@ -7,10 +7,18 @@ const MAX_TITLE = 120;
 const MAX_BODY = 1500;
 const MAX_GOAL = 400;
 
+/** A task waiting for a person ([!]) that the planner settles: it is closed, with the reason, and whatever replaces it is planned as new tasks. */
+export interface Drop {
+  key: string;
+  why: string;
+}
+
 export type Plan =
-  | { ok: true; done: false; goal: string; tasks: Task[] }
-  | { ok: true; done: true; why: string }
+  | { ok: true; done: false; goal: string; tasks: Task[]; drops: Drop[] }
+  | { ok: true; done: true; why: string; drops: Drop[] }
   | { ok: false; error: string };
+
+const DROP_LINE = /^[ \t]*DROP:[ \t]*([A-Za-z][\w.-]{0,15})[ \t]*(?:[-\u2013\u2014:][ \t]*)?(.*)$/gim;
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -21,16 +29,26 @@ const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
  */
 export function parsePlan(answer: string, existing: readonly Task[], maxTasks = MAX_PLAN_TASKS): Plan {
   const text = answer.replace(/^\s*```[a-z]*\s*$/gim, "");
+  // DROP lines settle tasks that wait for a person. Only a [!] task can be dropped: never one that is open, being built or done.
+  const drops: Drop[] = [];
+  for (const m of text.matchAll(DROP_LINE)) {
+    const key = m[1]!;
+    const t = existing.find((x) => x.key === key);
+    const why = oneLine(m[2] ?? "");
+    if (!t || t.status !== "human") return { ok: false, error: `DROP ${key}: that is not a task waiting for a person ([!])` };
+    if (!why) return { ok: false, error: `DROP ${key} has no reason` };
+    if (!drops.some((d) => d.key === key)) drops.push({ key, why });
+  }
   const done = /^\s*DONE:\s*([\s\S]*?)\s*$/im.exec(text);
   const goalAt = /^\s*GOAL:/im.exec(text);
-  if (done && (!goalAt || done.index < goalAt.index)) return { ok: true, done: true, why: oneLine(done[1]!) || "nothing left to do" };
-  if (!goalAt) return { ok: false, error: "the planner's answer has no GOAL line" };
+  if (done && (!goalAt || done.index < goalAt.index)) return { ok: true, done: true, why: oneLine(done[1]!.replace(DROP_LINE, "")) || "nothing left to do", drops };
+  if (!goalAt) return drops.length ? { ok: true, done: true, why: `settled ${drops.map((d) => d.key).join(", ")}`, drops } : { ok: false, error: "the planner's answer has no GOAL line" };
 
   const after = text.slice(goalAt.index);
   const firstTask = /^- \[[ xX!]\] /m.exec(after);
   const goal = oneLine(after.slice(0, firstTask ? firstTask.index : undefined).replace(/^\s*GOAL:\s*/i, ""));
   if (!goal) return { ok: false, error: "the GOAL line is empty" };
-  if (!firstTask) return { ok: false, error: "the plan has a goal but no tasks" };
+  if (!firstTask) return drops.length ? { ok: true, done: true, why: `settled ${drops.map((d) => d.key).join(", ")}`, drops } : { ok: false, error: "the plan has a goal but no tasks" };
 
   const tasks = parseBacklog(after.slice(firstTask.index));
   if (tasks.length === 0) return { ok: false, error: "the plan has no tasks in the backlog format" };
@@ -48,7 +66,12 @@ export function parsePlan(answer: string, existing: readonly Task[], maxTasks = 
     taken.add(t.key);
     earlier.add(t.key);
   }
-  return { ok: true, done: false, goal: clip(goal, MAX_GOAL), tasks };
+  return { ok: true, done: false, goal: clip(goal, MAX_GOAL), tasks, drops };
+}
+
+/** The backlog with each dropped task closed, and why written under it. A task that depended on it is free to run. */
+export function applyDrops(backlog: string, drops: readonly Drop[]): string {
+  return drops.reduce((text, d) => setStatus(text, d.key, "done", `settled by the audit without a person: ${d.why}`), backlog);
 }
 
 const GOAL_LINE = /^>\s*Goal:\s*(.+)$/im;
@@ -87,6 +110,8 @@ export interface PlanContext {
   improve?: boolean;
   /** What went wrong lately (stops, failed runs), newest first, for the audit to look into. */
   signals?: readonly string[];
+  /** The dispatcher found tasks it cannot take on and asked a person; this is what it asked. The planner settles them if it can. */
+  triage?: string;
 }
 
 /** The next free `IMP-n` task id: improvement tasks are numbered on from the highest one the backlog has. */
@@ -116,13 +141,28 @@ const IMPROVE = (c: PlanContext) =>
     c.signals?.length ? `\nRecent problems:\n${c.signals.slice(0, 12).map((x) => `- ${clip(x, 200)}`).join("\n")}` : "",
   ].join("\n");
 
+/** Tasks marked [!] wait for a person, who is not always there. The planner settles what it can, so the loop never sits idle behind them. */
+const TRIAGE = (c: PlanContext) =>
+  [
+    "",
+    "TRIAGE. Tasks marked [!] wait for a person, and a person is not always there. Settle them yourself where you can, so work never stops behind them.",
+    "For each [!] task read the notes under it (\"Roboto: ...\") and the code, then choose:",
+    "- Its spec was wrong, conflicted with the code, or was too big for one reviewable change: DROP it and add smaller, correct tasks that replace it (say in the new task what was wrong).",
+    "- All that is left is a manual check in a browser, a deploy, an account, a setting or a secret that only the owner can do: DROP it, and add one task (if docs/OWNER_CHECKS.md does not already cover it) that writes every such step, with exact commands and what each closes, into docs/OWNER_CHECKS.md. Anything that CAN be checked by a test or a script is a task to build, not a manual check.",
+    "- It needs a real decision only the owner can make (money, accounts, taste, security): leave it, and make sure its note says what the decision is.",
+    "Write each DROP on its own line, before GOAL or DONE: `DROP: KEY - the reason in one line`. Only a [!] task can be dropped.",
+    "A task that waits (after:) for a [!] task is stuck too: settle the [!] task, or plan around it.",
+    c.triage ? `\nThe dispatcher found nothing it could start, and asked: ${clip(c.triage, 900)}` : "",
+  ].join("\n");
+
 export function planPrompt(c: PlanContext): string {
   const max = c.maxTasks ?? MAX_PLAN_TASKS;
   const goal = goalOf(c.backlog);
   return [
-    "Plan the next tasks for this repository. There is no open task.",
+    "Plan the next tasks for this repository. No task is ready to start.",
     `Plan at most ${max} tasks.`,
     c.improve ? IMPROVE(c) : "",
+    c.improve && /^- \[!\] /m.test(c.backlog) ? TRIAGE(c) : "",
     c.request ? `\nThe person asked for: ${clip(c.request, 1_000)}\nThe goal comes from this request.` : "",
     goal ? `\nThe backlog already states the goal. Keep it: ${goal}` : "",
     c.checks.length ? `\nThe project's checks are: ${c.checks.join(" && ")}` : "\nThe project defines no checks. Plan the first task so that it can be built and tested, and says how.",
@@ -137,6 +177,6 @@ export function planPrompt(c: PlanContext): string {
     "```",
     clip(c.readme || "(no README)", 8_000),
     "```",
-    c.backlog.trim() ? `\nThe backlog so far (all tasks are done or need a person):\n\`\`\`\n${clip(c.backlog, 6_000)}\n\`\`\`` : "\nThere is no backlog yet.",
+    c.backlog.trim() ? `\nThe backlog so far (no task in it is ready to start: they are done, need a person, or wait for one):\n\`\`\`\n${clip(c.backlog, 6_000)}\n\`\`\`` : "\nThere is no backlog yet.",
   ].join("\n");
 }

@@ -1,7 +1,7 @@
 import type { AgentSpec, StopCode } from "@roboto/shared";
 import { usageLimitText } from "./limit.js";
 import { findTask, parseBacklog, ready, setStatus, type Task } from "./backlog.js";
-import { MAX_PLAN_TASKS, parsePlan, planPrompt, renderPlan, type PlanContext } from "./plan.js";
+import { MAX_PLAN_TASKS, applyDrops, parsePlan, planPrompt, renderPlan, type PlanContext } from "./plan.js";
 import { checkBudgets, dayKey } from "./budget.js";
 import { matchesAny } from "./glob.js";
 import { dispatchPrompt, executePrompt, parseDispatch, parseVerdict, reviewPrompt, slug } from "./prompts.js";
@@ -170,39 +170,52 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
   let tasks = parseBacklog(backlogText);
   let candidates = ready(tasks);
 
-  // 1b. Nothing open: plan, instead of waiting for a person. Once per run, and not again at an unchanged commit.
-  if (candidates.length === 0 && !tasks.some((t) => t.status === "open") && deps.specs.planner && deps.repoContext) {
+  // 1b. Nothing is ready: plan, instead of waiting for a person. A task that is open but waits behind a [!] one is not ready either.
+  // Once per run, and not again at an unchanged commit. With improving on, the planner also settles [!] tasks it can (TRIAGE in plan.ts).
+  const improve = cfg.improve === true;
+  /**
+   * One planner step: audit or triage, then apply what it answered. "stop" is an outcome to return, "changed" says the backlog moved,
+   * "nothing" says the planner found nothing to do. Never throws away the dispatcher's question when it changed nothing.
+   */
+  const planRound = async (triage?: string): Promise<{ stop: RunOutcome } | { changed: boolean; why: string }> => {
     const head = (await git.head?.()) ?? "";
     const last = deps.plans?.last();
-    const improve = cfg.improve === true;
     const everyMs = cfg.improveEveryMs ?? 30 * 60_000;
-    // Without improving, an empty backlog is planned once per commit. When improving, an audit that found nothing waits a while instead.
+    // Without improving, an empty backlog is planned once per commit. When improving, a round that found nothing waits a while instead.
     const quiet = improve
       ? Boolean(last?.done && last.at && deps.now().getTime() - Date.parse(last.at) < everyMs)
       : Boolean(last?.done && head && last.head === head);
-    if (improve && quiet) return { kind: "idle", reason: "audited the project and found nothing worth changing; it looks again later" };
-    if (!quiet) {
-      log(improve ? "no open task: auditing the project for what to improve" : "no open task: planning");
-      const planner = deps.specs.planner;
-      const max = cfg.maxPlanTasks ?? MAX_PLAN_TASKS;
-      const p = await stepAs("planner", planner, planPrompt({ ...deps.repoContext(), request: deps.request?.(), checks: cfg.checks, backlog: backlogText, maxTasks: max, improve, ...(improve ? { signals: deps.signals?.() ?? [] } : {}) }), cfg.cwd ?? ".");
-      if (p.blocked) return stop("budget_day", "");
-      const pFail = failed(p.result, "planner");
-      if (pFail) return pFail;
-      const plan = parsePlan(p.result.text ?? "", tasks, max);
-      if (!plan.ok) return stop("bad_plan", plan.error);
-      if (plan.done) {
-        deps.plans?.save({ head, done: true, at: deps.now().toISOString() });
-        return { kind: "idle", reason: improve ? `the audit found nothing worth changing: ${plan.why}` : `the planner found nothing left to do: ${plan.why}` };
-      }
-      backlog.write(renderPlan(backlogText, plan));
-      await git.commitFiles([backlog.path], `chore(backlog): ${improve ? "audit adds" : "plan"} ${plan.tasks.map((t) => t.key).join(", ")}`);
-      deps.plans?.save({ head, done: false, at: deps.now().toISOString() });
-      log(`${improve ? "audit found" : "planned"} ${plan.tasks.length} task${plan.tasks.length > 1 ? "s" : ""} toward: ${plan.goal}`);
-      backlogText = backlog.read();
-      tasks = parseBacklog(backlogText);
-      candidates = ready(tasks);
+    if (quiet) return { changed: false, why: improve ? "audited the project and found nothing worth changing; it looks again later" : "" };
+    log(triage ? "nothing it can start: settling the tasks that wait for a person" : improve ? "no ready task: auditing the project for what to improve" : "no open task: planning");
+    const max = cfg.maxPlanTasks ?? MAX_PLAN_TASKS;
+    const p = await stepAs("planner", deps.specs.planner!, planPrompt({ ...deps.repoContext!(), request: deps.request?.(), checks: cfg.checks, backlog: backlogText, maxTasks: max, improve, ...(triage ? { triage } : {}), ...(improve ? { signals: deps.signals?.() ?? [] } : {}) }), cfg.cwd ?? ".");
+    if (p.blocked) return { stop: stop("budget_day", "") };
+    const pFail = failed(p.result, "planner");
+    if (pFail) return { stop: pFail };
+    const plan = parsePlan(p.result.text ?? "", tasks, max);
+    if (!plan.ok) return { stop: stop("bad_plan", plan.error) };
+    const dropped = plan.drops.map((d) => d.key);
+    if (plan.done && dropped.length === 0) {
+      deps.plans?.save({ head, done: true, at: deps.now().toISOString() });
+      return { changed: false, why: improve ? `the audit found nothing worth changing: ${plan.why}` : `the planner found nothing left to do: ${plan.why}` };
     }
+    const settled = applyDrops(backlogText, plan.drops);
+    backlog.write(plan.done ? settled : renderPlan(settled, plan));
+    const added = plan.done ? [] : plan.tasks.map((t) => t.key);
+    await git.commitFiles([backlog.path], `chore(backlog): ${[added.length ? `${improve ? "audit adds" : "plan"} ${added.join(", ")}` : "", dropped.length ? `settle ${dropped.join(", ")}` : ""].filter(Boolean).join("; ")}`);
+    deps.plans?.save({ head, done: false, at: deps.now().toISOString() });
+    if (dropped.length) log(`settled without a person: ${plan.drops.map((d) => `${d.key} (${d.why})`).join("; ")}`);
+    if (added.length && !plan.done) log(`${improve ? "audit found" : "planned"} ${added.length} task${added.length > 1 ? "s" : ""} toward: ${plan.goal}`);
+    backlogText = backlog.read();
+    tasks = parseBacklog(backlogText);
+    candidates = ready(tasks);
+    return { changed: true, why: "" };
+  };
+  const canPlan = Boolean(deps.specs.planner && deps.repoContext);
+  if (candidates.length === 0 && canPlan) {
+    const r = await planRound();
+    if ("stop" in r) return r.stop;
+    if (!r.changed && r.why) return { kind: "idle", reason: r.why };
   }
   if (candidates.length === 0) {
     const waiting = tasks.filter((t) => t.status === "human").length;
@@ -219,7 +232,16 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
   const dispatch = parseDispatch(d.result.text ?? "");
   if (!dispatch) return stop("sdk_error", "The dispatcher did not answer with a TASK line.");
   if (dispatch.kind === "none") return { kind: "idle", reason: `the dispatcher found nothing to do: ${dispatch.why}`.trim() };
-  if (dispatch.kind === "human") return stop("human", dispatch.question);
+  if (dispatch.kind === "human") {
+    // The dispatcher can start nothing and wants a person. Before waiting, let the planner settle what it can: rewrite what was
+    // specified wrongly, split what is too big, and gather what only the owner can do. Only if that changes nothing does a person get asked.
+    if (improve && canPlan) {
+      const r = await planRound(dispatch.question);
+      if ("stop" in r) return r.stop;
+      if (r.changed) return { kind: "idle", reason: "settled the tasks that waited for a person; looking again" };
+    }
+    return stop("human", dispatch.question);
+  }
   const task = findTask(candidates, dispatch.key);
   if (!task) return stop("sdk_error", `The dispatcher chose ${dispatch.key}, which is not one of the ready tasks (${candidates.map((t) => t.key).join(", ")}).`);
   const plan = d.result.text ?? "";

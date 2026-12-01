@@ -359,7 +359,7 @@ describe("tick_seconds = 0", () => {
 describe("an idle Roboto that keeps looking", () => {
   it("says why it is idle once, however many times it looks again", async () => {
     const dir = project("push_after_merge = false\nstep_delay_seconds = 0\ntick_seconds = 0\n");
-    writeFileSync(join(dir, "backlog.md"), "# Backlog\n- [!] H1 Needs a decision\n- [ ] T1 Waits on it (after: H1)\n");
+    writeFileSync(join(dir, "backlog.md"), "# Backlog\n- [x] D1 Already done\n- [!] H1 Needs a decision\n- [ ] T1 Waits on it (after: H1)\n");
     git(dir, "add", "-A");
     git(dir, "commit", "-q", "-m", "chore: blocked");
     const ctl = new AbortController();
@@ -368,7 +368,7 @@ describe("an idle Roboto that keeps looking", () => {
     const sleep = async (m: number) => { ms.push(m); if (ms.length >= 4) ctl.abort(); };
     await runCommand({ dir, once: false, fake: true, now: NOW, signal: ctl.signal, sleep }, s.out);
     expect(ms.length).toBeGreaterThanOrEqual(4); // it did look again, every 5 s
-    expect(s.text().match(/idle: no task is ready/g)).toHaveLength(1);
+    expect(s.text().match(/idle: audited the project and found nothing/g)).toHaveLength(1);
   });
 });
 
@@ -384,5 +384,24 @@ describe("a used-up usage window", () => {
     expect(ms.slice(0, 3)).toEqual([900_000, 900_000, 900_000]);
     expect(s.text()).not.toContain("stall");
     expect(s.text().match(/usage limit reached/g)!.length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("a stall that ends", () => {
+  it("is waited out and then tried again: after the wait the old failures no longer count", async () => {
+    const dir = project("push_after_merge = false\nstep_delay_seconds = 0\ntick_seconds = 0\nstall_runs = 2\nimprove = false\n");
+    const ctl = new AbortController();
+    const s = sink();
+    let t = 0;
+    const clock = () => new Date(Date.parse("2026-11-27T12:00:00Z") + ++t * 1000); // time moves, as it does for real
+    let naps = 0;
+    const sleep = async () => { if (++naps >= 40) ctl.abort(); };
+    const runner = new FakeAgent([{ type: "assistant.text", text: "no task line here" }]); // every dispatch fails: no merge, ever
+    await runCommand({ dir, once: false, fake: false, runner, now: clock, signal: ctl.signal, sleep }, s.out);
+    expect(s.text()).toContain("stall: not giving up");
+    // Without the fix the second stall onwards makes no new attempt: the dispatcher is asked only until the first stall.
+    const stalls = s.text().match(/stall: not giving up/g)!.length;
+    expect(stalls).toBeGreaterThanOrEqual(2);
+    expect(runner.requests.filter((r) => r.role === "dispatcher").length).toBeGreaterThan(2 * stalls - 1);
   });
 });

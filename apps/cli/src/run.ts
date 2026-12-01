@@ -105,8 +105,13 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   clearStop(dir); // a stop asked for before this start is not for this run
   rmWake(dir);
   const store = new FileStore(dir);
-  /** Runs before this start do not count towards a stall: a restart is a fresh chance. */
   const startedAt = opts.now().toISOString();
+  /**
+   * Runs before this moment do not count towards a stall. It is the start, and moves forward each time Roboto has waited out a stall
+   * or a person has sent something (a task, a wake-up): without that a stall could never end inside a running Roboto, because a
+   * stalled Roboto makes no new runs to push the old failures out of the window.
+   */
+  let stallFrom = startedAt;
   const agentDirs = [opts.agentsDir ?? join(dir, STATE_DIR, "agents"), bundledAgentsDir()];
   const loadSpecs = () => ({ dispatcher: loadAgent("dispatcher", agentDirs, cfg.roles), executor: loadAgent("executor", agentDirs, cfg.roles), observer: loadAgent("observer", agentDirs, cfg.roles), planner: loadAgent("planner", agentDirs, cfg.roles) });
   const specs = loadSpecs();
@@ -169,7 +174,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
         return 0;
       }
     },
-    recentRuns: () => stallWindow(store.recentRuns(200), startedAt, cfg.stall_runs),
+    recentRuns: () => stallWindow(store.recentRuns(200), stallFrom, cfg.stall_runs),
     record: ({ role, stepId, result, provider, model }) =>
       store.appendLedger({ at: opts.now().toISOString(), stepId, role, ...(provider ? { provider } : {}), ...(model ? { model } : {}), outcome: result.outcome, costUsd: result.costUsd, ...(result.estimated ? { estimated: true } : {}), ...(result.usage ? { usage: result.usage } : {}) }),
     emit: (e) => {
@@ -249,6 +254,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     for (const key of merged.unknown) out.line(`  inbox: no task ${key} to reopen`);
     if (!merged.added.length && !merged.reopened.length) return;
     backlog.write(merged.text);
+    stallFrom = opts.now().toISOString(); // new work from a person is a fresh chance
     const what = [merged.added.length ? `add ${merged.added.join(", ")} from the inbox` : "", merged.reopened.length ? `reopen ${merged.reopened.join(", ")}` : ""].filter(Boolean).join(" and ");
     await git.commitFiles([cfg.backlog], `chore(backlog): ${what}`);
     out.line(`  inbox: ${what}`);
@@ -398,10 +404,11 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
       } else {
         // Anything else is waited out and tried again, never the end of the loop: the cause (a person's unfinished work, a
         // stalled streak, too many restarts) often clears by itself, and a person can fix it while Roboto waits.
-        const wait = Math.min(3600, 300 * 2 ** Math.min(stuck, 4));
+        const wait = Math.min(1800, 300 * 2 ** Math.min(stuck, 4));
         stuck++;
         out.line(`  ${outcome.code}: not giving up. Looking again in ${Math.round(wait / 60)} min. Roboto keeps running; \`roboto stop\` ends it.`);
         await nap(wait, `${outcome.code}: waiting, then trying again`);
+        if (outcome.code === "stall") stallFrom = opts.now().toISOString(); // the wait is over: the next runs get a fresh count
       }
       if (outcome.kind !== "stopped") stuck = 0;
     }

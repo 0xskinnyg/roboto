@@ -64,6 +64,9 @@ export function descriptionOf(task: BacklogTask, help?: string): string {
   return `${text ? `${text}\n\n` : ""}Blocked: Roboto cannot go on without a person.${text ? "" : ` ${why}`}\nHow to unblock: ${norm(help ?? "") || DEFAULT_UNBLOCK}`;
 }
 
+/** Jira keeps a summary to 255 characters; 250 is used. A longer title is cut the same way on both sides, so it is not "different" on every pass. */
+export const fitSummary = (s: string): string => (s.length > 250 ? `${s.slice(0, 249).trimEnd()}…` : s);
+
 export interface PlanInput {
   /** Unblock instructions by task key, for blocked tasks. */
   help?: ReadonlyMap<string, string>;
@@ -85,7 +88,7 @@ export function planSync(input: PlanInput): SyncAction[] {
   for (const task of input.tasks) {
     if (seen.has(task.key)) continue;
     seen.add(task.key);
-    const summary = norm(task.title) || task.key;
+    const summary = fitSummary(norm(task.title) || task.key);
     const description = descriptionOf(task, input.help?.get(task.key));
     const want = stateOf(task);
     const ticket = byTask.get(task.key);
