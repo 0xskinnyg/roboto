@@ -30,10 +30,24 @@ describe("parsePlan", () => {
     expect(parsePlan("GOAL:\n- [ ] P1 Do it", [])).toMatchObject({ ok: false, error: expect.stringContaining("empty") });
     expect(parsePlan("", []).ok).toBe(false);
   });
-  it("refuses too many tasks", () => {
-    const many = "GOAL: g\n" + Array.from({ length: 9 }, (_, i) => `- [ ] P${i + 1} Task ${i}`).join("\n");
-    expect(parsePlan(many, [])).toMatchObject({ ok: false, error: expect.stringContaining("limit is 8") });
-    expect(parsePlan(many, [], 9).ok).toBe(true);
+  it("keeps the first maxTasks tasks of an oversized plan and drops the rest", () => {
+    const many = "GOAL: g\n" + Array.from({ length: 10 }, (_, i) => `- [ ] P${i + 1} Task ${i}`).join("\n");
+    const p = parsePlan(many, []);
+    if (!p.ok || p.done) throw new Error("expected a plan");
+    expect(p.tasks.map((t) => t.key)).toEqual(["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8"]);
+    const q = parsePlan(many, [], 3);
+    if (!q.ok || q.done) throw new Error("expected a plan");
+    expect(q.tasks.map((t) => t.key)).toEqual(["P1", "P2", "P3"]);
+    expect(parsePlan(many, [], 10)).toMatchObject({ ok: true });
+  });
+  it("a dropped task that waits for an earlier task causes no error", () => {
+    const text = "GOAL: g\n- [ ] P1 A\n- [ ] P2 B (after: P1)\n- [ ] P3 C (after: P1)\n- [ ] P4 D (after: P2)";
+    const p = parsePlan(text, [], 2);
+    if (!p.ok || p.done) throw new Error("expected a plan");
+    expect(p.tasks.map((t) => [t.key, t.deps])).toEqual([["P1", []], ["P2", ["P1"]]]);
+  });
+  it("a broken rule inside the kept tasks still refuses the whole plan", () => {
+    expect(parsePlan("GOAL: g\n- [ ] P1 A\n- [ ] P1 B\n- [ ] P3 C", [], 2)).toMatchObject({ ok: false, error: expect.stringContaining("P1 is already used") });
   });
   it("refuses an id that is taken, in the plan or in the backlog", () => {
     expect(parsePlan("GOAL: g\n- [ ] P1 A\n- [ ] P1 B", [])).toMatchObject({ ok: false, error: expect.stringContaining("P1 is already used") });

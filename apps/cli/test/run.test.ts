@@ -154,7 +154,6 @@ describe("roboto run --once --fake, on a real repository", () => {
     const answers: string[] = [
       "I think you should improve things.", // no goal
       "GOAL: g\n- [ ] T1 Reuses a taken id", // collides with the backlog
-      "GOAL: g\n" + Array.from({ length: 9 }, (_, i) => `- [ ] N${i} Too many`).join("\n"),
       "GOAL: g\n- [ ] N1 Waits for a ghost (after: GHOST)",
     ];
     for (const answer of answers) {
