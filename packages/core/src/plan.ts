@@ -25,6 +25,7 @@ const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 /**
  * Reads the planner's answer (agents/planner.md) and checks it. A plan that breaks a rule is refused whole:
  * the backlog drives an agent that can change and push code, so it is never repaired by guessing.
+ * The one exception is a plan with more than `maxTasks` tasks: the first `maxTasks` are kept and the rest are cut.
  * `existing` are the tasks already in the backlog: new keys may not collide with them, and `after` may name them.
  */
 export function parsePlan(answer: string, existing: readonly Task[], maxTasks = MAX_PLAN_TASKS): Plan {
@@ -50,9 +51,10 @@ export function parsePlan(answer: string, existing: readonly Task[], maxTasks = 
   if (!goal) return { ok: false, error: "the GOAL line is empty" };
   if (!firstTask) return drops.length ? { ok: true, done: true, why: `settled ${drops.map((d) => d.key).join(", ")}`, drops } : { ok: false, error: "the plan has a goal but no tasks" };
 
-  const tasks = parseBacklog(after.slice(firstTask.index));
-  if (tasks.length === 0) return { ok: false, error: "the plan has no tasks in the backlog format" };
-  if (tasks.length > maxTasks) return { ok: false, error: `the plan has ${tasks.length} tasks; the limit is ${maxTasks}` };
+  const all = parseBacklog(after.slice(firstTask.index));
+  if (all.length === 0) return { ok: false, error: "the plan has no tasks in the backlog format" };
+  // Too many tasks: keep the first ones. A task only waits for earlier tasks, so those stay valid without the rest.
+  const tasks = all.slice(0, maxTasks);
 
   const taken = new Set(existing.map((t) => t.key));
   const earlier = new Set(existing.map((t) => t.key));
