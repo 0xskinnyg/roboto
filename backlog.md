@@ -327,7 +327,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Link the file from the README. Do not change `SPEC.md` or `agents/`. Done when `pnpm typecheck && pnpm test` passes and the README link resolves.
 - [x] KAN-77 A `roboto ask` or new ticket on Jira should be moved to the start of the queue right after the last rtask
   Roboto: first piece merged. Still to do: Wiring the Jira import path (packages/backlog-worker, startBacklogSync's default appendTasks) to insertEntries is still undone. The priority marker should be shared with roboto ask. Docs in docs/JIRA.md and the README also need a line about the queue order.
-- [ ] IMP-35 A planner answer with too many tasks keeps the first ones instead of being refused
+- [x] IMP-35 A planner answer with too many tasks keeps the first ones instead of being refused
   Evidence: `parsePlan` in `packages/core/src/plan.ts:55` refuses the whole plan when it has more than `maxTasks` tasks. `pipeline.ts:196` turns that into a `bad_plan` stop. That stop is `autoRestart`, so the next run pays for another planner step. Recent problems show a `bad_plan` stop at 2026-12-01T21:01:58Z.
   Change `parsePlan` to keep the first `maxTasks` tasks and drop the rest, because a task may only depend on earlier tasks, so the first N stay valid. Every other rule (duplicate ids, bad `after`, task marked done) still refuses the whole plan. Add tests to `packages/core/test/plan.test.ts`: a plan with `maxTasks + 2` tasks returns only the first `maxTasks`, and a dropped task's dependency on an earlier task causes no error. Done when `pnpm typecheck && pnpm test` passes and the new tests fail on the old code.
 - [ ] IMP-36 A `bad_plan` stop tells the next planner step what was wrong (after: IMP-35)
