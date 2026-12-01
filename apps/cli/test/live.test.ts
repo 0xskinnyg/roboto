@@ -333,3 +333,22 @@ describe("a used-up usage window", () => {
     expect(s.text().match(/usage limit reached/g)!.length).toBeGreaterThanOrEqual(1);
   });
 });
+
+describe("a stall that ends", () => {
+  it("is waited out and then tried again: after the wait the old failures no longer count", async () => {
+    const dir = project("push_after_merge = false\nstep_delay_seconds = 0\ntick_seconds = 0\nstall_runs = 2\nimprove = false\n");
+    const ctl = new AbortController();
+    const s = sink();
+    let t = 0;
+    const clock = () => new Date(Date.parse("2026-11-27T12:00:00Z") + ++t * 1000); // time moves, as it does for real
+    let naps = 0;
+    const sleep = async () => { if (++naps >= 40) ctl.abort(); };
+    const runner = new FakeAgent([{ type: "assistant.text", text: "no task line here" }]); // every dispatch fails: no merge, ever
+    await runCommand({ dir, once: false, fake: false, runner, now: clock, signal: ctl.signal, sleep }, s.out);
+    expect(s.text()).toContain("stall: not giving up");
+    // Without the fix the second stall onwards makes no new attempt: the dispatcher is asked only until the first stall.
+    const stalls = s.text().match(/stall: not giving up/g)!.length;
+    expect(stalls).toBeGreaterThanOrEqual(2);
+    expect(runner.requests.filter((r) => r.role === "dispatcher").length).toBeGreaterThan(2 * stalls - 1);
+  });
+});
