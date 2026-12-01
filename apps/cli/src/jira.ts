@@ -267,6 +267,7 @@ export function startBacklogWorker(d: StartWorkerDeps): Worker | null {
     return startBacklogSync({
       backlogPath: join(resolve(d.dir), cfg.backlog),
       client,
+      jiraProject: c.project,
       now: d.now,
       debounceMs: d.debounceMs,
       pollMs,

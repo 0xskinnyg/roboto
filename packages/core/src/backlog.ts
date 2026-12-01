@@ -67,10 +67,15 @@ export function setStatus(text: string, key: string, status: TaskStatus, note?: 
 
 /**
  * Which tasks jump the queue: the ones a person asked for. Priority is decided here, in one place.
- * Chosen marker: the key of an `roboto ask` task (`ASK-<n>`, see `mergeInbox`). Jira keys are not
- * marked yet (their project prefix is not known here); when the import is wired, widen this function.
+ * Marker: the key of a `roboto ask` task (`ASK-<n>`, see `mergeInbox`), or, when the caller knows the
+ * Jira project key, a key of that project (`<PROJECT>-<n>`, an imported ticket). Other keys never match.
  */
-export const isPriorityTask = (t: Pick<Task, "key">): boolean => /^ASK-\d+$/.test(t.key);
+export const isPriorityTask = (t: Pick<Task, "key">, jiraProject?: string): boolean => {
+  if (/^ASK-\d+$/.test(t.key)) return true;
+  if (!jiraProject) return false;
+  const prefix = `${jiraProject}-`;
+  return t.key.startsWith(prefix) && /^\d+$/.test(t.key.slice(prefix.length));
+};
 
 /**
  * Put new task entries right after the last open task that `isPriority` accepts (with that task's indented

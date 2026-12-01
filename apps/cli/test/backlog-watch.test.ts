@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeJira } from "@roboto/backlog-worker";
-import { appendEntries, insertEntries, startBacklogSync, watchFile, type RawWatch } from "../src/backlog-watch.js";
+import { insertEntries, startBacklogSync, watchFile, type RawWatch } from "../src/backlog-watch.js";
 
 const NOW = new Date("2026-11-29T10:00:00Z");
 const FULL = "# Goal\n- [ ] A-1 First\n  body one\n- [ ] A-2 Second\n";
@@ -168,14 +168,13 @@ describe("watchFile", () => {
 });
 
 describe("importing Jira tickets into the real file", () => {
-  it("appends to the end of backlog.md and leaves every existing byte alone", async () => {
+  it("puts an import before the first open task and leaves every other line alone", async () => {
     const r2 = setup("# Goal\n- [ ] A-1 First");
     r2.client.tickets.push({ id: "P-7", summary: "From Jira", description: "do it", labels: ["roboto"], status: "todo" });
     r2.worker.refresh();
     await r2.worker.idle();
     const text = readFileSync(r2.path, "utf8");
-    expect(text.startsWith("# Goal\n- [ ] A-1 First\n")).toBe(true);
-    expect(text).toBe("# Goal\n- [ ] A-1 First\n- [ ] P-7 From Jira\n  do it\n");
+        expect(text).toBe("# Goal\n- [ ] P-7 From Jira\n  do it\n- [ ] A-1 First\n");
     // The append fires the watcher once; that pass changes nothing.
     r2.t.open[0]!.listener("change");
     r2.t.fire();
@@ -183,16 +182,6 @@ describe("importing Jira tickets into the real file", () => {
     expect(readFileSync(r2.path, "utf8")).toBe(text);
     expect(r2.client.calls.filter((c) => c.op === "create" && c.input.summary === "From Jira")).toHaveLength(0);
     r2.worker.stop();
-  });
-
-  it("appendEntries adds nothing for an empty list and creates a missing file", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "roboto-bw-"));
-    dirs.push(dir);
-    const p = join(dir, "backlog.md");
-    await appendEntries(p, []);
-    expect(() => readFileSync(p)).toThrow();
-    await appendEntries(p, ["- [ ] X-1 One"]);
-    expect(readFileSync(p, "utf8")).toBe("- [ ] X-1 One\n");
   });
 
   it("insertEntries puts an entry after the last ask, creates a missing file, and ignores an empty list", () => {
@@ -206,5 +195,40 @@ describe("importing Jira tickets into the real file", () => {
     writeFileSync(p, "- [ ] ASK-1 one\n  body\n- [ ] W1 work\n");
     insertEntries(p, ["- [ ] ASK-2 two"]);
     expect(readFileSync(p, "utf8")).toBe("- [ ] ASK-1 one\n  body\n- [ ] ASK-2 two\n- [ ] W1 work\n");
+  });
+
+  it("puts imports after the last ask and earlier imports, in order, ignoring other keys; a second sync adds nothing", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "roboto-bw-"));
+    dirs.push(dir);
+    const path = join(dir, "backlog.md");
+    writeFileSync(path, "# Goal\n- [ ] ASK-1 ask\n  body\n- [ ] IMP-34 ordinary\n- [ ] W1 work\n");
+    const client = new FakeJira();
+    const t = rig();
+    const worker = startBacklogSync({ backlogPath: path, client, jiraProject: "P", now: () => NOW, watch: t.raw, setTimer: t.setTimer, clearTimer: t.clearTimer });
+    await worker.idle();
+    client.tickets.push({ id: "P-1", summary: "One", description: "", labels: ["roboto"], status: "todo" });
+    worker.refresh();
+    await worker.idle();
+    client.tickets.push({ id: "P-2", summary: "Two", description: "", labels: ["roboto"], status: "todo" });
+    worker.refresh();
+    await worker.idle();
+    const text = readFileSync(path, "utf8");
+    expect(text.split("\n").filter((l) => l.startsWith("- ")).map((l) => l.split(" ")[3])).toEqual(["ASK-1", "P-1", "P-2", "IMP-34", "W1"]);
+    worker.refresh();
+    await worker.idle();
+    expect(readFileSync(path, "utf8")).toBe(text);
+    worker.stop();
+  });
+
+  it("insertEntries treats the Jira project key as priority only when given", () => {
+    const dir = mkdtempSync(join(tmpdir(), "roboto-bw-"));
+    dirs.push(dir);
+    const p = join(dir, "backlog.md");
+    writeFileSync(p, "- [ ] P-1 a\n- [ ] W1 w\n");
+    insertEntries(p, ["- [ ] P-2 b"], "P");
+    expect(readFileSync(p, "utf8")).toBe("- [ ] P-1 a\n- [ ] P-2 b\n- [ ] W1 w\n");
+    writeFileSync(p, "- [ ] P-1 a\n- [ ] W1 w\n");
+    insertEntries(p, ["- [ ] P-2 b"]);
+    expect(readFileSync(p, "utf8")).toBe("- [ ] P-2 b\n- [ ] P-1 a\n- [ ] W1 w\n");
   });
 });
