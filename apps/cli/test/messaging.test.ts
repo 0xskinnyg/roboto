@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseConfig } from "@roboto/shared";
 import { DiscordBot, DiscordWebhook, ExecChannel, buildNotifier, type ExecFn, type Fetch } from "../src/channels.js";
 import { handleCommand, pollOnce, type PollDeps } from "../src/control.js";
-import { appendInbox, takeInbox } from "../src/inbox.js";
+import { appendInbox, commitInbox, takeInbox } from "../src/inbox.js";
 import { DemoAgent } from "../src/demo-agent.js";
 import { runCommand } from "../src/run.js";
 
@@ -86,7 +86,18 @@ describe("inbox", () => {
     appendInbox(dir, "first\nstill first");
     appendInbox(dir, "second");
     expect(takeInbox(dir)).toBe("first still first\nsecond\n");
+    commitInbox(dir);
     expect(takeInbox(dir)).toBe("");
+  });
+  it("brings the lines back, with new ones, when the take is not committed", () => {
+    const dir = repo();
+    appendInbox(dir, "a");
+    expect(takeInbox(dir)).toBe("a\n");
+    appendInbox(dir, "b");
+    expect(takeInbox(dir)).toBe("a\nb\n");
+    commitInbox(dir);
+    expect(takeInbox(dir)).toBe("");
+    commitInbox(dir); // nothing to commit is fine
   });
   it("keeps lines left by an interrupted take", () => {
     const dir = repo();
@@ -218,6 +229,15 @@ describe("roboto run with messaging", () => {
     expect(readFileSync(join(dir, "backlog.md"), "utf8")).toContain("ASK-1 write the docs");
     expect(git(dir, "status", "--porcelain")).toBe("");
     expect(takeInbox(dir)).toBe("");
+  });
+
+  it("keeps the inbox lines when the backlog cannot be written", async () => {
+    const dir = repo("# Backlog\n- [ ] T1 First\n");
+    appendInbox(dir, "write the docs");
+    chmodSync(join(dir, "backlog.md"), 0o444);
+    await runCommand(base(dir), out).catch(() => {});
+    chmodSync(join(dir, "backlog.md"), 0o644);
+    expect(takeInbox(dir)).toContain("write the docs");
   });
 
   it("tells every channel what happened, and a broken channel does not break the run", async () => {
