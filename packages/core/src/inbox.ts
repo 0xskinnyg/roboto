@@ -27,14 +27,18 @@ export function mergeInbox(backlogText: string, inboxText: string): InboxResult 
   const reopened: string[] = [];
   const unknown: string[] = [];
   const asks: string[] = [];
-  const known = new Set(parseBacklog(backlogText).map((t) => t.key));
+  const tasks = parseBacklog(backlogText);
+  const known = new Set(tasks.map((t) => t.key));
+  const openAsks = new Set(tasks.filter((t) => t.status === "open" && /^ASK-\d+$/.test(t.key)).map((t) => t.title));
 
   for (const raw of inboxText.split(/\r?\n/)) {
     const line = raw.replace(/^\s*[-*]\s+/, "").trim();
     if (!line) continue;
     const re = /^@reopen\s+(\S+)\s*$/i.exec(line);
     if (!re) {
-      asks.push(oneLine(line));
+      // After a crash between the backlog write and the inbox commit, the same lines come back.
+      const ask = oneLine(line);
+      if (!openAsks.has(ask)) asks.push(ask);
       continue;
     }
     const key = re[1]!;
