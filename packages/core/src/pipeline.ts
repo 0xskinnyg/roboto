@@ -88,7 +88,14 @@ export interface PipelineDeps {
   /** What the person asked for, if the plan should serve a request. */
   request?(): string | undefined;
   /** Remembers the last plan, so an empty backlog is not planned again at the same commit. */
-  plans?: { last(): { head: string; done: boolean; at?: string } | null; save(p: { head: string; done: boolean; at?: string }): void };
+  plans?: {
+    last(): { head: string; done: boolean; at?: string } | null;
+    save(p: { head: string; done: boolean; at?: string }): void;
+    /** Why the last planner answer was refused, if it was; fed to the next planner step. */
+    lastError?(): string | null;
+    /** Keep the reason a planner answer was refused; `null` clears it. */
+    saveError?(msg: string | null): void;
+  };
   /** Recent stops and failed runs, newest first, which the audit looks into. */
   signals?(): string[];
   runner: AgentRunner;
@@ -188,12 +195,17 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
     if (quiet) return { changed: false, why: improve ? "audited the project and found nothing worth changing; it looks again later" : "" };
     log(triage ? "nothing it can start: settling the tasks that wait for a person" : improve ? "no ready task: auditing the project for what to improve" : "no open task: planning");
     const max = cfg.maxPlanTasks ?? MAX_PLAN_TASKS;
-    const p = await stepAs("planner", deps.specs.planner!, planPrompt({ ...deps.repoContext!(), request: deps.request?.(), checks: cfg.checks, backlog: backlogText, maxTasks: max, improve, ...(triage ? { triage } : {}), ...(improve ? { signals: deps.signals?.() ?? [] } : {}) }), cfg.cwd ?? ".");
+    const previousError = deps.plans?.lastError?.() ?? undefined;
+    const p = await stepAs("planner", deps.specs.planner!, planPrompt({ ...deps.repoContext!(), ...(previousError ? { previousError } : {}), request: deps.request?.(), checks: cfg.checks, backlog: backlogText, maxTasks: max, improve, ...(triage ? { triage } : {}), ...(improve ? { signals: deps.signals?.() ?? [] } : {}) }), cfg.cwd ?? ".");
     if (p.blocked) return { stop: stop("budget_day", "") };
     const pFail = failed(p.result, "planner");
     if (pFail) return { stop: pFail };
     const plan = parsePlan(p.result.text ?? "", tasks, max);
-    if (!plan.ok) return { stop: stop("bad_plan", plan.error) };
+    if (!plan.ok) {
+      deps.plans?.saveError?.(plan.error);
+      return { stop: stop("bad_plan", plan.error) };
+    }
+    deps.plans?.saveError?.(null);
     const dropped = plan.drops.map((d) => d.key);
     if (plan.done && dropped.length === 0) {
       deps.plans?.save({ head, done: true, at: deps.now().toISOString() });

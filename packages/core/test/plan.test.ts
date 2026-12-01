@@ -112,6 +112,10 @@ describe("planPrompt", () => {
     expect(planPrompt({ ...base, backlog: "> Goal: Ship it.\n- [x] A1 Done" })).toContain("Keep it: Ship it.");
     expect(planPrompt({ ...base, checks: [] })).toContain("defines no checks");
   });
+  it("tells the planner why its last answer was refused, only when there was one", () => {
+    expect(planPrompt({ ...base, previousError: "too many tasks" })).toContain("Your last answer was refused: too many tasks. Fix that.");
+    expect(planPrompt(base)).not.toContain("Your last answer was refused");
+  });
   it("is bounded, however big the repository", () => {
     const p = planPrompt({ ...base, readme: "r".repeat(100_000), tree: Array.from({ length: 5000 }, (_, i) => `f${i}`), commits: Array.from({ length: 500 }, () => "c") });
     expect(p.length).toBeLessThan(20_000);

@@ -114,6 +114,8 @@ export interface PlanContext {
   signals?: readonly string[];
   /** The dispatcher found tasks it cannot take on and asked a person; this is what it asked. The planner settles them if it can. */
   triage?: string;
+  /** Why the last planner answer was refused (a `bad_plan` stop), so the planner does not repeat it. */
+  previousError?: string;
 }
 
 /** The next free `IMP-n` task id: improvement tasks are numbered on from the highest one the backlog has. */
@@ -163,6 +165,7 @@ export function planPrompt(c: PlanContext): string {
   return [
     "Plan the next tasks for this repository. No task is ready to start.",
     `Plan at most ${max} tasks.`,
+    c.previousError ? `Your last answer was refused: ${clip(c.previousError, 500)}. Fix that.` : "",
     c.improve ? IMPROVE(c) : "",
     c.improve && /^- \[!\] /m.test(c.backlog) ? TRIAGE(c) : "",
     c.request ? `\nThe person asked for: ${clip(c.request, 1_000)}\nThe goal comes from this request.` : "",
