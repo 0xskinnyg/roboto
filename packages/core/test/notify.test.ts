@@ -49,10 +49,14 @@ const BACKLOG = `# Backlog
 `;
 
 describe("mergeInbox", () => {
-  it("adds asks at the top as ASK tasks, numbered after the highest", () => {
+  it("adds asks as ASK tasks, numbered after the highest, right after the last open ask", () => {
     const r = mergeInbox(BACKLOG, "fix the typo in README\n- add a --json flag\n\n");
     expect(r.added).toEqual(["ASK-4", "ASK-5"]);
-    expect(r.text).toContain("## Next\n- [ ] ASK-4 fix the typo in README\n- [ ] ASK-5 add a --json flag\n- [x] S1 First");
+    expect(r.text).toContain("- [ ] ASK-3 Old ask\n- [ ] ASK-4 fix the typo in README\n- [ ] ASK-5 add a --json flag\n");
+  });
+  it("with no open ask, an ask goes before the first open task", () => {
+    const r = mergeInbox("- [x] S1 Done\n- [ ] S2 Next\n", "hello");
+    expect(r.text).toBe("- [x] S1 Done\n- [ ] ASK-1 hello\n- [ ] S2 Next\n");
   });
   it("an ask cannot add a dependency or span lines", () => {
     const r = mergeInbox("- [ ] A x\n", "do it (after: A)   \t now");

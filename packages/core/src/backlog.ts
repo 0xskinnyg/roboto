@@ -65,6 +65,44 @@ export function setStatus(text: string, key: string, status: TaskStatus, note?: 
   return lines.join("\n");
 }
 
+/**
+ * Which tasks jump the queue: the ones a person asked for. Priority is decided here, in one place.
+ * Chosen marker: the key of an `roboto ask` task (`ASK-<n>`, see `mergeInbox`). Jira keys are not
+ * marked yet (their project prefix is not known here); when the import is wired, widen this function.
+ */
+export const isPriorityTask = (t: Pick<Task, "key">): boolean => /^ASK-\d+$/.test(t.key);
+
+/**
+ * Put new task entries right after the last open task that `isPriority` accepts (with that task's indented
+ * body), so priority work stays first in, first out. With no such task they go before the first open task;
+ * with no open task at all they go at the end. An entry is a task line plus its indented body (lines joined
+ * by "\n"). No other line is rewritten, and the text keeps its trailing newline. Pure.
+ */
+export function insertAfterPriority(text: string, entries: readonly string[], isPriority: (t: Task) => boolean = isPriorityTask): string {
+  if (entries.length === 0) return text;
+  const block = entries.flatMap((e) => e.replace(/\n+$/, "").split("\n"));
+  const lines = text.split("\n");
+  const hadNewline = text.endsWith("\n");
+  if (hadNewline) lines.pop();
+  if (text === "") lines.length = 0;
+
+  let firstOpen = -1;
+  let afterPriority = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const m = LINE.exec(lines[i]!);
+    if (!m || m[1] !== " ") continue;
+    if (firstOpen < 0) firstOpen = i;
+    const task: Task = { key: m[2]!, title: m[3]!.trim(), status: "open", deps: (m[4] ?? "").split(",").map((d) => d.trim()).filter(Boolean), body: "" };
+    if (!isPriority(task)) continue;
+    let end = i + 1;
+    while (end < lines.length && /^\s{2,}\S/.test(lines[end]!)) end++;
+    afterPriority = end;
+  }
+  const at = afterPriority >= 0 ? afterPriority : firstOpen >= 0 ? firstOpen : lines.length;
+  lines.splice(at, 0, ...block);
+  return lines.join("\n") + "\n";
+}
+
 export function findTask(tasks: readonly Task[], key: string): Task | undefined {
   return tasks.find((t) => t.key === key);
 }
