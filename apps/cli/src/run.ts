@@ -25,7 +25,7 @@ import { loadConfig, excludeFromGit, STATE_DIR, type Out } from "./commands.js";
 import { buildNotifier, realExec, type ExecFn, type Fetch } from "./channels.js";
 import { timedFetch } from "./timed-fetch.js";
 import { controlLoop } from "./control.js";
-import { takeInbox } from "./inbox.js";
+import { commitInbox, takeInbox } from "./inbox.js";
 import { acquireLock, heartbeatEveryMs, readInstances, realPidAlive, registerInstance, unregisterInstance, type PidAlive } from "./instance.js";
 import { PAUSE_FILE } from "./pause.js";
 import { ShellChecks } from "./checks.js";
@@ -249,11 +249,12 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   /** What a person sent (`roboto ask`, Discord) becomes backlog tasks, committed so the tree stays clean. */
   const applyInbox = async () => {
     const text = takeInbox(dir);
-    if (!text.trim()) return;
+    if (!text.trim()) return commitInbox(dir);
     const merged = mergeInbox(backlog.read(), text);
     for (const key of merged.unknown) out.line(`  inbox: no task ${key} to reopen`);
-    if (!merged.added.length && !merged.reopened.length) return;
+    if (!merged.added.length && !merged.reopened.length) return commitInbox(dir);
     backlog.write(merged.text);
+    commitInbox(dir); // only now are the lines safe in the backlog file
     stallFrom = opts.now().toISOString(); // new work from a person is a fresh chance
     const what = [merged.added.length ? `add ${merged.added.join(", ")} from the inbox` : "", merged.reopened.length ? `reopen ${merged.reopened.join(", ")}` : ""].filter(Boolean).join(" and ");
     await git.commitFiles([cfg.backlog], `chore(backlog): ${what}`);

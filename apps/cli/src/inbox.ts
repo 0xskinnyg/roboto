@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { STATE_DIR } from "./commands.js";
 
@@ -13,8 +13,9 @@ export function appendInbox(dir: string, text: string): void {
 }
 
 /**
- * Takes everything in the inbox, leaving it empty. The file is renamed first, so a line appended while
- * we read lands in a new inbox and is not lost; a crash after the rename leaves the lines for the next call.
+ * Reads everything in the inbox: a `taking` file left by an earlier take, plus any new lines. The inbox file is
+ * renamed first, so a line appended while we read lands in a new inbox and is not lost. `inbox.taking` stays in
+ * place until `commitInbox`, so a crash before the caller has saved the lines leaves them for the next take.
  */
 export function takeInbox(dir: string): string {
   const state = join(resolve(dir), STATE_DIR);
@@ -26,8 +27,10 @@ export function takeInbox(dir: string): string {
       unlinkSync(inbox);
     } else renameSync(inbox, taking);
   }
-  if (!existsSync(taking)) return "";
-  const text = readFileSync(taking, "utf8");
-  unlinkSync(taking);
-  return text;
+  return existsSync(taking) ? readFileSync(taking, "utf8") : "";
+}
+
+/** Drops the lines `takeInbox` returned. Call it only once they are safely written elsewhere. */
+export function commitInbox(dir: string): void {
+  rmSync(join(resolve(dir), STATE_DIR, TAKING), { force: true });
 }
