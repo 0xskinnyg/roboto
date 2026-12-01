@@ -48,6 +48,9 @@ export function stateOf(task: BacklogTask): JiraState {
 
 const norm = (s: string): string => s.replace(/\s+/g, " ").trim();
 
+/** Jira keeps a summary to 255 characters; 250 is used. A longer title is cut the same way on both sides, so it is not "different" on every pass. */
+export const fitSummary = (s: string): string => (s.length > 250 ? `${s.slice(0, 249).trimEnd()}…` : s);
+
 export interface PlanInput {
   tasks: readonly BacklogTask[];
   tickets: readonly Ticket[];
@@ -67,7 +70,7 @@ export function planSync(input: PlanInput): SyncAction[] {
   for (const task of input.tasks) {
     if (seen.has(task.key)) continue;
     seen.add(task.key);
-    const summary = norm(task.title) || task.key;
+    const summary = fitSummary(norm(task.title) || task.key);
     const description = norm(task.body);
     const want = stateOf(task);
     const ticket = byTask.get(task.key);

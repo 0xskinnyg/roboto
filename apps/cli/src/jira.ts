@@ -255,7 +255,10 @@ export function startBacklogWorker(d: StartWorkerDeps): Worker | null {
       pollMs,
       watch: d.watch,
       readFile: d.readFile ?? ((p) => Promise.resolve(existsSync(p) ? readFileSync(p, "utf8") : "")),
-      onSync: (r) => d.log("error" in r ? `  … Jira sync failed: ${r.error}` : `  … Jira synced (${JSON.stringify(r)})`),
+      onSync: (r) => {
+        if ("error" in r) d.log(`  … Jira sync failed: ${r.error}`);
+        else if (r.created || r.updated || r.moved || r.imported || r.failed.length) d.log(`  … Jira synced (${JSON.stringify(r)})`); // a pass that changed nothing says nothing
+      },
     });
   } catch (e) {
     d.log(`  … Jira worker off: ${e instanceof Error ? e.message : String(e)}`);

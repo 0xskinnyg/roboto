@@ -182,4 +182,12 @@ describe("jira rest client", () => {
     expect(await syncOnce({ tasks: edited, client: c, now: new Date(0) })).toMatchObject({ created: 0, updated: 1, moved: 2, failed: [] });
     expect(await syncOnce({ tasks: edited, client: c, now: new Date(0) })).toMatchObject({ updated: 0, moved: 0 });
   });
+
+  it("a long title is not 'changed' on every pass: the second pass does nothing", async () => {
+    const j = jira();
+    const c = client(j);
+    const tasks = [task("A1", "open", "t".repeat(400), "line one\nline two\n\nline four")];
+    expect(await syncOnce({ tasks, client: c, now: new Date(0) })).toMatchObject({ created: 1, failed: [] });
+    expect(await syncOnce({ tasks, client: c, now: new Date(0) })).toMatchObject({ created: 0, updated: 0, moved: 0, failed: [] });
+  });
 });
