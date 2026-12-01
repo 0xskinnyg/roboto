@@ -326,3 +326,4 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   3. Model ids (KAN-72): confirm the real OpenAI model ids and the ChatGPT-sign-in versus API-key choice. Run `roboto models set executor codex/<id>` to check each one.
   Link the file from the README. Do not change `SPEC.md` or `agents/`. Done when `pnpm typecheck && pnpm test` passes and the README link resolves.
 - [ ] KAN-77 A `roboto ask` or new ticket on Jira should be moved to the start of the queue right after the last rtask
+  Roboto: first piece merged. Still to do: Wiring the Jira import path (packages/backlog-worker, startBacklogSync's default appendTasks) to insertEntries is still undone. The priority marker should be shared with roboto ask. Docs in docs/JIRA.md and the README also need a line about the queue order.
