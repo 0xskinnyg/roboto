@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BacklogError, matchesAny, parseBacklog, ready, setStatus } from "../src/index.js";
+import { BacklogError, duplicateKeys, matchesAny, parseBacklog, ready, setStatus } from "../src/index.js";
 
 const TEXT = `# Backlog
 
@@ -68,5 +68,24 @@ describe("globs", () => {
     expect(matchesAny("./SPEC.md", ["SPEC.md"])).toBe(true);
     expect(matchesAny("a.b", ["a.b"])).toBe(true);
     expect(matchesAny("axb", ["a.b"])).toBe(false);
+  });
+});
+
+describe("duplicate keys", () => {
+  const DUP = "- [ ] D1 First copy\n- [ ] D2 Other\n- [ ] D1 Second copy\n- [x] D2 Done copy\n- [ ] D1 Third copy\n";
+
+  it("ready() returns the first copy only", () => {
+    const r = ready(parseBacklog(DUP));
+    expect(r.map((t) => t.title)).toEqual(["First copy", "Other"]);
+  });
+
+  it("duplicateKeys lists each repeated key once", () => {
+    expect(duplicateKeys(parseBacklog(DUP))).toEqual(["D1", "D2"]);
+  });
+
+  it("a backlog with no duplicates behaves as before", () => {
+    const tasks = parseBacklog(TEXT);
+    expect(duplicateKeys(tasks)).toEqual([]);
+    expect(ready(tasks).map((t) => t.key)).toEqual(["A1", "A5"]);
   });
 });
