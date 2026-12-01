@@ -65,7 +65,7 @@ Without installing: `pnpm install && pnpm roboto status <repo>`.
 | `roboto status [dir]` | Shows whether Roboto is running (green) or paused (red), the repo's config, roles, backlog, today's budget and last step |
 | `roboto run [dir]` | Develops the repo from its `backlog.md`, one reviewed task at a time: worktree, checks, review, merge, push. `--once` does one run, `--fake` uses a demo agent, `--watch` shows the live spider view in the same terminal (one command, no second window). Without a backlog it plans one |
 | `roboto models [set\|reset]` | See and change each role's provider and model, e.g. `roboto models set executor codex/<model>` |
-| `roboto ask "..."` | Adds a task at the top of the backlog before the next run (also `!ask` from Discord) |
+| `roboto ask "..."` | Adds a task at the front of the backlog, after the last earlier `roboto ask` or `roboto`-labelled Jira task, before the next run (also `!ask` from Discord) |
 | `roboto watch [dir]` | Watch it work, live: an animated spider per role (reading, typing, reviewing, planning, checking, resting) and a line saying what it is doing right now. `--plain` prints one line per event; `--once` shows one frame |
 | `roboto pause` | Hold the loop between runs |
 | `roboto resume` | Lift a pause and continue |

@@ -197,5 +197,9 @@ describe("insertAfterPriority", () => {
     expect(isPriorityTask({ key: "ASK-12" })).toBe(true);
     expect(isPriorityTask({ key: "KAN-77" })).toBe(false);
     expect(isPriorityTask({ key: "ASK-x" })).toBe(false);
+    expect(isPriorityTask({ key: "KAN-77" }, "KAN")).toBe(true);
+    expect(isPriorityTask({ key: "IMP-34" }, "KAN")).toBe(false);
+    expect(isPriorityTask({ key: "KAN-77x" }, "KAN")).toBe(false);
+    expect(isPriorityTask({ key: "XKAN-77" }, "KAN")).toBe(false);
   });
 });

@@ -32,7 +32,7 @@ only runs when setup is complete and the token is found; otherwise Roboto says w
 - A blocked task's ticket description ends with a generated block: why it is blocked (the backlog text, which holds the
   last feedback) and `How to unblock:`. When Roboto asked an open question for that task (`roboto decide`), the block names
   the question, the command and the options. Once the task is unblocked the block is removed on the next sync.
-- A ticket you create in Jira with the label `roboto` becomes a backlog task named by its Jira key.
+- A ticket you create in Jira with the label `roboto` becomes a backlog task named by its Jira key. It goes to the front of the queue, right after the last `roboto ask` or earlier imported ticket (first in, first out), not to the end.
 - Roboto comments on the ticket when it starts a task, when it merges (with the commit link) and when it is blocked.
 - Tickets carry the labels `roboto` and `roboto-task:<KEY>`.
 
