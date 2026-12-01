@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { mergeInbox } from "@roboto/core";
 import { parseConfig } from "@roboto/shared";
 import { DiscordBot, DiscordWebhook, ExecChannel, buildNotifier, type ExecFn, type Fetch } from "../src/channels.js";
 import { handleCommand, pollOnce, type PollDeps } from "../src/control.js";
@@ -104,6 +105,31 @@ describe("inbox", () => {
     appendInbox(dir, "a");
     writeFileSync(join(dir, ".roboto", "inbox.taking"), "left over\n");
     expect(takeInbox(dir)).toBe("left over\na\n");
+  });
+  it("survives a crash after the backlog write: the ask is added once and the taking file is gone", () => {
+    const home = mkdtempSync(join(tmpdir(), "roboto-home-"));
+    const saved = process.env.ROBOTO_HOME;
+    process.env.ROBOTO_HOME = home;
+    try {
+      const dir = repo();
+      const file = join(dir, "backlog.md");
+      const taking = join(dir, ".roboto", "inbox.taking");
+      appendInbox(dir, "write the docs");
+      // First pass: take, merge, write the backlog, then "crash" before commitInbox.
+      writeFileSync(file, mergeInbox(readFileSync(file, "utf8"), takeInbox(dir)).text);
+      expect(existsSync(taking)).toBe(true);
+      // Second pass, as applyInbox does it: the same line comes back and must not be added again.
+      const merged = mergeInbox(readFileSync(file, "utf8"), takeInbox(dir));
+      expect(merged.added).toEqual([]);
+      writeFileSync(file, merged.text);
+      commitInbox(dir);
+      const asks = readFileSync(file, "utf8").split("\n").filter((l) => /ASK-\d+ /.test(l) && l.includes("write the docs"));
+      expect(asks).toHaveLength(1);
+      expect(existsSync(taking)).toBe(false);
+    } finally {
+      if (saved === undefined) delete process.env.ROBOTO_HOME;
+      else process.env.ROBOTO_HOME = saved;
+    }
   });
 });
 
