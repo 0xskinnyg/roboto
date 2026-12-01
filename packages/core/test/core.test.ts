@@ -74,6 +74,28 @@ describe("budget", () => {
     expect(checkBudgets({ ...s, capUsd: 1, globalCapUsd: 50 })).toMatchObject({ ok: false, reason: "budget_day" });
   });
 
+  it("stops on a damaged spend or cap, and keeps +Infinity as no cap", () => {
+    const stop = { ok: false, reason: "budget_day", overUsd: 0 };
+    expect(checkBudget({ spentTodayUsd: NaN, capUsd: 5 })).toEqual(stop);
+    expect(checkBudget({ spentTodayUsd: 1, capUsd: NaN })).toEqual(stop);
+    expect(checkBudget({ spentTodayUsd: 1, capUsd: -Infinity })).toEqual(stop);
+    expect(checkBudget({ spentTodayUsd: Infinity, capUsd: 5 })).toEqual(stop);
+    expect(checkBudget({ spentTodayUsd: Infinity, capUsd: Infinity })).toEqual(stop);
+    expect(checkBudget({ spentTodayUsd: -3, capUsd: 5 })).toEqual({ ok: true, remainingUsd: 5 });
+    expect(checkBudget({ spentTodayUsd: 1, capUsd: Infinity }).ok).toBe(true);
+    const s = { spentTodayUsd: 1, capUsd: 10, othersSpentTodayUsd: 3 };
+    expect(checkBudgets({ ...s, spentTodayUsd: NaN })).toEqual(stop);
+    expect(checkBudgets({ ...s, capUsd: NaN })).toEqual(stop);
+    expect(checkBudgets({ ...s, capUsd: -Infinity })).toEqual(stop);
+    expect(checkBudgets({ ...s, othersSpentTodayUsd: NaN })).toEqual(stop);
+    expect(checkBudgets({ ...s, othersSpentTodayUsd: Infinity })).toEqual(stop);
+    expect(checkBudgets({ ...s, globalCapUsd: NaN })).toEqual(stop);
+    expect(checkBudgets({ ...s, othersSpentTodayUsd: -5, globalCapUsd: 5 })).toEqual({ ok: true, remainingUsd: 4 });
+    expect(checkBudgets({ ...s, capUsd: Infinity }).ok).toBe(true);
+    expect(stepCap(NaN, 5)).toBe(0);
+    expect(stepCap(1.5, NaN)).toBe(0);
+  });
+
   it("never gives a step more than is left", () => {
     expect(stepCap(1.5, 10)).toBe(1.5);
     expect(stepCap(1.5, 0.4)).toBe(0.4);
