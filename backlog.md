@@ -313,7 +313,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   - `usageLimitText` with a sentence in the middle of a longer reply, with mixed case, and with text over 200 characters. It also returns null for a normal reply that mentions the word "limit".
   - `stallWindow` with `limit` 0 and with negative `limit`, with runs before `sinceIso`, with `idle` runs and with `stall` stop codes.
   Fix any defect the tests show, in the same change. Done when `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-33 Budget checks must stop on a damaged spend or cap, and keep `+Infinity` as "no cap"
+- [x] IMP-33 Budget checks must stop on a damaged spend or cap, and keep `+Infinity` as "no cap"
   Evidence: `checkBudget` and `checkBudgets` in `packages/core/src/budget.ts` compare with `>=`. A `NaN` spend or cap makes the comparison false, so the step runs with no cap. The first attempt (IMP-31) was blocked because it also stopped on `+Infinity`, which `packages/shared/src/index.ts:227` uses for "no limit" when `budget.enforce = false`.
   Change both functions to return `{ ok: false, reason: "budget_day" }` when `spentTodayUsd` or `othersSpentTodayUsd` is not finite, or when `capUsd` is `NaN` or `-Infinity`. `capUsd = +Infinity` stays "no cap" and returns ok. A negative spend counts as 0. `stepCap` returns 0 for a `NaN` input.
   Add tests in `packages/core/test/core.test.ts` for each case: a `NaN` spend, a `NaN` cap, a `-Infinity` cap, an `Infinity` spend, a negative spend, and a `+Infinity` cap that must return ok.
