@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dayKey, type StepEvent, type TokenUsage } from "@roboto/core";
 
@@ -94,6 +94,26 @@ export class FileStore {
 
   saveLastPlan(p: { head: string; done: boolean; at?: string }): void {
     writeFileSync(this.file("last-plan.json"), JSON.stringify(p) + "\n");
+  }
+
+  /** Why the planner's last answer was refused, kept until a plan is accepted. Null when there is none. */
+  lastPlanError(): string | null {
+    try {
+      const s = readFileSync(join(this.dir, "last-plan-error.txt"), "utf8").trim();
+      return s === "" ? null : s;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Saves the refusal text, or clears it with `null`. */
+  saveLastPlanError(msg: string | null): void {
+    const file = join(this.dir, "last-plan-error.txt");
+    if (msg === null) {
+      rmSync(file, { force: true });
+      return;
+    }
+    writeFileSync(this.file("last-plan-error.txt"), msg + "\n");
   }
 
   /** How many damaged lines the last `ledger()` read skipped. */

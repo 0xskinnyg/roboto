@@ -168,6 +168,28 @@ describe("roboto run --once --fake, on a real repository", () => {
     }
   });
 
+  it("a refused plan is kept, and the next run's planner is told why, then it is cleared", async () => {
+    const { dir } = project({ backlog: "# Backlog\n- [x] T1 Done\n" });
+    const prompts: string[] = [];
+    const answers = ["I think you should improve things.", "GOAL: g\n- [ ] D1 A good task\n  Do it."];
+    const runner: AgentRunner = {
+      async *run(req) {
+        if (req.role === "planner") prompts.push(req.prompt);
+        const text = req.role === "planner" ? (answers.shift() ?? "GOAL: none\nDONE: nothing left") : "VERDICT: approve";
+        return { outcome: "success", sessionId: "s", numTurns: 1, costUsd: 0.01, text, errors: [] } as StepResult;
+      },
+    };
+    expect(await run(["run", dir, "--once"], harness({ runner }).io)).toBe(1);
+    const kept = readFileSync(join(dir, ".roboto", "last-plan-error.txt"), "utf8");
+    expect(kept.length).toBeGreaterThan(1);
+    expect(prompts[0]).not.toContain("Your last answer was refused");
+
+    await run(["run", dir, "--once"], harness({ runner }).io);
+    expect(prompts[1]).toContain(`Your last answer was refused: ${kept.trim()}`);
+    // the second answer was accepted (or at least parsed), so the error is gone
+    expect(existsSync(join(dir, ".roboto", "last-plan-error.txt"))).toBe(false);
+  });
+
   it("refuses to run on a dirty tree, or off the base branch, and spends nothing", async () => {
     const { dir } = project();
     writeFileSync(join(dir, "mine.ts"), "unfinished\n");
