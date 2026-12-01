@@ -11,32 +11,19 @@ or stops and asks you. Every step has a cost cap. The core loop is the
 [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/typescript.md); any role can run on
 OpenAI Codex instead.
 
-`roboto spiders` shows it in your terminal, and the live view (`roboto watch`) swaps in the spider that is working. `--no-spiders` turns the pictures off, `NO_COLOR=1` the colors.
-
 ## The idea: efficient, and prompt-and-go
 
 **Efficient, by design.** The orchestrator is plain code, so waiting, pacing, budgets, git, checks and merging
 cost no tokens. Every task starts from a fresh, small context. Each role gets the cheapest model that can do
 it, tests run as commands and only failures go back to an agent, and every step has a hard cap. The aim is to
 spend less per finished, reviewed change than an interactive assistant does. **This is a design goal, not yet a
-measured result.** Roboto records tokens and cost for every step, and the claim will carry numbers only from a
-published benchmark with its method and raw data ([SPEC.md](SPEC.md), "Measuring efficiency").
+measured result.** ([SPEC.md](SPEC.md), "Measuring efficiency").
 
 **Prompt and go.** Run `roboto "add dark mode"` in any folder with a git repository and it
 sets itself up, queues the task and starts working. Each workspace gets its own orchestrator, so many projects,
 or many users on a machine, are many independent instances. If there is no backlog, Roboto reads the repository, writes a goal and a plan of small tasks, and builds toward
 it, planning again when the tasks run out *(built, tested with the demo agent only)*. You can also run `roboto init`, `roboto ask` and
 `roboto run` yourself, with a `backlog.md` you write.
-
-**Status: milestones M0 to M2b are done, and M3 (the rails) is built.** The CLI, the config, the pipeline rules (stop codes, budget, stall,
-step time limit) and the agents exist. `roboto step` runs one agent through the Claude Agent SDK, records its events, tokens and
-cost, and stops at the daily cap. `roboto run` chains them into the pipeline: dispatch, execute, check, review, merge, push. Also built:
-per-role providers and models, Discord and script notifications, one instance per workspace, `roboto ps`, `roboto logs`,
-`roboto report`, `roboto repo create`, prompt and go, the planner (tested with the demo agent only), `roboto up` and `roboto down` to
-start and stop several projects at once, a machine-wide daily spending cap (`global_daily_usd`, stop code `budget_day`), decisions
-(Roboto asks you a question at a stop and you answer with `roboto decide` or in Discord), the `ask_owner` tool, and `roboto mcp serve`, and the Jira worker (`roboto jira`).
-Not built yet: the REST API, the efficiency benchmark results and the VPS daemon (`roboto daemon`). See [SPEC.md](SPEC.md) for the
-whole design and the milestones.
 
 ## Try it
 
