@@ -1,4 +1,4 @@
-import { parseBacklog, setStatus } from "./backlog.js";
+import { insertAfterPriority, parseBacklog, setStatus } from "./backlog.js";
 
 export interface InboxResult {
   text: string;
@@ -9,7 +9,6 @@ export interface InboxResult {
   unknown: string[];
 }
 
-const TASK_LINE = /^- \[[ xX!]\] \S+ /;
 const ROBOTO_NOTE = /^\s+Roboto:/;
 const MAX_ASK = 500;
 
@@ -58,13 +57,7 @@ export function mergeInbox(backlogText: string, inboxText: string): InboxResult 
       added.push(key);
       return `- [ ] ${key} ${a}`;
     });
-    const lines = text.split("\n");
-    const first = lines.findIndex((l) => TASK_LINE.test(l));
-    if (first < 0) text = text.replace(/\n*$/, "\n") + items.join("\n") + "\n";
-    else {
-      lines.splice(first, 0, ...items);
-      text = lines.join("\n");
-    }
+    text = insertAfterPriority(text, items);
   }
   return { text, added, reopened, unknown };
 }

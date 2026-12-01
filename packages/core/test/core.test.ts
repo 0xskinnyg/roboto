@@ -8,6 +8,8 @@ import {
   machineSpentToday,
   dayKey,
   ensureMayRestart,
+  insertAfterPriority,
+  isPriorityTask,
   isStalled,
   stallWindow,
   secondsUntilReset,
@@ -160,5 +162,40 @@ describe("usageLimitText", () => {
     expect(usageLimitText("Claude usage limit reached. Your limit will reset at 3pm")).toContain("usage limit reached");
     expect(usageLimitText("TASK: A1 First thing\nWHY: the limit of the loop is 5")).toBeNull();
     expect(usageLimitText(undefined)).toBeNull();
+  });
+});
+
+describe("insertAfterPriority", () => {
+  const P = (k: string) => `- [ ] ${k} t`;
+  it("goes after the last open priority task, with its body", () => {
+    const text = `${P("ASK-1")}\n  body\n${P("W1")}\n${P("ASK-2")}\n  b2\n  b3\n${P("W2")}\n`;
+    expect(insertAfterPriority(text, [P("ASK-3")])).toBe(`${P("ASK-1")}\n  body\n${P("W1")}\n${P("ASK-2")}\n  b2\n  b3\n${P("ASK-3")}\n${P("W2")}\n`);
+  });
+  it("with no priority task goes before the first open task", () => {
+    expect(insertAfterPriority(`# Goal\n- [x] D done\n${P("W1")}\n${P("W2")}\n`, [P("ASK-1")])).toBe(`# Goal\n- [x] D done\n${P("ASK-1")}\n${P("W1")}\n${P("W2")}\n`);
+  });
+  it("on an empty backlog, or one with no open task, adds at the end", () => {
+    expect(insertAfterPriority("", [P("ASK-1")])).toBe(`${P("ASK-1")}\n`);
+    expect(insertAfterPriority("- [x] D done\n", [P("ASK-1")])).toBe(`- [x] D done\n${P("ASK-1")}\n`);
+    expect(insertAfterPriority("# Goal", [P("ASK-1")])).toBe(`# Goal\n${P("ASK-1")}\n`);
+  });
+  it("ignores done and human priority tasks", () => {
+    const text = `- [x] ASK-1 d\n- [!] ASK-2 h\n${P("W1")}\n`;
+    expect(insertAfterPriority(text, [P("ASK-3")])).toBe(`- [x] ASK-1 d\n- [!] ASK-2 h\n${P("ASK-3")}\n${P("W1")}\n`);
+  });
+  it("keeps a multi-line entry together and does nothing for no entries", () => {
+    expect(insertAfterPriority(`${P("W1")}\n`, [`${P("ASK-1")}\n  line one\n  line two`])).toBe(`${P("ASK-1")}\n  line one\n  line two\n${P("W1")}\n`);
+    expect(insertAfterPriority("x", [])).toBe("x");
+  });
+  it("two inserts keep first-in-first-out order", () => {
+    let t = `${P("W1")}\n`;
+    t = insertAfterPriority(t, [P("ASK-1")]);
+    t = insertAfterPriority(t, [P("ASK-2")]);
+    expect(t).toBe(`${P("ASK-1")}\n${P("ASK-2")}\n${P("W1")}\n`);
+  });
+  it("only ASK keys are priority", () => {
+    expect(isPriorityTask({ key: "ASK-12" })).toBe(true);
+    expect(isPriorityTask({ key: "KAN-77" })).toBe(false);
+    expect(isPriorityTask({ key: "ASK-x" })).toBe(false);
   });
 });

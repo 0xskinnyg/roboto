@@ -1,5 +1,6 @@
-import { watch as fsWatch, type FSWatcher } from "node:fs";
+import { readFileSync, watch as fsWatch, writeFileSync, type FSWatcher } from "node:fs";
 import { appendFile, readFile } from "node:fs/promises";
+import { insertAfterPriority } from "@roboto/core";
 import { startWorker, type JiraClient, type SyncReport, type Worker } from "@roboto/backlog-worker";
 
 /** The part of `fs.watch` this adapter uses. Injected so tests need no real files. */
@@ -85,6 +86,21 @@ export async function appendEntries(path: string, entries: string[], read: (p: s
   }
   const lead = existing === "" || existing.endsWith("\n") ? "" : "\n";
   await appendFile(path, lead + entries.map((e) => `${e}\n`).join(""), "utf8");
+}
+
+/**
+ * Put whole task entries after the last priority task (see `insertAfterPriority`). Reads and writes in one
+ * synchronous step, so the window for losing a concurrent human edit is as small as it can be.
+ */
+export function insertEntries(path: string, entries: string[]): void {
+  if (entries.length === 0) return;
+  let existing = "";
+  try {
+    existing = readFileSync(path, "utf8");
+  } catch {
+    existing = "";
+  }
+  writeFileSync(path, insertAfterPriority(existing, entries), "utf8");
 }
 
 export interface BacklogSyncOptions {

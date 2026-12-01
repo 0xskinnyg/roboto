@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeJira } from "@roboto/backlog-worker";
-import { appendEntries, startBacklogSync, watchFile, type RawWatch } from "../src/backlog-watch.js";
+import { appendEntries, insertEntries, startBacklogSync, watchFile, type RawWatch } from "../src/backlog-watch.js";
 
 const NOW = new Date("2026-11-29T10:00:00Z");
 const FULL = "# Goal\n- [ ] A-1 First\n  body one\n- [ ] A-2 Second\n";
@@ -193,5 +193,18 @@ describe("importing Jira tickets into the real file", () => {
     expect(() => readFileSync(p)).toThrow();
     await appendEntries(p, ["- [ ] X-1 One"]);
     expect(readFileSync(p, "utf8")).toBe("- [ ] X-1 One\n");
+  });
+
+  it("insertEntries puts an entry after the last ask, creates a missing file, and ignores an empty list", () => {
+    const dir = mkdtempSync(join(tmpdir(), "roboto-bw-"));
+    dirs.push(dir);
+    const p = join(dir, "backlog.md");
+    insertEntries(p, []);
+    expect(() => readFileSync(p)).toThrow();
+    insertEntries(p, ["- [ ] ASK-1 one"]);
+    expect(readFileSync(p, "utf8")).toBe("- [ ] ASK-1 one\n");
+    writeFileSync(p, "- [ ] ASK-1 one\n  body\n- [ ] W1 work\n");
+    insertEntries(p, ["- [ ] ASK-2 two"]);
+    expect(readFileSync(p, "utf8")).toBe("- [ ] ASK-1 one\n  body\n- [ ] ASK-2 two\n- [ ] W1 work\n");
   });
 });
