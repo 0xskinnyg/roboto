@@ -23,6 +23,9 @@ export function takeInbox(dir: string): string {
   const taking = join(state, TAKING);
   if (existsSync(inbox)) {
     if (existsSync(taking)) {
+      const left = readFileSync(taking, "utf8");
+      // A left-over file may end mid-line (a crash while writing); never glue the new first line onto it.
+      if (left !== "" && !left.endsWith("\n")) appendFileSync(taking, "\n");
       appendFileSync(taking, readFileSync(inbox, "utf8"));
       unlinkSync(inbox);
     } else renameSync(inbox, taking);

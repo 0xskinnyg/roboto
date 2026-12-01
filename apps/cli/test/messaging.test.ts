@@ -106,6 +106,12 @@ describe("inbox", () => {
     writeFileSync(join(dir, ".roboto", "inbox.taking"), "left over\n");
     expect(takeInbox(dir)).toBe("left over\na\n");
   });
+  it("does not glue a new line onto a left-over file with no final newline", () => {
+    const dir = repo();
+    appendInbox(dir, "a");
+    writeFileSync(join(dir, ".roboto", "inbox.taking"), "left over");
+    expect(takeInbox(dir)).toBe("left over\na\n");
+  });
   it("survives a crash after the backlog write: the ask is added once and the taking file is gone", () => {
     const home = mkdtempSync(join(tmpdir(), "roboto-home-"));
     const saved = process.env.ROBOTO_HOME;
