@@ -108,4 +108,4 @@ pnpm build && node apps/cli/dist/roboto.mjs --version
 ```
 
 Layout: `apps/cli` (the command), `packages/core` (pipeline rules, no I/O), `packages/shared` (schemas),
-`SPEC.md` (design), `docs/DECISIONS.md`.
+`SPEC.md` (design), `docs/DECISIONS.md`, [docs/OWNER_CHECKS.md](docs/OWNER_CHECKS.md) (steps only the owner can do).
