@@ -347,3 +347,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 - [x] IMP-40 Test that `applyInbox` survives a crash after the backlog write (after: IMP-39)
   Evidence: `apps/cli/test` has a test for `takeInbox` and `commitInbox` (IMP-37) but none that runs the crash window in `applyInbox` end to end.
   Add a test in `apps/cli/test` with a temp workspace and a temp `ROBOTO_HOME`. Write an inbox line, run the take and merge, write the backlog, and skip the commit to simulate the crash. Then run the take and merge again. Done when the backlog holds that ask exactly once and `inbox.taking` is gone after the second run. `pnpm typecheck && pnpm test` passes.
+- [ ] IMP-41 `takeInbox` must not glue two inbox lines together when a file has no final newline
+  Evidence: `apps/cli/src/inbox.ts:26` runs `appendFileSync(taking, readFileSync(inbox, "utf8"))` and never checks that `inbox.taking` ends with `\n`. A left-over `inbox.taking` can end mid-line, for example after a crash while a line was being written. In that case the first new line is glued onto it, which gives one corrupted task, or a lost `@reopen KEY`.
+  Change `takeInbox` so it adds `\n` before appending when `taking` is not empty and does not end with `\n`. The returned text then never joins two lines.
+  Add a test in `apps/cli/test/messaging.test.ts`. Write `inbox.taking` as `"left over"` (no newline), call `appendInbox(dir, "a")`, then call `takeInbox`. It must return `"left over\na\n"`. The test must fail on the old code. Done when `pnpm typecheck && pnpm test` passes.
