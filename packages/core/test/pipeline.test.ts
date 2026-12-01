@@ -162,6 +162,22 @@ describe("a run that works", () => {
     expect(w.checks.runs).toEqual([{ cwd: "/wt", commands: ["pnpm test"] }]);
   });
 
+  it("logs one line naming a repeated task key and picks the first copy; logs nothing for a clean backlog", async () => {
+    const lines: string[] = [];
+    const w = world({ dispatcher: [DISPATCH], executor: [{ text: "CHANGED: src/a.ts" }], observer: [APPROVE] }, { log: (l) => void lines.push(l) });
+    w.backlog.text = "# Backlog\n- [ ] A1 First thing\n- [ ] A1 Copy of it\n- [ ] A2 Second thing\n";
+    expect(await runOnce(w.deps)).toMatchObject({ kind: "merged", task: "A1" });
+    expect(lines.filter((l) => l.includes("repeats"))).toHaveLength(1);
+    expect(lines.filter((l) => l.includes("A1") && l.includes("repeats"))).toHaveLength(1);
+    expect(w.agent.of("dispatcher")[0]!.prompt).not.toMatch(/A1, A1/);
+    expect(parseBacklog(w.backlog.text).map((t) => t.status)).toEqual(["done", "open", "open"]);
+
+    const clean: string[] = [];
+    const c = world({ dispatcher: [DISPATCH], executor: [{ text: "CHANGED: src/a.ts" }], observer: [APPROVE] }, { log: (l) => void clean.push(l) });
+    await runOnce(c.deps);
+    expect(clean.filter((l) => l.includes("repeats"))).toEqual([]);
+  });
+
   it("a task cut to its first piece stays open with a note of what is left, instead of being marked done", async () => {
     const piece = { text: DISPATCH.text + "\nLEFT: the WebSocket server itself" };
     const w = world({ dispatcher: [piece], executor: [{ text: "CHANGED: src/a.ts" }], observer: [APPROVE] });
