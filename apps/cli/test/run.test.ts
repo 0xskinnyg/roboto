@@ -221,12 +221,12 @@ describe("roboto run --once --fake, on a real repository", () => {
     expect(ledgerLines()).toBe(1); // nothing new was spent
   });
 
-  it("tasks waiting for a person do not stop planning, and open tasks that wait on one do not start it", async () => {
+  it("a task that waits on a [!] one does not keep Roboto idle: nothing is ready, so it plans", async () => {
     const waiting = project({ backlog: "# Backlog\n- [ ] T1 Blocked (after: H1)\n- [!] H1 Needs a decision\n" });
     const h = harness();
     await run(["run", waiting.dir, "--once", "--fake"], h.io);
-    expect(h.out()).toContain("idle: no task is ready");
-    expect(existsSync(join(waiting.dir, ".roboto", "ledger.jsonl"))).toBe(false); // no planner step was paid for
+    expect(h.out()).toContain("no ready task: auditing the project");
+    expect(existsSync(join(waiting.dir, ".roboto", "ledger.jsonl"))).toBe(true); // the planner step was paid for
   });
 
   it("does not start while paused, and starts after resume", async () => {

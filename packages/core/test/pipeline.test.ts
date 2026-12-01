@@ -479,3 +479,60 @@ describe("reading the agents' answers", () => {
     expect(slug("x".repeat(80))).toHaveLength(40);
   });
 });
+
+describe("never idle behind a task that waits for a person", () => {
+  const STUCK = "# Backlog\n- [!] H1 Needs a decision\n  Roboto: the reviewer blocked it: the spec conflicts with the code.\n- [ ] T1 Waits on it (after: H1)\n";
+  const plannerWorld = (replies: Record<string, Reply[]>, text = STUCK, improve = true, over: Partial<PipelineDeps> = {}) => {
+    const w = world(replies, { specs: { dispatcher: spec("dispatcher"), executor: spec("executor"), observer: spec("observer"), planner: spec("planner") }, repoContext: () => ({ readme: "r", tree: ["a.ts"], commits: ["c"] }), ...over });
+    w.deps.config = { ...CFG, improve };
+    w.backlog.text = text;
+    return w;
+  };
+  const SETTLE = { text: "DROP: H1 - the spec conflicts with the code, so it is replaced\nGOAL: keep going\n- [ ] IMP-1 The corrected version of H1\n  Evidence: x. Done when tests pass." };
+
+  it("an open task that waits on a [!] one is not ready, so Roboto plans instead of idling", async () => {
+    const w = plannerWorld({ planner: [SETTLE] });
+    const out = await runOnce(w.deps);
+    expect(w.records.map((r) => r.role)).toContain("planner");
+    expect(out.kind).not.toBe("idle");
+  });
+
+  it("a DROP closes the [!] task with the reason, adds its replacement, and commits both", async () => {
+    const w = plannerWorld({ planner: [SETTLE] });
+    await runOnce(w.deps);
+    const t = parseBacklog(w.backlog.text);
+    expect(t.find((x) => x.key === "H1")?.status).toBe("done");
+    expect(w.backlog.text).toContain("settled by the audit without a person: the spec conflicts with the code, so it is replaced");
+    expect(t.find((x) => x.key === "IMP-1")?.status).toBe("open");
+    expect(w.git.committed[0]?.message).toBe("chore(backlog): audit adds IMP-1; settle H1");
+  });
+
+  it("when the dispatcher asks for a person, the planner settles what it can first, and the loop goes on", async () => {
+    const text = "# Backlog\n- [!] H1 Old\n- [ ] A1 Manual check left\n";
+    const w = plannerWorld({ dispatcher: [{ text: "TASK: human\nQUESTION: which one?" }], planner: [{ text: "DROP: H1 - only a manual check was left\nDONE: nothing else" }] }, text);
+    w.backlog.text = text;
+    const out = await runOnce(w.deps);
+    expect(out).toMatchObject({ kind: "idle", reason: expect.stringContaining("settled") });
+    expect(parseBacklog(w.backlog.text).find((x) => x.key === "H1")?.status).toBe("done");
+  });
+
+  it("if the planner can settle nothing, a person is asked, as before", async () => {
+    const text = "# Backlog\n- [!] H1 Real decision\n- [ ] A1 Needs it\n";
+    const w = plannerWorld({ dispatcher: [{ text: "TASK: human\nQUESTION: which one?" }], planner: [{ text: "DONE: nothing I can settle" }] }, text);
+    expect(stopped(await runOnce(w.deps)).code).toBe("human");
+    expect(parseBacklog(w.backlog.text).find((x) => x.key === "H1")?.status).toBe("human");
+  });
+
+  it("without improving, the dispatcher's question goes straight to a person and no planner is paid for", async () => {
+    const text = "# Backlog\n- [!] H1 Old\n- [ ] A1 Needs it\n";
+    const w = plannerWorld({ dispatcher: [{ text: "TASK: human\nQUESTION: which one?" }] }, text, false);
+    expect(stopped(await runOnce(w.deps)).code).toBe("human");
+    expect(w.records.map((r) => r.role)).not.toContain("planner");
+  });
+
+  it("a plan that drops a task that is not waiting for a person is refused whole", async () => {
+    const w = plannerWorld({ planner: [{ text: "DROP: T1 - not mine to drop\nGOAL: x\n- [ ] IMP-1 y" }] });
+    expect(stopped(await runOnce(w.deps)).code).toBe("bad_plan");
+    expect(parseBacklog(w.backlog.text).find((x) => x.key === "T1")?.status).toBe("open");
+  });
+});
