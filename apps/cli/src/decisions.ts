@@ -22,12 +22,20 @@ export function saveDecision(dir: string, d: StoredDecision): void {
   writeFileSync(fileOf(dir, d.id), JSON.stringify(d, null, 2) + "\n");
 }
 
+/** True only for an object with a string `id` and an `options` array; anything else is a damaged file. */
+export function isDecisionShape(v: unknown): v is StoredDecision {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const r = v as Record<string, unknown>;
+  return typeof r.id === "string" && Array.isArray(r.options);
+}
+
 export function readDecision(dir: string, id: string): StoredDecision | undefined {
   if (!/^[\w.-]+$/.test(id)) return undefined; // an id is a file name; never a path
   const file = fileOf(dir, id);
   if (!existsSync(file)) return undefined;
   try {
-    return JSON.parse(readFileSync(file, "utf8")) as StoredDecision;
+    const v: unknown = JSON.parse(readFileSync(file, "utf8"));
+    return isDecisionShape(v) ? v : undefined;
   } catch {
     return undefined;
   }
