@@ -49,6 +49,14 @@ describe("a damaged ledger line", () => {
     expect(store.spentOn("2026-11-28")).toBe(3);
   });
 
+  it("skips a negative costUsd, so it cannot count as money saved", () => {
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const dir = workspace([good(0.25), good(-50)]);
+    const store = new FileStore(dir);
+    expect(store.spentOn("2026-11-28")).toBe(0.25);
+    expect(store.skippedLedgerLines).toBe(1);
+  });
+
   it("does not stop `status`", () => {
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const dir = workspace([good(0.25), '{"at":"2026-11-2', good(0.5)]);
