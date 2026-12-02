@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mergeInbox } from "@roboto/core";
 import { parseConfig } from "@roboto/shared";
-import { DiscordBot, DiscordWebhook, ExecChannel, buildNotifier, type ExecFn, type Fetch } from "../src/channels.js";
+import { DiscordBot, DiscordWebhook, ExecChannel, buildNotifier, discordBody, type ExecFn, type Fetch } from "../src/channels.js";
 import { handleCommand, pollOnce, type PollDeps } from "../src/control.js";
 import { appendInbox, commitInbox, takeInbox } from "../src/inbox.js";
 import { DemoAgent } from "../src/demo-agent.js";
@@ -77,6 +77,27 @@ describe("channels", () => {
   });
   it("secrets are not config: unknown keys are refused", () => {
     expect(() => parseConfig('[notify.discord]\nwebhook = "https://x"')).toThrow();
+  });
+});
+
+describe("discordBody cut", () => {
+  const content = (body: string) => (JSON.parse(discordBody(body)) as { content: string }).content;
+  const loneSurrogate = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+  it("drops the first half of an emoji at the cut", () => {
+    const body = "a".repeat(1899) + "😀" + "tail";
+    const out = content(body);
+    expect(out).toBe("a".repeat(1899));
+    expect(loneSurrogate.test(out)).toBe(false);
+    expect(discordBody(body)).not.toMatch(/\\ud[89ab]/i);
+  });
+  it("leaves short text unchanged", () => {
+    expect(content("hello 😀")).toBe("hello 😀");
+  });
+  it("leaves exactly 1900 characters unchanged", () => {
+    const body = "b".repeat(1900);
+    expect(content(body)).toBe(body);
+    const emojiEnd = "b".repeat(1898) + "😀";
+    expect(content(emojiEnd)).toBe(emojiEnd);
   });
 });
 
