@@ -33,6 +33,9 @@ describe("what a tool call means in words", () => {
     expect(describeTool("Read", '{"file_path":"src/a.')).toBe("reading a file");
     expect(describeTool("Mystery", "")).toBe("using Mystery");
     expect(describeTool("Bash", "{}")).toBe("running a command");
+    expect(describeTool("Read", "null")).toBe("reading a file");
+    expect(describeTool("Bash", "[1]")).toBe("running a command");
+    expect(describeTool("Grep", "5")).toBe(describeTool("Grep", "{}"));
   });
 });
 

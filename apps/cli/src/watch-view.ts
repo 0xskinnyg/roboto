@@ -44,7 +44,10 @@ const VERB: Record<string, [Mood, string]> = {
 export function describeTool(tool: string, input: string): string {
   let o: Record<string, unknown> = {};
   try {
-    o = JSON.parse(input) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(input);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      o = parsed as Record<string, unknown>;
+    }
   } catch {
     /* a cut input: fall back to the tool name */
   }
