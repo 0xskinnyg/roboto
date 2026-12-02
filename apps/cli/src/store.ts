@@ -120,7 +120,7 @@ export class FileStore {
   skippedLedgerLines = 0;
   private warnedLedger = false;
 
-  /** Every good ledger entry. A line that does not parse, or lacks a numeric `costUsd` or a string `day`, is skipped and counted. */
+  /** Every good ledger entry. A line that does not parse, or lacks a numeric, non-negative `costUsd` or a string `day`, is skipped and counted. */
   ledger(): LedgerEntry[] {
     const f = join(this.dir, "ledger.jsonl");
     this.skippedLedgerLines = 0;
@@ -130,7 +130,7 @@ export class FileStore {
       if (l.trim() === "") continue;
       try {
         const v = JSON.parse(l) as Partial<LedgerEntry> | null;
-        if (v && typeof v === "object" && typeof v.costUsd === "number" && Number.isFinite(v.costUsd) && typeof v.day === "string") {
+        if (v && typeof v === "object" && typeof v.costUsd === "number" && Number.isFinite(v.costUsd) && v.costUsd >= 0 && typeof v.day === "string") {
           out.push(v as LedgerEntry);
           continue;
         }
