@@ -118,6 +118,44 @@ export interface PlanContext {
   previousError?: string;
 }
 
+const TASK_LINE = /^- \[( |x|X|!)\] (\S+) (.*?)(?:\s*\(after:\s*([^)]*)\))?\s*$/;
+
+/**
+ * The backlog made to fit `max` characters for the planner. Text that already fits is returned unchanged.
+ * Otherwise the header and goal stay, every open and `[!]` task stays in full with its body, and each done
+ * task shrinks to `- [x] KEY Title`. If that is still too long, the oldest done lines go first, and a line
+ * says how many. Open and `[!]` tasks are never dropped. Pure.
+ */
+export function compactBacklog(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const out: { line: string; done: boolean }[] = [];
+  let inDone = false;
+  for (const line of text.split(/\r?\n/)) {
+    const m = TASK_LINE.exec(line);
+    if (m) {
+      inDone = m[1] !== " " && m[1] !== "!";
+      out.push(inDone ? { line: `- [x] ${m[2]} ${m[3]!.trim()}`, done: true } : { line, done: false });
+    } else if (inDone && /^\s{2,}\S/.test(line)) {
+      continue; // a done task's body
+    } else {
+      if (/^\S/.test(line)) inDone = false;
+      out.push({ line, done: false });
+    }
+  }
+  const render = (dropped: number): string => {
+    const doneIdx = out.flatMap((o, i) => (o.done ? [i] : []));
+    const gone = new Set(doneIdx.slice(0, dropped));
+    const lines = out.flatMap((o, i) => (gone.has(i) ? [] : [o.line]));
+    if (dropped > 0) lines.splice(Math.max(0, doneIdx[dropped] !== undefined ? lines.indexOf(out[doneIdx[dropped]!]!.line) : lines.length), 0, `(${dropped} older done task${dropped === 1 ? "" : "s"} not shown)`);
+    return lines.join("\n");
+  };
+  const total = out.filter((o) => o.done).length;
+  let dropped = 0;
+  let result = render(0);
+  while (result.length > max && dropped < total) result = render(++dropped);
+  return result;
+}
+
 /** The next free `IMP-n` task id: improvement tasks are numbered on from the highest one the backlog has. */
 export function nextImproveKey(backlog: string): string {
   let max = 0;
@@ -182,6 +220,6 @@ export function planPrompt(c: PlanContext): string {
     "```",
     clip(c.readme || "(no README)", 8_000),
     "```",
-    c.backlog.trim() ? `\nThe backlog so far (no task in it is ready to start: they are done, need a person, or wait for one):\n\`\`\`\n${clip(c.backlog, 6_000)}\n\`\`\`` : "\nThere is no backlog yet.",
+    c.backlog.trim() ? `\nThe backlog so far (no task in it is ready to start: they are done, need a person, or wait for one):\n\`\`\`\n${compactBacklog(c.backlog, 6_000)}\n\`\`\`` : "\nThere is no backlog yet.",
   ].join("\n");
 }

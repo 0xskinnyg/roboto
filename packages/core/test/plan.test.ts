@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyDrops, goalOf, nextImproveKey, parsePlan, planPrompt, ready, renderPlan, parseBacklog, type Task } from "../src/index.js";
+import { applyDrops, compactBacklog, goalOf, nextImproveKey, parsePlan, planPrompt, ready, renderPlan, parseBacklog, type Task } from "../src/index.js";
 
 const existing = (text: string): Task[] => parseBacklog(text);
 const GOOD = `GOAL: A working CLI with tests.
@@ -173,5 +173,34 @@ describe("DROP: settling tasks that wait for a person", () => {
     expect(planPrompt({ ...base, improve: true, backlog: "- [!] H1 x\n" })).toContain("TRIAGE");
     expect(planPrompt({ ...base, improve: true, backlog: "- [x] H1 x\n" })).not.toContain("TRIAGE");
     expect(planPrompt({ ...base, improve: false, backlog: "- [!] H1 x\n" })).not.toContain("TRIAGE");
+  });
+});
+
+describe("compactBacklog in the planner prompt", () => {
+  const base = { readme: "# Hi", tree: ["a.ts"], commits: [], checks: ["pnpm test"] };
+  const done = Array.from({ length: 200 }, (_, i) => `- [x] IMP-${i + 1} Finished task number ${i + 1}\n  ${"details ".repeat(10)}`).join("\n");
+
+  it("shows an open task at the bottom of a long backlog, with its body", () => {
+    const backlog = `# Backlog\n> Goal: Ship it.\n\n${done}\n- [ ] IMP-201 The newest open task\n  Its body says what to build.\n`;
+    expect(backlog.length).toBeGreaterThan(6_000);
+    const p = planPrompt({ ...base, backlog });
+    expect(p).toContain("IMP-201 The newest open task");
+    expect(p).toContain("Its body says what to build.");
+    expect(p).toContain("> Goal: Ship it.");
+    expect(p).toContain("older done tasks not shown");
+    expect(p).not.toContain("details details");
+  });
+
+  it("leaves a short backlog unchanged", () => {
+    const backlog = "# B\n- [x] A1 Done\n  body\n- [ ] A2 Open\n";
+    expect(compactBacklog(backlog, 6_000)).toBe(backlog);
+    expect(planPrompt({ ...base, backlog })).toContain(backlog);
+  });
+
+  it("shows the highest IMP key and keeps [!] tasks in full", () => {
+    const backlog = `${done}\n- [!] IMP-150 Waits for a person\n  needs a key\n- [x] IMP-999 Newest done\n`;
+    const p = planPrompt({ ...base, backlog });
+    expect(p).toContain("IMP-999");
+    expect(p).toContain("needs a key");
   });
 });
