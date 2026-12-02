@@ -262,6 +262,42 @@ describe("roboto run --once --fake, on a real repository", () => {
     expect(existsSync(join(dir, "DEMO.md"))).toBe(true);
   });
 
+  it("a PAUSE made mid-run ends the loop with exit code 1: no second task, and the stop is `paused`, not a stall", async () => {
+    const { dir } = project();
+    let executors = 0;
+    class Pausing implements AgentRunner {
+      async *run(req: StepRequest): AsyncGenerator<Extract<StepEventBody, { type: "assistant.text" }>, StepResult> {
+        const result = (outcome: StepResult["outcome"], text: string): StepResult => ({ outcome, sessionId: "s", numTurns: 1, costUsd: 0.01, text, errors: [] });
+        if (req.role === "dispatcher") return result("success", "TASK: T1 First task");
+        executors++;
+        mkdirSync(join(dir, ".roboto"), { recursive: true });
+        writeFileSync(join(dir, ".roboto", "PAUSE"), ""); // the owner pauses while the executor works
+        return result("aborted", "");
+      }
+    }
+    // A fake sleep and a timeout: if the loop wrongly waits instead of returning, the test fails rather than hangs.
+    const sleeps: number[] = [];
+    const h = harness({
+      runner: new Pausing(),
+      env: { ROBOTO_HOME: mkdtempSync(join(tmpdir(), "roboto-home-")) },
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        throw new Error("the loop must not rest after a paused stop");
+      },
+    });
+    expect(await run(["run", dir], h.io)).toBe(1);
+    expect(sleeps).toEqual([]);
+    expect(executors).toBe(1);
+    expect(readFileSync(join(dir, "backlog.md"), "utf8")).toContain("- [ ] T2 Second task");
+    expect(readFileSync(join(dir, "backlog.md"), "utf8")).not.toContain("- [x]");
+    const runs = lines(join(dir, ".roboto", "runs.jsonl"));
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ kind: "stopped", code: "paused" });
+    expect(h.out()).toContain("stopped (paused)");
+    expect(h.out()).not.toContain("stall");
+    expect(h.out()).not.toContain("not giving up");
+  }, 20000);
+
   it("a project's own agents override Roboto's, and the budget is enforced by cost", async () => {
     const { dir } = project({ config: "push_after_merge = false\n[budget]\ndaily_usd = 0.02\n" });
     const h = harness();
