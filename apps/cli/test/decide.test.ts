@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { decisionFor } from "@roboto/core";
 import type { StopCode } from "@roboto/shared";
 import { describe, expect, it } from "vitest";
-import { damagedDecisions, listOpen, readDecision, saveDecision } from "../src/decisions.js";
+import { answerDecision, damagedDecisions, listAll, listOpen, readDecision, saveDecision } from "../src/decisions.js";
 import { run, type Env } from "../src/main.js";
 
 const NOW = new Date("2026-11-28T12:00:00Z");
@@ -190,5 +190,18 @@ describe("damaged decision files", () => {
     expect(bad[1]!.reason).toBe("missing field createdAt");
     expect(bad[2]!.reason).toBe("not a JSON object");
     expect(damagedDecisions(mkdtempSync(join(tmpdir(), "roboto-nodir-")))).toEqual([]);
+  });
+
+  it("readDecision treats a file that is not a decision object as damaged", () => {
+    const dir = setup();
+    for (const [i, body] of ["null", "[]", "{}", '"x"'].entries()) {
+      const id = `bad${i}`;
+      writeFileSync(join(decisions(dir), `${id}.json`), body);
+      expect(readDecision(dir, id)).toBeUndefined();
+      expect(() => answerDecision(dir, id, "1", "ana", NOW)).toThrow(/no decision/);
+    }
+    expect(readDecision(dir, "d1")!.id).toBe("d1");
+    expect(listAll(dir).map((d) => d.id)).toEqual(["d1"]);
+    expect(listOpen(dir).map((d) => d.id)).toEqual(["d1"]);
   });
 });
