@@ -385,6 +385,14 @@ describe("starting", () => {
     expect(w.agent.requests).toHaveLength(0);
   });
 
+  it("names the missing key when an open task waits for a task that is not in the backlog", async () => {
+    const w = world({});
+    w.backlog.text = "- [ ] A1 Stuck (after: XYZ)\n- [x] A0 Done\n";
+    const out = await runOnce(w.deps);
+    expect(out).toEqual({ kind: "idle", reason: "no task is ready; A1 waits for XYZ, which is not in the backlog" });
+    expect(w.agent.requests).toHaveLength(0);
+  });
+
   it("stalls after enough runs without a merge", async () => {
     const w = world({}, { recentRuns: () => [{ taskKey: "A1", merged: false }, { taskKey: "A1", merged: false }, { taskKey: "A1", merged: false }] });
     expect(stopped(await runOnce(w.deps)).code).toBe("stall");

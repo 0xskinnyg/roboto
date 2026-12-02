@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BacklogError, duplicateKeys, matchesAny, parseBacklog, ready, setStatus } from "../src/index.js";
+import { BacklogError, describeStuck, duplicateKeys, matchesAny, parseBacklog, ready, setStatus, stuckDeps } from "../src/index.js";
 
 const TEXT = `# Backlog
 
@@ -87,5 +87,30 @@ describe("duplicate keys", () => {
     const tasks = parseBacklog(TEXT);
     expect(duplicateKeys(tasks)).toEqual([]);
     expect(ready(tasks).map((t) => t.key)).toEqual(["A1", "A5"]);
+  });
+});
+
+describe("stuckDeps", () => {
+  it("reports a key that is not in the backlog", () => {
+    const s = stuckDeps(parseBacklog("- [ ] A1 One (after: XYZ)\n- [x] A0 Done\n"));
+    expect(s).toEqual({ missing: [{ task: "A1", keys: ["XYZ"] }], cycles: [] });
+    expect(describeStuck(s)).toBe("A1 waits for XYZ, which is not in the backlog");
+  });
+
+  it("reports a two-task loop once", () => {
+    const s = stuckDeps(parseBacklog("- [ ] A (after: B)\n- [ ] B (after: A)\n"));
+    expect(s.missing).toEqual([]);
+    expect(s.cycles).toEqual([["A", "B"]]);
+    expect(describeStuck(s)).toBe("A -> B -> A wait on each other in a loop");
+  });
+
+  it("reports a task that waits for itself", () => {
+    expect(stuckDeps(parseBacklog("- [ ] A (after: A)\n")).cycles).toEqual([["A"]]);
+  });
+
+  it("reports nothing for a healthy chain, or a dependency on a done or human task", () => {
+    const s = stuckDeps(parseBacklog("- [x] A0 Done\n- [!] H1 Human\n- [ ] A1 One (after: A0)\n- [ ] A2 Two (after: A1, H1)\n"));
+    expect(s).toEqual({ missing: [], cycles: [] });
+    expect(describeStuck(s)).toBe("");
   });
 });

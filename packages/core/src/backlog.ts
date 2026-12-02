@@ -53,6 +53,59 @@ export function ready(tasks: readonly Task[]): Task[] {
   });
 }
 
+export interface StuckDeps {
+  /** Open tasks that wait on keys that are not in the backlog, in file order. */
+  missing: { task: string; keys: string[] }[];
+  /** Cycles among open tasks, each once, starting at the task that comes first in the file. */
+  cycles: string[][];
+}
+
+/** Why open tasks can never start: `after` keys that are not in the backlog, and loops among open tasks. Pure. */
+export function stuckDeps(tasks: readonly Task[]): StuckDeps {
+  const all = new Set(tasks.map((t) => t.key));
+  const open = new Map<string, Task>();
+  for (const t of tasks) if (t.status === "open" && !open.has(t.key)) open.set(t.key, t);
+  const order = [...open.keys()];
+  const missing: StuckDeps["missing"] = [];
+  for (const t of open.values()) {
+    const keys = [...new Set(t.deps.filter((d) => !all.has(d)))];
+    if (keys.length) missing.push({ task: t.key, keys });
+  }
+  const cycles: string[][] = [];
+  const seenCycles = new Set<string>();
+  const done = new Set<string>();
+  const path: string[] = [];
+  const visit = (key: string): void => {
+    const at = path.indexOf(key);
+    if (at >= 0) {
+      const loop = path.slice(at);
+      const first = loop.reduce((best, k, i) => (order.indexOf(k) < order.indexOf(loop[best]!) ? i : best), 0);
+      const norm = [...loop.slice(first), ...loop.slice(0, first)];
+      if (!seenCycles.has(norm.join("\0"))) {
+        seenCycles.add(norm.join("\0"));
+        cycles.push(norm);
+      }
+      return;
+    }
+    if (done.has(key)) return;
+    path.push(key);
+    for (const d of open.get(key)!.deps) if (open.has(d)) visit(d);
+    path.pop();
+    done.add(key);
+  };
+  for (const key of order) visit(key);
+  return { missing, cycles };
+}
+
+/** One sentence per problem found by `stuckDeps`, joined with "; ". Empty when nothing is stuck. Pure. */
+export function describeStuck(s: StuckDeps): string {
+  const parts = s.missing.map((m) => `${m.task} waits for ${m.keys.join(", ")}, which ${m.keys.length > 1 ? "are" : "is"} not in the backlog`);
+  for (const c of s.cycles) {
+    parts.push(c.length === 1 ? `${c[0]} waits for itself` : `${c.join(" -> ")} -> ${c[0]} wait on each other in a loop`);
+  }
+  return parts.join("; ");
+}
+
 /** Keys that appear more than once, each listed once, in the order of their first repeat. Pure. */
 export function duplicateKeys(tasks: readonly Task[]): string[] {
   const seen = new Set<string>();

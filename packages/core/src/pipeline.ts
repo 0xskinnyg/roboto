@@ -1,6 +1,6 @@
 import type { AgentSpec, StopCode } from "@roboto/shared";
 import { usageLimitText } from "./limit.js";
-import { duplicateKeys, findTask, parseBacklog, ready, setStatus, type Task } from "./backlog.js";
+import { describeStuck, duplicateKeys, findTask, parseBacklog, ready, setStatus, stuckDeps, type Task } from "./backlog.js";
 import { MAX_PLAN_TASKS, applyDrops, parsePlan, planPrompt, renderPlan, type PlanContext } from "./plan.js";
 import { checkBudgets, dayKey } from "./budget.js";
 import { matchesAny } from "./glob.js";
@@ -233,7 +233,9 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
   }
   if (candidates.length === 0) {
     const waiting = tasks.filter((t) => t.status === "human").length;
-    return { kind: "idle", reason: waiting ? `no task is ready; ${waiting} wait for a human (marked [!])` : "no task is ready" };
+    const stuck = describeStuck(stuckDeps(tasks));
+    const notes = [waiting ? `${waiting} wait for a human (marked [!])` : "", stuck].filter(Boolean);
+    return { kind: "idle", reason: notes.length ? `no task is ready; ${notes.join("; ")}` : "no task is ready" };
   }
 
 
