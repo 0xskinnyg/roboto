@@ -28,6 +28,15 @@ describe("secrets", () => {
     expect(parseSecrets("A_KEY=1\nB_KEY=2\n")).toEqual({ A_KEY: "1", B_KEY: "2" });
   });
 
+  it("keeps leading and trailing spaces of a saved value", () => {
+    saveSecret(home, "MY_TOKEN", " a b ");
+    expect(loadSecrets(home).MY_TOKEN).toBe(" a b ");
+  });
+
+  it("parses CRLF line endings without a trailing \\r", () => {
+    expect(parseSecrets("A_KEY=one\r\nB_KEY=two\r\n")).toEqual({ A_KEY: "one", B_KEY: "two" });
+  });
+
   it("parseSecrets skips names saveSecret would refuse", () => {
     expect(parseSecrets("A=1\nlower=2\nOK_NAME=3\n")).toEqual({ OK_NAME: "3" });
   });
