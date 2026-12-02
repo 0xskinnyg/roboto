@@ -15,7 +15,13 @@ export const discordHeaders = (token?: string): Record<string, string> => ({
 });
 
 /** A message that pings nobody, and fits Discord's 2000 characters. */
-export const discordBody = (content: string) => JSON.stringify({ content: content.slice(0, 1900), allowed_mentions: { parse: [] } });
+export const discordBody = (content: string) => {
+  let cut = content.slice(0, 1900);
+  const last = cut.charCodeAt(cut.length - 1);
+  // Do not leave half an emoji: a lone high surrogate becomes an escape Discord may refuse.
+  if (cut.length < content.length && last >= 0xd800 && last <= 0xdbff) cut = cut.slice(0, -1);
+  return JSON.stringify({ content: cut, allowed_mentions: { parse: [] } });
+};
 
 const text = (m: Message) => `**${m.title}**\n${m.body}`;
 
