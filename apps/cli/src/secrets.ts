@@ -8,7 +8,7 @@ export const SECRET_NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
 export function parseSecrets(text: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const line of text.split("\n")) {
-    const m = /^([^=]+)=(.*)$/.exec(line.trim());
+    const m = /^([^=]+)=(.*)$/.exec(line.replace(/\r$/, ""));
     if (m && SECRET_NAME.test(m[1]!)) out[m[1]!] = m[2]!;
   }
   return out;
