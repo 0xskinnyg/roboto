@@ -1,5 +1,6 @@
 import { clip } from "./step.js";
 import type { Task } from "./backlog.js";
+import { compactBacklog } from "./plan.js";
 
 export type Dispatch = { kind: "task"; key: string; /** What the chosen piece leaves undone; absent when it finishes the whole task. */ left?: string } | { kind: "none"; why: string } | { kind: "human"; question: string };
 
@@ -46,10 +47,11 @@ export function dispatchPrompt(backlog: string, candidates: readonly Task[], che
     "If you cut the task and the change you plan does NOT finish all of it, add a line `LEFT: <what is still undone>` so the task stays open;",
     "if the change finishes the whole task, add `LEFT: none`. A task is only done when every part of its description exists.",
     checks.length ? `\nThe project's checks are: ${checks.join(" && ")}` : "",
+    ...candidates.flatMap((t) => ["", `### ${t.key}: ${t.title}`, ...(t.body ? [clip(t.body, 1_500)] : [])]),
     "",
     "The backlog (backlog.md):",
     "```",
-    clip(backlog, 12_000),
+    compactBacklog(backlog, 12_000),
     "```",
   ].join("\n");
 }

@@ -2,6 +2,8 @@ import { STOP_CODES } from "@roboto/shared";
 import { describe, expect, it } from "vitest";
 import {
   STOPS,
+  dispatchPrompt,
+  parseBacklog,
   canAutoRestart,
   checkBudget,
   checkBudgets,
@@ -217,5 +219,24 @@ describe("insertAfterPriority", () => {
     expect(isPriorityTask({ key: "IMP-34" }, "KAN")).toBe(false);
     expect(isPriorityTask({ key: "KAN-77x" }, "KAN")).toBe(false);
     expect(isPriorityTask({ key: "XKAN-77" }, "KAN")).toBe(false);
+  });
+});
+
+describe("dispatchPrompt", () => {
+  it("shows the only ready task in full when the backlog is longer than 12,000 characters", () => {
+    const done = Array.from({ length: 200 }, (_, i) => `- [x] IMP-${i + 1} Finished task number ${i + 1}\n  ${"details ".repeat(12)}`).join("\n");
+    const backlog = `# Backlog\n\n${done}\n- [ ] IMP-201 The last ready task\n  Its body says what to build.\n`;
+    expect(backlog.length).toBeGreaterThan(12_000);
+    const p = dispatchPrompt(backlog, parseBacklog(backlog).filter((t) => t.key === "IMP-201"), []);
+    expect(p).toContain("IMP-201: The last ready task");
+    expect(p).toContain("Its body says what to build.");
+    expect(p).not.toContain("details details");
+  });
+
+  it("clips a candidate's body to 1,500 characters and leaves a short backlog whole", () => {
+    const backlog = `- [ ] A1 Big\n  ${"x".repeat(3_000)}\n`;
+    const p = dispatchPrompt(backlog, parseBacklog(backlog), []);
+    expect(p).toContain(backlog);
+    expect(p.split("### A1: Big")[1]!.split("The backlog")[0]!.length).toBeLessThan(1_700);
   });
 });
