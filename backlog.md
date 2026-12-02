@@ -352,7 +352,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `apps/cli/src/inbox.ts:26` runs `appendFileSync(taking, readFileSync(inbox, "utf8"))` and never checks that `inbox.taking` ends with `\n`. A left-over `inbox.taking` can end mid-line, for example after a crash while a line was being written. In that case the first new line is glued onto it, which gives one corrupted task, or a lost `@reopen KEY`.
   Change `takeInbox` so it adds `\n` before appending when `taking` is not empty and does not end with `\n`. The returned text then never joins two lines.
   Add a test in `apps/cli/test/messaging.test.ts`. Write `inbox.taking` as `"left over"` (no newline), call `appendInbox(dir, "a")`, then call `takeInbox`. It must return `"left over\na\n"`. The test must fail on the old code. Done when `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-42 `roboto models set|reset` error for an unknown role must list every role, including `planner`
+- [x] IMP-42 `roboto models set|reset` error for an unknown role must list every role, including `planner`
   Evidence: `apps/cli/src/models.ts:84` and `:99` say "Use dispatcher, executor, observer, or all.", but `ROLES` (line 7) also holds `planner`. A user who mistypes the planner role is not told that `planner` is valid.
   Build the message from `ROLES` in one small helper used by both `setModel` and `resetModel`. Add tests to `apps/cli/test/models.test.ts` with a temp workspace. `setModel` and `resetModel` with role `bogus` throw a `UserError` whose text names all four roles and `all`. `roboto models set planner codex/x` is accepted and writes `[roles.planner]`.
   Done when `pnpm typecheck && pnpm test` passes and the new tests fail on the old code.
