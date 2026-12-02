@@ -40,7 +40,7 @@ export function parsePlan(answer: string, existing: readonly Task[], maxTasks = 
     if (!why) return { ok: false, error: `DROP ${key} has no reason` };
     if (!drops.some((d) => d.key === key)) drops.push({ key, why });
   }
-  const done = /^\s*DONE:\s*([\s\S]*?)\s*$/im.exec(text);
+  const done = /^\s*DONE:\s*([\s\S]*?)\s*(?![\s\S])/im.exec(text);
   const goalAt = /^\s*GOAL:/im.exec(text);
   if (done && (!goalAt || done.index < goalAt.index)) return { ok: true, done: true, why: oneLine(done[1]!.replace(DROP_LINE, "")) || "nothing left to do", drops };
   if (!goalAt) return drops.length ? { ok: true, done: true, why: `settled ${drops.map((d) => d.key).join(", ")}`, drops } : { ok: false, error: "the planner's answer has no GOAL line" };

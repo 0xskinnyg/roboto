@@ -24,6 +24,14 @@ describe("parsePlan", () => {
   it("reads DONE as nothing left to do", () => {
     expect(parsePlan("DONE: the README is fully implemented.", [])).toEqual({ ok: true, done: true, why: "the README is fully implemented.", drops: [] });
   });
+  it("keeps a DONE reason that runs over several lines", () => {
+    expect(parsePlan("DONE: a\nb", [])).toEqual({ ok: true, done: true, why: "a b", drops: [] });
+    expect(parsePlan("DONE:\nreason on the next line", [])).toEqual({ ok: true, done: true, why: "reason on the next line", drops: [] });
+  });
+  it("keeps DROP lines out of a multi-line DONE reason", () => {
+    const existing = parseBacklog("- [!] H1 Stuck\n");
+    expect(parsePlan("DONE: a\nb\nDROP: H1 - gone\n", existing)).toMatchObject({ ok: true, done: true, why: "a b", drops: [{ key: "H1", why: "gone" }] });
+  });
   it("refuses an answer with no goal, no tasks, or an empty goal", () => {
     expect(parsePlan("- [ ] P1 Do it", [])).toMatchObject({ ok: false, error: expect.stringContaining("no GOAL") });
     expect(parsePlan("GOAL: x", [])).toMatchObject({ ok: false, error: expect.stringContaining("no tasks") });
