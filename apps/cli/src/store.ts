@@ -76,7 +76,15 @@ export class FileStore {
   }
 
   appendLedger(entry: Omit<LedgerEntry, "day">): void {
-    const full: LedgerEntry = { ...entry, day: dayKey(new Date(entry.at)) };
+    // A NaN or Infinity cost would serialize as `null`, and a negative one is refused by `ledger()`; either
+    // way the line would read back as damaged and the step would vanish from the budget. We keep the step
+    // on the ledger with cost 0 and warn on stderr every time, so the unknown spend is never silent.
+    let costUsd = entry.costUsd;
+    if (!Number.isFinite(costUsd) || costUsd < 0) {
+      process.stderr.write(`roboto: step ${entry.stepId} had an invalid cost (${String(costUsd)}); recorded $0 in the ledger\n`);
+      costUsd = 0;
+    }
+    const full: LedgerEntry = { ...entry, costUsd, day: dayKey(new Date(entry.at)) };
     appendFileSync(this.file("ledger.jsonl"), JSON.stringify(full) + "\n");
   }
 

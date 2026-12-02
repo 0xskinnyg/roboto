@@ -57,6 +57,26 @@ describe("a damaged ledger line", () => {
     expect(store.skippedLedgerLines).toBe(1);
   });
 
+  it.each([NaN, Infinity, -Infinity, -5])("appendLedger records 0 and warns for costUsd %s, so the line reads back", (cost) => {
+    const warn = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const dir = workspace([]);
+    const store = new FileStore(dir);
+    store.appendLedger({ at: "2026-11-28T10:00:00Z", stepId: "s", role: "executor", outcome: "ok", costUsd: cost });
+    expect(warn).toHaveBeenCalledTimes(1);
+    const entries = store.ledger();
+    expect(store.skippedLedgerLines).toBe(0);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.costUsd).toBe(0);
+  });
+
+  it("appendLedger passes a valid cost through unchanged and silently", () => {
+    const warn = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const store = new FileStore(workspace([]));
+    store.appendLedger({ at: "2026-11-28T10:00:00Z", stepId: "s", role: "executor", outcome: "ok", costUsd: 0.4 });
+    expect(store.ledger()[0]!.costUsd).toBe(0.4);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it("does not stop `status`", () => {
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const dir = workspace([good(0.25), '{"at":"2026-11-2', good(0.5)]);
