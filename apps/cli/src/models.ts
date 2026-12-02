@@ -77,11 +77,17 @@ export function showModels(dirArg: string, env: NodeJS.ProcessEnv, out: Out): vo
   out.line("change:  roboto models set <role|all> <model> [--effort high]     undo: roboto models reset <role|all>");
 }
 
+/** The roles a `<role|all>` argument names; an unknown one lists every valid role. */
+function rolesFor(roleArg: string): Role[] {
+  const roles = roleArg === "all" ? [...ROLES] : ROLES.filter((r) => r === roleArg);
+  if (!roles.length) throw new UserError(`unknown role "${roleArg}". Use ${ROLES.join(", ")}, or all.`);
+  return roles;
+}
+
 export function setModel(dirArg: string, roleArg: string, modelArg: string, o: SetOptions, env: NodeJS.ProcessEnv, out: Out): void {
   const dir = resolve(dirArg);
   loadConfig(dir); // a clear error when there is no roboto.toml
-  const roles = roleArg === "all" ? [...ROLES] : ROLES.filter((r) => r === roleArg);
-  if (!roles.length) throw new UserError(`unknown role "${roleArg}". Use dispatcher, executor, observer, or all.`);
+  const roles = rolesFor(roleArg);
   if (o.effort && !(EFFORTS as readonly string[]).includes(o.effort)) throw new UserError(`unknown effort "${o.effort}". Use one of: ${EFFORTS.join(", ")}.`);
   const set = parseModelArg(modelArg, o);
   let text = read(dir);
@@ -95,8 +101,7 @@ export function setModel(dirArg: string, roleArg: string, modelArg: string, o: S
 export function resetModel(dirArg: string, roleArg: string, env: NodeJS.ProcessEnv, out: Out): void {
   const dir = resolve(dirArg);
   loadConfig(dir);
-  const roles = roleArg === "all" ? [...ROLES] : ROLES.filter((r) => r === roleArg);
-  if (!roles.length) throw new UserError(`unknown role "${roleArg}". Use dispatcher, executor, observer, or all.`);
+  const roles = rolesFor(roleArg);
   let text = existsSync(join(dir, CONFIG_FILE)) ? read(dir) : "";
   for (const r of roles) text = withoutRole(text, r);
   save(dir, text);

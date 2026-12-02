@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseConfig } from "@roboto/shared";
 import { run, type Env } from "../src/main.js";
-import { inferProvider, parseModelArg, withRole, withoutRole } from "../src/models.js";
+import { UserError, type Out } from "../src/commands.js";
+import { inferProvider, parseModelArg, resetModel, setModel, withRole, withoutRole } from "../src/models.js";
 
 function cli(toml = "# my project\npush_after_merge = false\n\n[budget]\ndaily_usd = 3\n") {
   const dir = mkdtempSync(join(tmpdir(), "roboto-models-"));
@@ -83,6 +84,31 @@ describe("roboto models", () => {
     expect(r.text()).toContain("back to the agent file");
     expect(parseConfig(c.toml()).roles.executor).toBeUndefined();
     expect(parseConfig(c.toml()).roles.observer?.model).toBe("opus");
+  });
+
+  it("names every role, planner included, when the role is unknown", () => {
+    const c = cli();
+    const before = c.toml();
+    const out = { line: () => {} } as unknown as Out;
+    for (const fn of [() => setModel(c.dir, "bogus", "opus", {}, {}, out), () => resetModel(c.dir, "bogus", {}, out)]) {
+      let err: unknown;
+      try {
+        fn();
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(UserError);
+      for (const w of ["dispatcher", "executor", "observer", "planner", "all"]) expect((err as Error).message).toContain(w);
+    }
+    expect(c.toml()).toBe(before);
+  });
+
+  it("accepts the planner role", async () => {
+    const c = cli();
+    const r = await c.go("models", "set", "planner", "codex/x", "-d", c.dir);
+    expect(r.code).toBe(0);
+    expect(c.toml()).toContain("[roles.planner]");
+    expect(parseConfig(c.toml()).roles.planner).toEqual({ provider: "codex", model: "x" });
   });
 
   it("explains mistakes in plain words and leaves the file alone", async () => {
