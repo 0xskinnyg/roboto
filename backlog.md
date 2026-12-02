@@ -386,7 +386,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `apps/cli/src/watch-view.ts:47` casts `JSON.parse(input)` to a record. The `try/catch` covers only a parse error. An input of `null` parses fine and sets `o` to `null`. The next call to `s(...)` then throws a TypeError, and that breaks `roboto watch`.
   Change: after parsing, keep `o` only if the value is a non-null, non-array object. Otherwise fall back to the tool name, as for a cut input.
   Proof: add a test in `apps/cli/test/watch.test.ts`. `describeTool("Read", "null")`, `describeTool("Bash", "[1]")` and `describeTool("Grep", "5")` return the generic text ("reading a file" and so on) and do not throw. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-53 `readDecision` must treat a decision file that is not a decision object as damaged
+- [x] IMP-53 `readDecision` must treat a decision file that is not a decision object as damaged
   Evidence: `apps/cli/src/decisions.ts:30` returns `JSON.parse(...) as StoredDecision` with no shape check. A file containing `null`, `[]` or `{}` is returned as if it were valid. `listOpen` and `listAll` already skip damaged files, but `readDecision` does not. The callers (`answerDecision`, `pollOnce`) can then crash on `d.status` or `d.options`.
   Change: return `undefined` unless the value is an object with a string `id` and an `options` array. Use the same check that `listAll` uses, in one shared helper.
   Proof: add a test in `apps/cli/test/decide.test.ts`. For decision files holding `null`, `[]`, `{}` and `"x"`, `readDecision` returns `undefined`, and `answerDecision` reports that the decision was not found without throwing. `pnpm typecheck && pnpm test` passes.
