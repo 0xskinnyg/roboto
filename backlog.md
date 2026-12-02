@@ -382,7 +382,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `dispatchPrompt` in `packages/core/src/prompts.ts:52` uses `clip(backlog, 12_000)`. In a backlog longer than that, a ready task near the bottom is named in the "ready to start" list, but its description is cut off.
   Use `compactBacklog` from IMP-50 in `dispatchPrompt`. Also print each candidate's body under the candidate list, with each body clipped to 1,500 characters.
   Done when a test in `packages/core/test/core.test.ts` or `pipeline.test.ts` passes. It builds a backlog over 12,000 characters whose only ready task is the last one, and checks that the prompt contains that task's title and body. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-52 `describeTool` must not crash when a tool input is JSON `null`
+- [x] IMP-52 `describeTool` must not crash when a tool input is JSON `null`
   Evidence: `apps/cli/src/watch-view.ts:47` casts `JSON.parse(input)` to a record. The `try/catch` covers only a parse error. An input of `null` parses fine and sets `o` to `null`. The next call to `s(...)` then throws a TypeError, and that breaks `roboto watch`.
   Change: after parsing, keep `o` only if the value is a non-null, non-array object. Otherwise fall back to the tool name, as for a cut input.
   Proof: add a test in `apps/cli/test/watch.test.ts`. `describeTool("Read", "null")`, `describeTool("Bash", "[1]")` and `describeTool("Grep", "5")` return the generic text ("reading a file" and so on) and do not throw. `pnpm typecheck && pnpm test` passes.
