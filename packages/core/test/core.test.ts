@@ -139,6 +139,22 @@ describe("stallWindow", () => {
     const runs = [run("2026-11-28T21:30:00Z", "stopped", "stall"), run("2026-11-28T21:20:00Z", "stopped", "stall"), run("2026-11-28T21:10:00Z", "stopped", "guard")];
     expect(stallWindow(runs, since, 3)).toHaveLength(1);
   });
+  it("three budget_day stops do not stall", () => {
+    const runs = [run("2026-11-28T21:30:00Z", "stopped", "budget_day"), run("2026-11-28T21:20:00Z", "stopped", "budget_day"), run("2026-11-28T21:10:00Z", "stopped", "budget_day")];
+    expect(stallWindow(runs, since, 3)).toEqual([]);
+    expect(isStalled(stallWindow(runs, since, 3), 3)).toBe(false);
+  });
+  it("three paused stops do not stall", () => {
+    const runs = [run("2026-11-28T21:30:00Z", "stopped", "paused"), run("2026-11-28T21:20:00Z", "stopped", "paused"), run("2026-11-28T21:10:00Z", "stopped", "paused")];
+    expect(stallWindow(runs, since, 3)).toEqual([]);
+    expect(isStalled(stallWindow(runs, since, 3), 3)).toBe(false);
+  });
+  it("a paused stop between real failures is skipped, and the third failure still stalls", () => {
+    const two = [run("2026-11-28T21:30:00Z", "stopped", "paused"), run("2026-11-28T21:20:00Z", "stopped", "guard"), run("2026-11-28T21:10:00Z", "stopped", "human")];
+    expect(isStalled(stallWindow(two, since, 3), 3)).toBe(false);
+    const three = [run("2026-11-28T21:40:00Z", "stopped", "budget_step"), ...two];
+    expect(isStalled(stallWindow(three, since, 3), 3)).toBe(true);
+  });
   it("runs from before this start do not count, so a restart is a fresh chance", () => {
     const runs = [run("2026-11-28T21:05:00Z", "stopped", "human"), run("2026-11-28T20:59:00Z", "stopped", "guard"), run("2026-11-28T20:50:00Z", "stopped", "guard")];
     expect(isStalled(stallWindow(runs, since, 3), 3)).toBe(false);
