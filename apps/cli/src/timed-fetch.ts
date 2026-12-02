@@ -38,8 +38,26 @@ export function timedFetch(ms = DEFAULT_FETCH_TIMEOUT_MS, base: TimedFetchFn = f
         timeout.removeEventListener("abort", onTimeout);
         init.signal?.removeEventListener("abort", onCaller);
       };
+      // Reading the body is covered by the same timer: a server can send headers and then stall.
+      const guard = <T>(read: () => Promise<T>): Promise<T> =>
+        new Promise<T>((res, rej) => {
+          const onT = () => rej(new Error(message));
+          const onC = () => rej(init.signal?.reason ?? new Error("aborted"));
+          const done = () => {
+            timeout.removeEventListener("abort", onT);
+            init.signal?.removeEventListener("abort", onC);
+          };
+          if (timeout.aborted) return onT();
+          if (init.signal?.aborted) return onC();
+          timeout.addEventListener("abort", onT, { once: true });
+          init.signal?.addEventListener("abort", onC, { once: true });
+          read().then(
+            (v) => (done(), res(v)),
+            (e: unknown) => (done(), rej(timeout.aborted && !init.signal?.aborted ? new Error(message) : e)),
+          );
+        });
       base(url, { ...init, signal }).then(
-        (r) => (cleanup(), resolve(r)),
+        (r) => (cleanup(), resolve({ ok: r.ok, status: r.status, text: () => guard(() => r.text()), json: () => guard(() => r.json()) })),
         (e: unknown) => (cleanup(), reject(timeout.aborted && !init.signal?.aborted ? new Error(message) : e)),
       );
     });
