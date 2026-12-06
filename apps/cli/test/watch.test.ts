@@ -258,6 +258,16 @@ describe("tailing a file", () => {
     expect(lines.at(-1)).toBe("line-999");
     expect(lines[0]).toMatch(/^line-\d+$/); // not a half line
   });
+  it("keeps the first line when the window starts exactly at a line start", () => {
+    const f = file();
+    writeFileSync(f, "aaa\nbbb\nccc\n");
+    expect(new Tail(f).tail(8)).toEqual(["bbb", "ccc"]);
+  });
+  it("drops the first line when the window starts mid-line", () => {
+    const f = file();
+    writeFileSync(f, "aaa\nbbb\nccc\n");
+    expect(new Tail(f).tail(7)).toEqual(["ccc"]);
+  });
   it("keeps an unfinished last line for poll instead of returning it", () => {
     const f = file();
     writeFileSync(f, '{"a":1}\n{"b"');
