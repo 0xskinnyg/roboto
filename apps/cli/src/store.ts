@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { dayKey, type StepEvent, type TokenUsage } from "@roboto/core";
 
 /** Write `text` to a temp file beside `file`, then rename it over `file`, so a crash never leaves a truncated file. */
-export function writeFileAtomic(file: string, text: string): void {
+export function writeFileAtomic(file: string, text: string, mode?: number): void {
   const tmp = `${file}.${process.pid}.tmp`;
   try {
-    writeFileSync(tmp, text, "utf8");
+    writeFileSync(tmp, text, mode === undefined ? "utf8" : { encoding: "utf8", mode });
     renameSync(tmp, file);
   } catch (e) {
     rmSync(tmp, { force: true });

@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { saveSecret } from "../src/secrets.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -104,6 +105,20 @@ describe("atomic writes at the call sites", () => {
     mkdirSync(join(dir, ".roboto", "dream.json"), { recursive: true }); // rename onto a directory fails
     expect(() => writeDreamState(dir, { mergesSince: 1, lastAt: null })).toThrow();
     expect(noTmp(join(dir, ".roboto"))).toEqual([]);
+  });
+
+  it("a failed write with a file mode leaves no .tmp file", () => {
+    const home = temp();
+    mkdirSync(join(home, "secrets.env"), { recursive: true }); // rename onto a directory fails
+    expect(() => writeFileAtomic(join(home, "secrets.env"), "API_KEY=s3cret\n", 0o600)).toThrow();
+    expect(noTmp(home)).toEqual([]);
+  });
+
+  it.skipIf(process.platform === "win32")("a saved secrets file is mode 0o600", () => {
+    const home = temp();
+    saveSecret(home, "API_KEY", "s3cret");
+    expect(statSync(join(home, "secrets.env")).mode & 0o777).toBe(0o600);
+    expect(noTmp(home)).toEqual([]);
   });
 
   it("a failed instance entry write leaves no .tmp file", () => {
