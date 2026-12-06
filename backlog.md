@@ -432,7 +432,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `packages/core/src/cost.ts` multiplies the token counts as given. A NaN, negative or non-finite count gives a NaN or negative `costUsd`, which budget checks may then read as "no spend".
   Change: treat a token count that is not finite or is below 0 as 0. If a price field is not finite, fall back to the flat `unpricedStepUsd` and say so in `basis`.
   Done when new tests in `packages/core/test/edges.test.ts` pass: NaN input tokens, negative cached tokens, and `Infinity` output tokens each give a finite `costUsd` of 0 or more. `pnpm typecheck && pnpm test` passes.
-- [x] IMP-65 `estimateCost` must charge cache-write tokens and must not find a price by a prototype key (after: IMP-64)
+- [ ] IMP-65 `estimateCost` must charge cache-write tokens and must not find a price by a prototype key (after: IMP-64)
   Evidence: `TokenUsage.cacheWriteInputTokens` in `packages/core/src/cost.ts` is declared but never charged, so the estimate is too low. `prices[model]` with a model named `constructor` or `toString` finds `Object.prototype` and skips the flat unpriced charge.
   Change: charge `cacheWriteInputTokens` at the input price. Look up the price only with `Object.hasOwn`.
   Done when tests show cache-write tokens raise the cost, and that `estimateCost("constructor", usage, {}, 0.5)` returns the flat 0.5. `pnpm typecheck && pnpm test` passes.
