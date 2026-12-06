@@ -20,6 +20,9 @@ export type Plan =
 
 const DROP_LINE = /^[ \t]*DROP:[ \t]*([A-Za-z][\w.-]{0,15})[ \t]*(?:[-\u2013\u2014:][ \t]*)?(.*)$/gim;
 
+/** The task limit to use: `n` when it is a whole number of at least 1, else `MAX_PLAN_TASKS`. */
+const planLimit = (n: number | undefined): number => (n !== undefined && Number.isInteger(n) && n >= 1 ? n : MAX_PLAN_TASKS);
+
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /**
@@ -58,7 +61,7 @@ export function parsePlan(answer: string, existing: readonly Task[], maxTasks = 
   const all = parseBacklog(after.slice(firstTask.index));
   if (all.length === 0) return { ok: false, error: "the plan has no tasks in the backlog format" };
   // Too many tasks: keep the first ones. A task only waits for earlier tasks, so those stay valid without the rest.
-  const tasks = all.slice(0, maxTasks);
+  const tasks = all.slice(0, planLimit(maxTasks));
 
   const taken = new Set(existing.map((t) => t.key));
   const earlier = new Set(existing.map((t) => t.key));
@@ -202,7 +205,7 @@ const TRIAGE = (c: PlanContext) =>
   ].join("\n");
 
 export function planPrompt(c: PlanContext): string {
-  const max = c.maxTasks ?? MAX_PLAN_TASKS;
+  const max = planLimit(c.maxTasks);
   const goal = goalOf(c.backlog);
   return [
     "Plan the next tasks for this repository. No task is ready to start.",
