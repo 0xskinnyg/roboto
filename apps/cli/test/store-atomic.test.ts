@@ -6,7 +6,10 @@ import { decisionFor } from "@roboto/core";
 import { answerDecision, readDecision, saveDecision } from "../src/decisions.js";
 import { setConfig } from "../src/config-cmd.js";
 import { init, loadConfig } from "../src/commands.js";
-import { acquireLock } from "../src/instance.js";
+import { createHash } from "node:crypto";
+import { resolve } from "node:path";
+import { writeDreamState } from "../src/dream.js";
+import { acquireLock, registerInstance } from "../src/instance.js";
 import { pause } from "../src/pause.js";
 import { stopCommand } from "../src/stop.js";
 import { FileStore, writeFileAtomic } from "../src/store.js";
@@ -94,5 +97,21 @@ describe("atomic writes at the call sites", () => {
     expect(readFileSync(join(dir, ".roboto", "STOP"), "utf8")).toBe(`stop ${NOW.toISOString()}\n`);
     expect(noTmp(dir)).toEqual([]);
     expect(noTmp(join(dir, ".roboto"))).toEqual([]);
+  });
+
+  it("a failed dream state write leaves no .tmp file", () => {
+    const dir = temp();
+    mkdirSync(join(dir, ".roboto", "dream.json"), { recursive: true }); // rename onto a directory fails
+    expect(() => writeDreamState(dir, { mergesSince: 1, lastAt: null })).toThrow();
+    expect(noTmp(join(dir, ".roboto"))).toEqual([]);
+  });
+
+  it("a failed instance entry write leaves no .tmp file", () => {
+    const home = temp();
+    const path = join(home, "ws");
+    const hash = createHash("sha1").update(resolve(path)).digest("hex").slice(0, 16);
+    mkdirSync(join(home, "instances", `${hash}.json`), { recursive: true });
+    expect(registerInstance(home, { path, pid: 1, started: NOW.toISOString(), heartbeat: NOW.toISOString() })).toBe(false);
+    expect(noTmp(join(home, "instances"))).toEqual([]);
   });
 });
