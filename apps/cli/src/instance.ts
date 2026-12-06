@@ -144,6 +144,17 @@ export function unregisterInstance(home: string, path: string, pid: number): voi
   }
 }
 
+/** Why `e` is not a valid registry entry, naming the first bad field, or null when it is valid. The one definition. */
+export function entryProblem(e: unknown): string | null {
+  if (e === null || typeof e !== "object" || Array.isArray(e)) return "not an object";
+  const o = e as Record<string, unknown>;
+  if (typeof o.path !== "string") return 'missing or invalid "path"';
+  if (typeof o.pid !== "number" || !Number.isInteger(o.pid) || o.pid <= 0) return 'missing or invalid "pid"';
+  if (typeof o.started !== "string") return 'missing or invalid "started"';
+  if (typeof o.heartbeat !== "string") return 'missing or invalid "heartbeat"';
+  return null;
+}
+
 /**
  * Every entry in the registry, read-only: damaged ones are skipped and nothing is removed. Best-effort, [] on failure.
  * Each skipped file is reported through `onSkip(file name, reason)`, so callers can say the count may be low.
@@ -158,9 +169,10 @@ export function readInstances(home: string, onSkip?: (file: string, reason: stri
   const all: InstanceEntry[] = [];
   for (const name of names.sort()) {
     try {
-      const e = JSON.parse(readFileSync(join(instancesDir(home), name), "utf8")) as Partial<InstanceEntry> | null;
-      if (e && typeof e === "object" && typeof e.path === "string" && typeof e.heartbeat === "string" && Number.isInteger(e.pid) && e.pid! > 0) all.push(e as InstanceEntry);
-      else onSkip?.(name, "missing path, heartbeat or a positive pid");
+      const e: unknown = JSON.parse(readFileSync(join(instancesDir(home), name), "utf8"));
+      const problem = entryProblem(e);
+      if (problem === null) all.push(e as InstanceEntry);
+      else onSkip?.(name, problem);
     } catch (err) {
       onSkip?.(name, err instanceof Error ? err.message : String(err));
     }
@@ -179,14 +191,13 @@ export function listInstances(home: string, alive: PidAlive): InstanceEntry[] {
   const live: InstanceEntry[] = [];
   for (const name of names.sort()) {
     const file = join(instancesDir(home), name);
-    let e: Partial<InstanceEntry> | null = null;
+    let e: unknown = null;
     try {
-      e = JSON.parse(readFileSync(file, "utf8")) as Partial<InstanceEntry>;
+      e = JSON.parse(readFileSync(file, "utf8"));
     } catch {
       e = null;
     }
-    const ok = e !== null && typeof e === "object" && typeof e.path === "string" && Number.isInteger(e.pid) && e.pid! > 0 && typeof e.started === "string" && typeof e.heartbeat === "string";
-    if (ok && alive(e!.pid!)) live.push(e as InstanceEntry);
+    if (entryProblem(e) === null && alive((e as InstanceEntry).pid)) live.push(e as InstanceEntry);
     else
       try {
         unlinkSync(file);
