@@ -539,7 +539,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `apps/cli/src/watch.ts` `Tail.tail` always runs `lines.shift()` when `start > 0`. If the byte before `start` is `\n`, the first line is complete and is lost. `roboto logs` and `roboto watch` then skip a real event.
   Change: when `start > 0`, read the byte at `start - 1`. Drop the first line only if that byte is not `\n`.
   Proof: add a test in `apps/cli/test/watch.test.ts` or `logs.test.ts`. Use a file of three lines where `tail(bytes)` starts exactly at the second line, and check that it returns lines 2 and 3. Also check a window that starts mid-line, which must still drop the cut line. `pnpm typecheck && pnpm test` pass.
-- [ ] IMP-94 `Tail.poll` must not keep an unbounded unfinished line and must notice a replaced file (after: IMP-93)
+- [x] IMP-94 `Tail.poll` must not keep an unbounded unfinished line and must notice a replaced file (after: IMP-93)
   Evidence: in `apps/cli/src/watch.ts`, `Tail.poll` only resets when `size < this.offset`. A rotated or rewritten `events.jsonl` that is the same size or bigger is never noticed, and new lines are skipped or glued onto stale bytes. `partial` also grows without limit when a file has no newline.
   Change: also reset when the file's `ino` changes between polls. Keep `ino` from `statSync`. Cap `partial` at about 1 MiB and drop it with the oversized line.
   Proof: tests that replace the file with a new file of equal or larger size and still get its lines from `poll`, and that a 2 MiB single line does not make `partial` grow past the cap. `pnpm typecheck && pnpm test` pass.
