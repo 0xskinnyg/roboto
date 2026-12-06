@@ -5,7 +5,10 @@ import { describe, expect, it } from "vitest";
 import { decisionFor } from "@roboto/core";
 import { answerDecision, readDecision, saveDecision } from "../src/decisions.js";
 import { setConfig } from "../src/config-cmd.js";
-import { loadConfig } from "../src/commands.js";
+import { init, loadConfig } from "../src/commands.js";
+import { acquireLock } from "../src/instance.js";
+import { pause } from "../src/pause.js";
+import { stopCommand } from "../src/stop.js";
 import { FileStore, writeFileAtomic } from "../src/store.js";
 
 const temp = () => mkdtempSync(join(tmpdir(), "roboto-atomic-"));
@@ -73,6 +76,22 @@ describe("atomic writes at the call sites", () => {
     writeFileSync(join(dir, "roboto.toml"), 'backlog = "backlog.md"\n');
     setConfig(dir, "step_delay_seconds", "0", NOW, { line: () => {} } as never, () => false);
     expect(loadConfig(dir).step_delay_seconds).toBe(0);
+    expect(noTmp(dir)).toEqual([]);
+    expect(noTmp(join(dir, ".roboto"))).toEqual([]);
+  });
+
+  it("init, pause and stop write their files and leave no .tmp file", () => {
+    const dir = temp();
+    mkdirSync(join(dir, ".git"));
+    const out = { line: () => {} };
+    init(dir, out);
+    expect(loadConfig(dir).backlog).toBeTruthy();
+    pause(dir, out);
+    expect(readFileSync(join(dir, ".roboto", "PAUSE"), "utf8")).toMatch(/^paused /);
+    const held = acquireLock(dir, NOW, process.pid, () => true);
+    stopCommand(dir, { now: false }, NOW, out, () => true);
+    held.release();
+    expect(readFileSync(join(dir, ".roboto", "STOP"), "utf8")).toBe(`stop ${NOW.toISOString()}\n`);
     expect(noTmp(dir)).toEqual([]);
     expect(noTmp(join(dir, ".roboto"))).toEqual([]);
   });

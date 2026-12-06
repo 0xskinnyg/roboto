@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { STATE_DIR, UserError, type Out } from "./commands.js";
 import { instanceView, realPidAlive, type PidAlive } from "./instance.js";
+import { writeFileAtomic } from "./store.js";
 
 export const STOP_FILE = "STOP";
 
@@ -34,7 +35,7 @@ export function stopCommand(dir: string, o: { now: boolean }, at: Date, out: Out
     return;
   }
   mkdirSync(join(root, STATE_DIR), { recursive: true });
-  writeFileSync(join(root, STATE_DIR, STOP_FILE), `stop ${at.toISOString()}\n`);
+  writeFileAtomic(join(root, STATE_DIR, STOP_FILE), `stop ${at.toISOString()}\n`);
   out.line(`Roboto (pid ${v.pid}) stops after the task it is on, or right away if it is resting. \`roboto stop --now\` does not wait.`);
 }
 
