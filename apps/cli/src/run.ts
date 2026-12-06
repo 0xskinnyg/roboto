@@ -156,7 +156,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     config,
     specs,
     repoContext: () => ({ ...git.context(), readme: readReadme(dir) }),
-    plans: { last: () => store.lastPlan(), save: (p) => store.saveLastPlan(p), lastError: () => store.lastPlanError(), saveError: (m) => store.saveLastPlanError(m) },
+    plans: { last: () => store.lastPlan(), save: (p) => store.saveLastPlan(p), lastError: () => store.lastPlanError(), saveError: (m) => store.saveLastPlanError(m), saveRefused: (t) => store.saveRefusedPlan(t) },
     signals: () =>
       store
         .recentRuns(40)
