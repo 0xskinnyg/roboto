@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { KEY, MAX_BODY, MAX_TITLE } from "../src/plan.js";
 import { applyDrops, compactBacklog, goalOf, nextImproveKey, parsePlan, planPrompt, ready, renderPlan, parseBacklog, type Task } from "../src/index.js";
 
 const existing = (text: string): Task[] => parseBacklog(text);
@@ -160,6 +161,13 @@ describe("planPrompt", () => {
     expect(p).toContain("- feat: a");
     expect(p).toContain("a.ts\nb.ts");
     expect(p).toContain("There is no backlog yet.");
+  });
+  it("states the limits parsePlan enforces", () => {
+    const p = planPrompt(base);
+    expect(p).toContain(KEY.source);
+    expect(p).toContain(`1 to ${MAX_TITLE} characters`);
+    expect(p).toContain(`at most ${MAX_BODY} characters`);
+    expect(p).toContain("only open [ ] or [!] tasks, never [x]");
   });
   it("puts a request first, keeps an existing goal, and says what to do without checks", () => {
     expect(planPrompt({ ...base, request: "add dark mode" })).toContain("The person asked for: add dark mode");

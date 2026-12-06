@@ -2,9 +2,9 @@ import { parseBacklog, setStatus, type Task } from "./backlog.js";
 import { clip } from "./step.js";
 
 export const MAX_PLAN_TASKS = 8;
-const KEY = /^[A-Za-z][\w.-]{0,15}$/;
-const MAX_TITLE = 120;
-const MAX_BODY = 1500;
+export const KEY = /^[A-Za-z][\w.-]{0,15}$/;
+export const MAX_TITLE = 120;
+export const MAX_BODY = 1500;
 const MAX_GOAL = 400;
 
 /** A task waiting for a person ([!]) that the planner settles: it is closed, with the reason, and whatever replaces it is planned as new tasks. */
@@ -203,6 +203,7 @@ export function planPrompt(c: PlanContext): string {
   return [
     "Plan the next tasks for this repository. No task is ready to start.",
     `Plan at most ${max} tasks.`,
+    `A task id must match ${KEY.source} (a letter, then up to 15 letters, digits, _, . or -). A title is 1 to ${MAX_TITLE} characters. A description is at most ${MAX_BODY} characters. Plan only open [ ] or [!] tasks, never [x]. A plan that breaks any of these is refused whole.`,
     c.previousError ? `Your last answer was refused: ${clip(c.previousError, 500)}. Fix that.` : "",
     c.improve ? IMPROVE(c) : "",
     c.improve && /^- \[!\] /m.test(c.backlog) ? TRIAGE(c) : "",
