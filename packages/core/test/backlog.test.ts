@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BacklogError, describeStuck, duplicateKeys, matchesAny, parseBacklog, ready, setStatus, stuckDeps } from "../src/index.js";
+import { BacklogError, describeStuck, duplicateKeys, insertAfterPriority, matchesAny, parseBacklog, ready, setStatus, stuckDeps } from "../src/index.js";
 
 const TEXT = `# Backlog
 
@@ -51,6 +51,30 @@ describe("backlog", () => {
 
   it("refuses a task that is not there", () => {
     expect(() => setStatus(TEXT, "ZZ", "done")).toThrow(BacklogError);
+  });
+});
+
+describe("insertAfterPriority", () => {
+  it("keeps a priority task's body whole when it has a blank line", () => {
+    const text = "- [ ] ASK-1 First\n  Para one.\n\n  Para two.\n- [ ] B1 Later\n";
+    const next = insertAfterPriority(text, ["- [ ] ASK-2 Second\n  Own body."]);
+    const tasks = parseBacklog(next);
+    expect(tasks.map((t) => t.key)).toEqual(["ASK-1", "ASK-2", "B1"]);
+    expect(tasks[0]?.body).toBe("Para one.\nPara two.");
+    expect(tasks[1]?.body).toBe("Own body.");
+  });
+
+  it("a blank line before the next task or heading still ends the scan", () => {
+    const task = "- [ ] ASK-1 First\n  Para one.\n\n";
+    expect(insertAfterPriority(task + "- [ ] B1 Later\n", ["- [ ] ASK-2 Second"])).toBe(
+      "- [ ] ASK-1 First\n  Para one.\n- [ ] ASK-2 Second\n\n- [ ] B1 Later\n",
+    );
+    expect(insertAfterPriority(task + "## Next\n", ["- [ ] ASK-2 Second"])).toBe(
+      "- [ ] ASK-1 First\n  Para one.\n- [ ] ASK-2 Second\n\n## Next\n",
+    );
+    expect(insertAfterPriority("- [ ] ASK-1 First\n  Para one.\n", ["- [ ] ASK-2 Second"])).toBe(
+      "- [ ] ASK-1 First\n  Para one.\n- [ ] ASK-2 Second\n",
+    );
   });
 });
 

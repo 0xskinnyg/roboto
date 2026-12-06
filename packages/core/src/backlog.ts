@@ -169,7 +169,20 @@ export function insertAfterPriority(text: string, entries: readonly string[], is
     const task: Task = { key: m[2]!, title: m[3]!.trim(), status: "open", deps: (m[4] ?? "").split(",").map((d) => d.trim()).filter(Boolean), body: "" };
     if (!isPriority(task)) continue;
     let end = i + 1;
-    while (end < lines.length && /^\s{2,}\S/.test(lines[end]!)) end++;
+    for (;;) {
+      if (end < lines.length && /^\s{2,}\S/.test(lines[end]!)) {
+        end++;
+        continue;
+      }
+      // A blank run belongs to the body only when more indented body follows it.
+      let next = end;
+      while (next < lines.length && lines[next]!.trim() === "") next++;
+      if (next > end && next < lines.length && /^\s{2,}\S/.test(lines[next]!)) {
+        end = next;
+        continue;
+      }
+      break;
+    }
     afterPriority = end;
   }
   const at = afterPriority >= 0 ? afterPriority : firstOpen >= 0 ? firstOpen : lines.length;
