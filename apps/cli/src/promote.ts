@@ -1,4 +1,4 @@
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { realSh, type Sh } from "./self.js";
@@ -69,7 +69,7 @@ export function promote(o: PromoteOptions): PromoteResult {
     cpSync(join(o.dev, "agents"), join(next, "agents"), { recursive: true });
     const deps = (JSON.parse(readFileSync(join(o.dev, "apps", "cli", "package.json"), "utf8")) as { dependencies?: Record<string, string> }).dependencies ?? {};
     const keep = Object.fromEntries(Object.entries(deps).filter(([k]) => k === "@anthropic-ai/claude-agent-sdk" || k === "@openai/codex-sdk"));
-    writeFileSync(join(next, "package.json"), JSON.stringify({ name: "roboto-runner", private: true, type: "module", dependencies: keep }) + "\n");
+    writeFileAtomic(join(next, "package.json"), JSON.stringify({ name: "roboto-runner", private: true, type: "module", dependencies: keep }) + "\n");
   } catch (e) {
     return fail("copy", e instanceof Error ? e.message : String(e));
   }
