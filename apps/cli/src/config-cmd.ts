@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { writeFileAtomic } from "./store.js";
 import { join, resolve } from "node:path";
 import { ConfigError, parseConfig } from "@roboto/shared";
@@ -115,7 +115,7 @@ export function setConfig(dir: string, key: string, value: string, now: Date, ou
   }
   writeFileAtomic(file, next);
   mkdirSync(join(root, STATE_DIR), { recursive: true });
-  writeFileSync(join(root, STATE_DIR, WAKE_FILE), `${now.toISOString()}\n`);
+  writeFileAtomic(join(root, STATE_DIR, WAKE_FILE), `${now.toISOString()}\n`);
   const v = instanceView(root, now, alive);
   out.line(`${key} = ${valueOf(loadConfig(root), key)}`);
   out.line(v.running ? `Roboto (pid ${v.pid}) picks it up now; if it was resting, it starts the next task right away.` : "Roboto is not running; it is used the next time it starts.");

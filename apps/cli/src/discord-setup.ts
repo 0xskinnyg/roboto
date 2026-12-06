@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { writeFileAtomic } from "./store.js";
 import { join, resolve } from "node:path";
 import { parseConfig } from "@roboto/shared";
 import { DISCORD_API, discordHeaders, type Fetch } from "./channels.js";
@@ -74,7 +75,7 @@ export function writeDiscordConfig(dir: string, values: { bot_token_env: string;
     throw new UserError(`I could not write the Discord settings without breaking the configuration (${e instanceof Error ? e.message : String(e)}). Nothing was changed.`);
   }
   mkdirSync(join(root, STATE_DIR), { recursive: true });
-  writeFileSync(file, t.replace(/^\n+/, ""));
+  writeFileAtomic(file, t.replace(/^\n+/, ""));
 }
 
 export async function discordSetup(d: SetupDeps): Promise<void> {

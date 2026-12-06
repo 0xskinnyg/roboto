@@ -2,6 +2,7 @@ import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rena
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { realSh, type Sh } from "./self.js";
+import { writeFileAtomic } from "./store.js";
 
 export const entryOf = (runner: string) => join(runner, "apps", "cli", "dist", "roboto.mjs");
 
@@ -86,7 +87,7 @@ export function promote(o: PromoteOptions): PromoteResult {
     rmSync(prev, { recursive: true, force: true });
     if (existsSync(o.runner)) renameSync(o.runner, prev);
     renameSync(next, o.runner);
-    writeFileSync(join(o.runner, "promoted.json"), JSON.stringify({ at: o.now().toISOString(), version: v.out.trim() }) + "\n");
+    writeFileAtomic(join(o.runner, "promoted.json"), JSON.stringify({ at: o.now().toISOString(), version: v.out.trim() }) + "\n");
   } catch (e) {
     // Put the old one back if the second rename failed.
     if (!existsSync(o.runner) && existsSync(prev)) renameSync(prev, o.runner);
@@ -105,6 +106,6 @@ export function rollback(runner: string, now: () => Date): boolean {
   rmSync(bad, { recursive: true, force: true });
   if (existsSync(runner)) renameSync(runner, bad);
   renameSync(prev, runner);
-  writeFileSync(join(runner, "rolled-back.json"), JSON.stringify({ at: now().toISOString() }) + "\n");
+  writeFileAtomic(join(runner, "rolled-back.json"), JSON.stringify({ at: now().toISOString() }) + "\n");
   return true;
 }
