@@ -531,7 +531,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `apps/cli/src/watch.ts` `readRange` ignores the count `readSync` returns, so a short read leaves NUL characters in the text. `poll()` also decodes each chunk on its own. A multi-byte character (for example an accented letter in a task title) cut at the chunk boundary becomes U+FFFD in both halves.
   Change: slice the buffer to the bytes read. Keep the unfinished tail as bytes (a Buffer) and decode only whole lines.
   Proof: a test writes a line with `é` in two parts, split inside the 2-byte character. `poll` returns the line with a correct `é` and no U+FFFD. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-92 `roboto logs` must read only the end of `events.jsonl`, not the whole file
+- [x] IMP-92 `roboto logs` must read only the end of `events.jsonl`, not the whole file
   Evidence: `apps/cli/src/logs.ts` calls `tail.tail(Number.MAX_SAFE_INTEGER)`, which allocates a buffer the size of the whole event file. On a long-running instance that is slow and can run out of memory, just to print 30 lines.
   Change: read a bounded window from the end, for example 1 MiB. If the window holds fewer than `count` events and the file is larger, read a larger window, up to a fixed limit. Output stays the same as now for small files.
   Proof: a test with an events file bigger than the window checks that `-n 5` prints the last 5 events, in order, with no cut first line. The existing `logs.test.ts` still passes. `pnpm typecheck && pnpm test` passes.
