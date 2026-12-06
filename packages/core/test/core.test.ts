@@ -128,6 +128,12 @@ describe("stall", () => {
   it("only looks at the newest N", () => {
     expect(isStalled([r(false), r(false), r(true)], 2)).toBe(true);
   });
+  it("is never stalled for a non-finite limit", () => {
+    expect(isStalled([r(false), r(false), r(false)], NaN)).toBe(false);
+    expect(isStalled([], NaN)).toBe(false);
+    expect(isStalled([r(false), r(false), r(false)], Infinity)).toBe(false);
+    expect(isStalled([r(false)], -Infinity)).toBe(false);
+  });
 });
 
 describe("stallWindow", () => {
@@ -170,6 +176,11 @@ describe("stallWindow", () => {
     const runs = [run("2026-11-28T21:30:00Z", "merged"), run("2026-11-28T21:20:00Z", "merged"), run("2026-11-28T21:10:00Z", "merged")];
     expect(stallWindow(runs, since, 2)).toHaveLength(2);
     expect(stallWindow(runs, since, 0)).toEqual([]);
+  });
+  it("treats a non-finite limit as 0", () => {
+    const runs = [run("2026-11-28T21:30:00Z", "merged"), run("2026-11-28T21:20:00Z", "merged")];
+    expect(stallWindow(runs, since, NaN)).toEqual([]);
+    expect(stallWindow(runs, since, Infinity)).toEqual([]);
   });
 });
 

@@ -8,7 +8,7 @@ export interface RunSummary {
  * `runs` are newest first.
  */
 export function isStalled(runs: readonly RunSummary[], limit: number): boolean {
-  if (limit < 1 || runs.length < limit) return false;
+  if (!Number.isFinite(limit) || limit < 1 || runs.length < limit) return false;
   const last = runs.slice(0, limit);
   return last.every((r) => !r.merged);
 }
@@ -32,6 +32,6 @@ const NOT_AN_ATTEMPT: readonly string[] = ["stall", "paused", "budget_day"];
 export function stallWindow(runsNewestFirst: readonly RunRecord[], sinceIso: string, limit: number): RunSummary[] {
   return runsNewestFirst
     .filter((r) => r.at >= sinceIso && r.kind !== "idle" && !(r.code !== undefined && NOT_AN_ATTEMPT.includes(r.code)))
-    .slice(0, Math.max(limit, 0))
+    .slice(0, Number.isFinite(limit) ? Math.max(limit, 0) : 0)
     .map((r) => ({ taskKey: r.taskKey, merged: r.merged }));
 }
