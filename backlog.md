@@ -397,7 +397,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 - [x] IMP-55 Cut a Discord message without splitting a surrogate pair
   Evidence: `discordBody` in `apps/cli/src/channels.ts` uses `content.slice(0, 1900)`. That counts UTF-16 units, so it can cut an emoji in half. `JSON.stringify` then writes a lone surrogate escape that Discord may refuse, and the notification is lost without a clear error.
   Make the cut drop a trailing lone high surrogate. Add a test in `apps/cli/test/messaging.test.ts` for content whose character 1899 is the first half of an emoji. The body must parse back as valid text with no lone surrogate. Also test that short text and exactly 1900 characters are unchanged. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-56 Cut project memory and dream notes without splitting a surrogate pair or a line
+- [x] IMP-56 Cut project memory and dream notes without splitting a surrogate pair or a line
   Evidence: `packages/core/src/memory.ts`. `memoryBlock` uses `m.slice(0, max)`, and `dreamPrompt` uses `n.slice(0, 1500)`. Both can end on half a surrogate pair, the same defect IMP-55 fixed for Discord. `memoryBlock` also cuts in the middle of a line, and the project memory shown above ends mid-sentence in its `## Decisions` section.
   Change: cut at the last whole code point. In `memoryBlock`, back up to the previous newline when the cut falls inside a line (keep the "… [memory cut]" marker).
   Done when new tests in `packages/core/test/memory.test.ts` pass. They cover an emoji at the cut point (no lone surrogate in the output), a cut that falls inside a line, and text under the limit staying unchanged. `pnpm typecheck && pnpm test` pass.
