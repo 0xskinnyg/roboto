@@ -266,6 +266,15 @@ describe("SdkRunner.run with a fake query", () => {
     listenerRemoved();
   });
 
+  it("returns aborted without calling query when the signal is already aborted", async () => {
+    const ctl = new AbortController();
+    ctl.abort();
+    const spy = vi.fn(async function* () { yield success; });
+    const out = await drive(spy as unknown as QueryFn, ctl.signal);
+    expect(out.result).toMatchObject({ outcome: "aborted", costUsd: 0, errors: [] });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it("rethrows an error the stream throws with no abort", async () => {
     const { ctl, listenerRemoved } = watched();
     const err = new Error("sdk exploded");
