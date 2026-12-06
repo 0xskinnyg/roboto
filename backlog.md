@@ -590,7 +590,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `apps/cli/src/checks.ts` `take` stops appending once `output.length` reaches `MAX_OUTPUT`. For a failing check with a lot of output, the failure lines at the end are dropped, so the agent never sees why the check failed.
   Change: keep the first part and a bounded tail, and put a visible `(output cut: N bytes dropped)` line between them.
   Done when: a new test in `apps/cli/test/checks.test.ts` runs a command that prints more than the cap and then prints `FAILED-MARKER`. The test expects the returned output to contain `FAILED-MARKER` and the cut note. Use a small cap through a constructor option. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-107 `ShellChecks` must not split a UTF-8 character between output chunks
+- [x] IMP-107 `ShellChecks` must not split a UTF-8 character between output chunks
   Evidence: `apps/cli/src/checks.ts` calls `d.toString("utf8")` on every chunk. A multi-byte character that straddles two chunks turns into replacement characters in the output the agent sees.
   Change: decode with a `StringDecoder` (or `setEncoding("utf8")`) per stream.
   Done when: a test prints a long run of a 3-byte character such as `€` through `sh`, and the returned output has no `\uFFFD` and every character is intact. `pnpm typecheck && pnpm test` passes.
