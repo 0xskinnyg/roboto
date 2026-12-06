@@ -441,6 +441,47 @@ describe("the dispatcher's choice", () => {
     expect(stopped(await runOnce(world({ dispatcher: [{ text: "I think we should refactor." }] }).deps)).code).toBe("sdk_error");
   });
 
+  describe("a bad dispatcher answer gets one retry", () => {
+    it("runs the task when the second answer is good, and names the error in the retry prompt", async () => {
+      const w = world({ dispatcher: [{ text: "I think we should refactor." }, DISPATCH], executor: [{ text: "CHANGED: src/a.ts" }], observer: [APPROVE] });
+      const out = await runOnce(w.deps);
+      expect(out).toMatchObject({ kind: "merged", task: "A1" });
+      const d = w.agent.of("dispatcher");
+      expect(d).toHaveLength(2);
+      expect(d[0]!.prompt).not.toContain("rejected");
+      expect(d[1]!.prompt).toContain("did not answer with a TASK line");
+    });
+
+    it("retries when the first answer names a task that is not ready", async () => {
+      const w = world({ dispatcher: [{ text: "TASK: A2 Second\nWHY: ok" }, DISPATCH], executor: [{ text: "CHANGED: src/a.ts" }], observer: [APPROVE] });
+      expect(await runOnce(w.deps)).toMatchObject({ kind: "merged", task: "A1" });
+      expect(w.agent.of("dispatcher")[1]!.prompt).toContain("chose A2");
+    });
+
+    it("stops with sdk_error naming both attempts when both answers are bad", async () => {
+      const w = world({ dispatcher: [{ text: "no idea" }, { text: "TASK: A2 Second" }] });
+      const out = stopped(await runOnce(w.deps));
+      expect(out.code).toBe("sdk_error");
+      expect(out.message).toContain("Attempt 1: The dispatcher did not answer with a TASK line.");
+      expect(out.message).toContain("Attempt 2: The dispatcher chose A2");
+      expect(w.agent.of("dispatcher")).toHaveLength(2);
+      expect(w.agent.of("executor")).toHaveLength(0);
+    });
+
+    it("does not retry a good answer", async () => {
+      const w = world({ dispatcher: [{ text: "TASK: none\nnothing" }] });
+      await runOnce(w.deps);
+      expect(w.agent.of("dispatcher")).toHaveLength(1);
+    });
+
+    it("still checks the budget before the retry", async () => {
+      const w = world({ dispatcher: [{ text: "no idea", costUsd: 5 }, DISPATCH] });
+      const out = stopped(await runOnce(w.deps));
+      expect(out.code).toBe("budget_day");
+      expect(w.agent.of("dispatcher")).toHaveLength(1);
+    });
+  });
+
   describe("a key that is not ready", () => {
     const MIXED = "# Backlog\n- [x] A0 Already done\n- [ ] A1 First thing\n- [ ] A2 Second thing (after: A9)\n- [ ] A3 Third thing\n- [ ] A9 Last thing (after: A2)\n";
     const cases: [string, string][] = [
