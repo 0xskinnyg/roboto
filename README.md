@@ -62,6 +62,8 @@ Without installing: `pnpm install && pnpm roboto status <repo>`.
 | `roboto self status\|promote\|update\|rollback` | Roboto's own code: where it lives, switching to a new build, going back |
 | `roboto discord setup\|status\|remove` | Talk to Roboto from Discord: guided setup, status, and removal |
 | `roboto jira setup\|sync\|status\|remove` | Keep one Jira ticket per backlog task. Set it up once (an email and an API token, any Jira plan); the worker then starts and stops with Roboto. See [docs/JIRA.md](docs/JIRA.md) |
+| `roboto decide [dir]` / `roboto decide <id> <number\|"text">` | Lists the questions Roboto asked and is waiting on, or answers one. Also answerable from Discord and Jira |
+| `roboto mcp serve [dir]` | Lets an MCP client talk to Roboto over stdio. Off unless `[mcp_serve] enabled = true`. To give Roboto's own roles extra tools, see [docs/MCP.md](docs/MCP.md) |
 | `roboto "<prompt>"` | Prompt and go: sets up the workspace if needed, queues the prompt and starts or attaches to its instance. Ctrl-C detaches |
 | `roboto spiders` | Meet the spiders |
 | `--no-spiders` | Plain output. `NO_COLOR=1` turns color off |
