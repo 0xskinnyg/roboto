@@ -159,6 +159,27 @@ describe("parsePlan", () => {
   });
 });
 
+describe("parsePlan with a decorated task key", () => {
+  it.each(["IMP-9:", "**IMP-9**", "`IMP-9`", "__IMP-9__", "**IMP-9:**", "**IMP-9**:"])("reads %s as IMP-9, as a key and in after", (w) => {
+    const p = parsePlan(`GOAL: g\n- [ ] ${w} First\n- [ ] IMP-10 Second (after: ${w})`, []);
+    if (!p.ok || p.done) throw new Error("expected a plan");
+    expect(p.tasks.map((t) => [t.key, t.deps])).toEqual([["IMP-9", []], ["IMP-10", ["IMP-9"]]]);
+  });
+  it("accepts an existing task named in after with a decorated key", () => {
+    const p = parsePlan("GOAL: g\n- [ ] IMP-9: New (after: **IMP-8**)", existing("- [x] IMP-8 Old"));
+    expect(p).toMatchObject({ ok: true, tasks: [{ key: "IMP-9", deps: ["IMP-8"] }] });
+  });
+  it("still refuses a bad key", () => {
+    expect(parsePlan("GOAL: g\n- [ ] bad! A", [])).toEqual({ ok: false, error: `"bad!" is not a usable task id` });
+    expect(parsePlan("GOAL: g\n- [ ] **bad!** A", [])).toEqual({ ok: false, error: `"bad!" is not a usable task id` });
+    expect(parsePlan("GOAL: g\n- [ ] P1 A (after: bad key!)", [])).toMatchObject({ ok: false });
+    expect(parsePlan("GOAL: g\n- [ ] **IMP-9 A", [])).toMatchObject({ ok: false });
+  });
+  it("a decorated key that is already used is refused", () => {
+    expect(parsePlan("GOAL: g\n- [ ] S1: A", existing("- [x] S1 Old"))).toMatchObject({ ok: false, error: expect.stringContaining("S1 is already used") });
+  });
+});
+
 describe("parsePlan with CRLF line endings", () => {
   const crlf = (s: string) => s.replace(/\n/g, "\r\n");
   const noCr = (v: unknown) => expect(JSON.stringify(v)).not.toMatch(/\\r|\r/);
