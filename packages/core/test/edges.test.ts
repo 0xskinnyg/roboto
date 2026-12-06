@@ -37,6 +37,23 @@ describe("estimateCost edges", () => {
     expect(estimateCost("x", usage({ inputTokens: 5 }), prices, 0.25).costUsd).toBe(0.25);
     expect(estimateCost("x", null, prices, 0.25).costUsd).toBe(0.25);
   });
+  it("charges cache-write tokens at the input price", () => {
+    const base = estimateCost("m", usage({ inputTokens: 1000 }), prices, 1).costUsd;
+    const withWrite = estimateCost("m", usage({ inputTokens: 1000, cacheWriteInputTokens: 1_000_000 }), prices, 1).costUsd;
+    expect(withWrite).toBeGreaterThan(base);
+    expect(withWrite - base).toBeCloseTo(3, 6);
+  });
+  it("treats odd cache-write counts as 0", () => {
+    const base = estimateCost("m", usage({ inputTokens: 1000 }), prices, 1).costUsd;
+    for (const n of [NaN, -5, Infinity]) {
+      expect(estimateCost("m", usage({ inputTokens: 1000, cacheWriteInputTokens: n }), prices, 1).costUsd).toBe(base);
+    }
+  });
+  it("does not find a price by a prototype key", () => {
+    for (const m of ["constructor", "toString", "__proto__"]) {
+      expect(estimateCost(m, usage({ inputTokens: 5 }), {}, 0.5).costUsd).toBe(0.5);
+    }
+  });
 });
 
 describe("usageLimitText edges", () => {
