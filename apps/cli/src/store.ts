@@ -93,6 +93,13 @@ export interface RunEntry {
   code?: string;
 }
 
+/** True for a plain object with a string `at` and `taskKey`, a boolean `merged` and a known `kind`. */
+function isRunEntry(v: unknown): v is RunEntry {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const r = v as Record<string, unknown>;
+  return typeof r.at === "string" && typeof r.taskKey === "string" && typeof r.merged === "boolean" && (r.kind === "idle" || r.kind === "merged" || r.kind === "stopped");
+}
+
 /** Appends one JSON record as a line. If the file ends in an unfinished line, a newline goes first, so the record is never glued onto it. Reads only the last byte. */
 export function appendJsonLine(file: string, obj: unknown): void {
   let prefix = "";
@@ -233,19 +240,27 @@ export class FileStore {
     appendJsonLine(this.file("runs.jsonl"), run);
   }
 
-  /** Every run, oldest first. Lines that do not parse or are not objects are skipped. */
+  /** How many lines the last `runs()` read skipped. */
+  skippedRunLines = 0;
+
+  /** Every valid run, oldest first. A line that does not parse, or is not a run record, is skipped and counted. */
   runs(): RunEntry[] {
     const f = join(this.dir, "runs.jsonl");
+    this.skippedRunLines = 0;
     if (!existsSync(f)) return [];
     const out: RunEntry[] = [];
     for (const l of readFileSync(f, "utf8").split("\n")) {
       if (l.trim() === "") continue;
       try {
         const v: unknown = JSON.parse(l);
-        if (v && typeof v === "object" && !Array.isArray(v)) out.push(v as RunEntry);
+        if (isRunEntry(v)) {
+          out.push(v);
+          continue;
+        }
       } catch {
-        // damaged line: skip
+        // fall through: damaged line
       }
+      this.skippedRunLines++;
     }
     return out;
   }

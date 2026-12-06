@@ -24,6 +24,12 @@ describe("a damaged runs.jsonl line", () => {
     expect(store.recentRuns(5).map((r) => r.taskKey)).toEqual(["C", "A"]);
   });
 
+  it("is skipped and counted when it is not a valid run record", () => {
+    const store = new FileStore(workspace([run("A"), "{}", '{"kind":5}', "[]"]));
+    expect(store.runs().map((r) => r.taskKey)).toEqual(["A"]);
+    expect(store.skippedRunLines).toBe(3);
+  });
+
   it("does not stop `report` or `status`", () => {
     const dir = workspace([run("A"), run("B").slice(0, 25), run("C")]);
     const lines: string[] = [];
