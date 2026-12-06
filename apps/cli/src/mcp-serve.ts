@@ -58,7 +58,9 @@ export function handlers(d: McpDeps): Tool[] {
       inputSchema: { type: "object", properties: { id: { type: "string" }, answer: { type: "string" } }, required: ["id", "answer"], additionalProperties: false },
       run: (a) => {
         const done = answerDecision(d.dir, str(a, "id"), str(a, "answer"), d.who, d.now());
-        return `answered ${done.id}: ${done.answer?.text ?? done.options.find((o) => o.key === done.answer?.choice)?.label}`;
+        const choice = done.answer?.choice;
+        const said = done.answer?.text ?? done.options.find((o) => o.key === choice)?.label ?? choice ?? "(no text)";
+        return `answered ${done.id}: ${said}`;
       },
     },
   ];

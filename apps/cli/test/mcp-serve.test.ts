@@ -89,16 +89,28 @@ describe("roboto mcp serve", () => {
     const r = await talk(dir, [call("answer_decision", { id: "d1", answer: "2" }), call("answer_decision", { id: "d1", answer: "2" })]);
     expect(r[0].result.isError).toBeUndefined();
     expect(text(r[0])).toContain("answered d1");
+    expect(text(r[0])).not.toContain("undefined");
     expect(r[1].result.isError).toBe(true);
     expect(text(r[1])).toContain("already");
     const saved = JSON.parse(readFileSync(join(dir, ".roboto", "decisions", "d1.json"), "utf8"));
     expect(saved.answer.by).toBe("mcp-test");
   });
 
+  it("answer_decision falls back to the choice key when the option has no label", async () => {
+    const dir = setup(true);
+    const d = decisionFor({ code: "guard", message: "Msg.", task: "T1" }, { id: "d2", now: NOW })!;
+    saveDecision(dir, { ...d, options: d.options.map((o) => ({ ...o, label: undefined })) } as unknown as typeof d);
+    const r = await talk(dir, [call("answer_decision", { id: "d2", answer: "1" })]);
+    expect(r[0].result.isError).toBeUndefined();
+    expect(text(r[0])).toMatch(/^answered d2: \S+/);
+    expect(text(r[0])).not.toContain("undefined");
+  });
+
   it("answer_decision accepts free text", async () => {
     const dir = setup(true);
     const r = await talk(dir, [call("answer_decision", { id: "d1", answer: "please reword it" })]);
     expect(text(r[0])).toContain("please reword it");
+    expect(text(r[0])).not.toContain("undefined");
     expect(readFileSync(join(dir, "backlog.md"), "utf8")).toContain("the owner says: please reword it");
   });
 
