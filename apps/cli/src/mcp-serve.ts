@@ -83,8 +83,10 @@ export function respond(tools: Tool[], msg: Json): Json | undefined {
   const ok = (result: unknown): Json => ({ jsonrpc: "2.0", id, result });
   const fail = (code: number, message: string): Json => ({ jsonrpc: "2.0", id, error: { code, message } });
   switch (msg.method) {
-    case "initialize":
-      return ok({ protocolVersion: (msg.params as Json | undefined)?.protocolVersion ?? "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "roboto", version: "0.0.1" } });
+    case "initialize": {
+      const asked = isObject(msg.params) ? msg.params.protocolVersion : undefined;
+      return ok({ protocolVersion: typeof asked === "string" ? asked : "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "roboto", version: "0.0.1" } });
+    }
     case "ping":
       return ok({});
     case "tools/list":

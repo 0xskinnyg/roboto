@@ -57,6 +57,16 @@ describe("roboto mcp serve", () => {
     expect(r[1].result.tools.map((t: { name: string }) => t.name)).toEqual(["status", "tasks", "ask", "answer_decision"]);
   });
 
+  it("initialize only echoes a string protocolVersion", async () => {
+    const r = await talk(setup(true), [
+      { method: "initialize", params: { protocolVersion: "2025-03-26" } },
+      { method: "initialize", params: { protocolVersion: 5 } },
+      { method: "initialize", params: { protocolVersion: { a: 1 } } },
+      { method: "initialize" },
+    ]);
+    expect(r.map((x) => x.result.protocolVersion)).toEqual(["2025-03-26", "2024-11-05", "2024-11-05", "2024-11-05"]);
+  });
+
   it("docs/MCP.md lists exactly the tools the server has", async () => {
     const r = await talk(setup(true), [{ method: "tools/list" }]);
     const real: string[] = r[0].result.tools.map((t: { name: string }) => t.name);
