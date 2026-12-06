@@ -440,6 +440,29 @@ describe("the dispatcher's choice", () => {
     expect(stopped(await runOnce(world({ dispatcher: [{ text: "TASK: A2\nbecause" }] }).deps)).message).toContain("not one of the ready tasks");
     expect(stopped(await runOnce(world({ dispatcher: [{ text: "I think we should refactor." }] }).deps)).code).toBe("sdk_error");
   });
+
+  describe("a key that is not ready", () => {
+    const MIXED = "# Backlog\n- [x] A0 Already done\n- [ ] A1 First thing\n- [ ] A2 Second thing (after: A9)\n- [ ] A3 Third thing\n- [ ] A9 Last thing (after: A2)\n";
+    const cases: [string, string][] = [
+      ["is not in the backlog", "Z9"],
+      ["is already done", "A0"],
+      ["has an unmet (after: ...)", "A2"],
+    ];
+    for (const [name, key] of cases) {
+      it(`stops with sdk_error, lists the ready keys, and changes nothing when the key ${name}`, async () => {
+        const w = world({ dispatcher: [{ text: `TASK: ${key} Whatever\nWHY: ok` }] });
+        w.backlog.text = MIXED;
+        const out = stopped(await runOnce(w.deps));
+        expect(out.code).toBe("sdk_error");
+        expect(out.message).toContain(`chose ${key}`);
+        expect(out.message).toContain("(A1, A3)");
+        expect(w.git.calls).toEqual([]);
+        expect(w.git.committed).toEqual([]);
+        expect(w.agent.of("executor")).toHaveLength(0);
+        expect(w.backlog.text).toBe(MIXED);
+      });
+    }
+  });
 });
 
 describe("failures", () => {
