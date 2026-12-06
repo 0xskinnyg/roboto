@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { STATE_DIR } from "../src/commands.js";
-import { appendInbox, takeInbox } from "../src/inbox.js";
+import { appendInbox, commitInbox, takeInbox } from "../src/inbox.js";
 
 let dir: string;
 const inboxFile = () => join(dir, STATE_DIR, "inbox.md");
@@ -12,6 +12,23 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "roboto-inbox-"));
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("takeInbox", () => {
+  it("skips blank and whitespace-only lines, keeping order", () => {
+    mkdirSync(join(dir, STATE_DIR), { recursive: true });
+    writeFileSync(inboxFile(), "a\n\n   \nb\n");
+    expect(takeInbox(dir).split("\n").filter((l) => l !== "")).toEqual(["a", "b"]);
+  });
+
+  it("returns nothing for an all-blank inbox, and commit removes the taking file", () => {
+    mkdirSync(join(dir, STATE_DIR), { recursive: true });
+    writeFileSync(inboxFile(), "\n  \n\t\n");
+    expect(takeInbox(dir)).toBe("");
+    commitInbox(dir);
+    expect(existsSync(join(dir, STATE_DIR, "inbox.taking"))).toBe(false);
+    expect(takeInbox(dir)).toBe("");
+  });
+});
 
 describe("appendInbox", () => {
   it("does not glue a new line onto an unfinished last line", () => {

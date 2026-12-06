@@ -46,7 +46,12 @@ export function takeInbox(dir: string, afterRename?: () => void): string {
       unlinkSync(file);
     }
   }
-  return existsSync(taking) ? readFileSync(taking, "utf8") : "";
+  if (!existsSync(taking)) return "";
+  // Hand-edited or old files may hold blank lines; each would become a task with an empty title.
+  const lines = readFileSync(taking, "utf8")
+    .split(/\r?\n/)
+    .filter((l) => l.trim() !== "");
+  return lines.length ? lines.join("\n") + "\n" : "";
 }
 
 /** Drops the lines `takeInbox` returned. Call it only once they are safely written elsewhere. */
