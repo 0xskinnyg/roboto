@@ -643,7 +643,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `DROP_LINE` in `packages/core/src/plan.ts` is run over the whole answer with `text.matchAll`. A task description line that starts with `DROP:` (for example one that quotes the TRIAGE instructions) makes the whole plan fail with "that is not a task waiting for a person". That ends the run with `bad_plan`.
   Change: only scan the part of the answer before the first `GOAL:` line, or before the first task line when there is no GOAL. The `DONE:` branch keeps its current behavior.
   Proof: add tests to `packages/core/test/plan.test.ts`. One test has a plan whose task body has an indented `DROP: X reason` line and expects `ok: true`. Another keeps a real DROP line before GOAL working. Then `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-127 `parsePlan` must not return an empty plan when `maxTasks` is zero, negative or not a whole number
+- [x] IMP-127 `parsePlan` must not return an empty plan when `maxTasks` is zero, negative or not a whole number
   Evidence: `parsePlan` does `all.slice(0, maxTasks)`. `cfg.maxPlanTasks` is passed straight through in `packages/core/src/pipeline.ts`. With 0 the result is `ok: true, done: false, tasks: []`. `renderPlan` then writes nothing new and `planRound` reports "changed". With NaN or a negative number the slice keeps the wrong tasks.
   Change: in `parsePlan`, use `MAX_PLAN_TASKS` when `maxTasks` is not a finite integer of at least 1. Use the same limit in `planPrompt`, so the prompt and the parser agree.
   Proof: tests in `packages/core/test/plan.test.ts` for 0, -1, NaN and 2.5. Each gives a plan of at most `MAX_PLAN_TASKS` tasks, and `planPrompt` states that same number. `pnpm typecheck && pnpm test` passes.
