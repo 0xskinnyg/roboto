@@ -80,6 +80,20 @@ describe("parsePlan", () => {
     expect(parsePlan(`GOAL: g\n- [ ] P1 ${"t".repeat(121)}`, [])).toMatchObject({ ok: false, error: expect.stringContaining("title") });
     expect(parsePlan(`GOAL: g\n- [ ] P1 A\n  ${"b".repeat(1600)}`, [])).toMatchObject({ ok: false, error: expect.stringContaining("description") });
   });
+  it("accepts a title of exactly 120 characters, unchanged", () => {
+    const title = "t".repeat(120);
+    const p = parsePlan(`GOAL: g\n- [ ] P1 ${title}`, []);
+    if (!p.ok || p.done) throw new Error("expected a plan");
+    expect(p.tasks[0]!.title).toBe(title);
+  });
+  it("refuses a title of 121 characters, naming the task and the limit", () => {
+    const p = parsePlan(`GOAL: g\n- [ ] P1 ${"t".repeat(121)}`, []);
+    expect(p).toEqual({ ok: false, error: "P1: the title must be 1 to 120 characters" });
+  });
+  it("refuses a task line with a key and no title, the same way", () => {
+    expect(parsePlan("GOAL: g\n- [ ] P1", [])).toEqual({ ok: false, error: "P1: the title must be 1 to 120 characters" });
+    expect(parsePlan("GOAL: g\n- [ ] P1 \n  some body", [])).toEqual({ ok: false, error: "P1: the title must be 1 to 120 characters" });
+  });
   it("only lets a task wait for earlier tasks or tasks already in the backlog", () => {
     expect(parsePlan("GOAL: g\n- [ ] P1 A (after: P2)\n- [ ] P2 B", [])).toMatchObject({ ok: false, error: expect.stringContaining("P1 waits for P2") });
     expect(parsePlan("GOAL: g\n- [ ] P1 A (after: NOPE)", [])).toMatchObject({ ok: false });
