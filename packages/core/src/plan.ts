@@ -103,20 +103,21 @@ const GOAL_LINE = /^>\s*Goal:\s*(.+)$/im;
 /** The goal written at the top of a backlog, if there is one. A person's goal is never replaced by the planner's. */
 export const goalOf = (backlog: string): string | null => GOAL_LINE.exec(backlog)?.[1]?.trim() ?? null;
 
-const taskLine = (t: Task) =>
-  [`- [${t.status === "human" ? "!" : " "}] ${t.key} ${oneLine(t.title)}${t.deps.length ? ` (after: ${t.deps.join(", ")})` : ""}`, ...(t.body ? t.body.split("\n").map((l) => `  ${l.trim()}`) : [])].join("\n");
+const taskLine = (t: Task, eol: string) =>
+  [`- [${t.status === "human" ? "!" : " "}] ${t.key} ${oneLine(t.title)}${t.deps.length ? ` (after: ${t.deps.join(", ")})` : ""}`, ...(t.body ? t.body.split(/\r?\n/).map((l) => `  ${l.trim()}`) : [])].join(eol);
 
-/** The backlog with the plan added at the bottom; a backlog with no goal gets the plan's. Pure text in, text out. */
+/** The backlog with the plan added at the bottom; a backlog with no goal gets the plan's. A backlog that uses CRLF keeps it: every line added ends with CRLF. Pure text in, text out. */
 export function renderPlan(backlog: string, plan: Extract<Plan, { done: false; ok: true }>): string {
-  const items = plan.tasks.map(taskLine).join("\n");
+  const eol = backlog.includes("\r\n") ? "\r\n" : "\n";
+  const items = plan.tasks.map((t) => taskLine(t, eol)).join(eol);
   if (!backlog.trim()) return `# Backlog\n\n> Goal: ${plan.goal}\n> (Roboto plans toward this. Edit it to steer.)\n\n## Next\n${items}\n`;
-  let text = backlog.replace(/\n*$/, "\n");
+  let text = backlog.replace(/(?:\r?\n)*$/, eol);
   if (!goalOf(text)) {
-    const h = /^# .*\n/.exec(text);
-    const goal = `\n> Goal: ${plan.goal}\n> (Roboto plans toward this. Edit it to steer.)\n`;
-    text = h ? text.slice(0, h[0].length) + goal + text.slice(h[0].length) : `> Goal: ${plan.goal}\n\n` + text;
+    const h = /^# .*\r?\n/.exec(text);
+    const goal = `${eol}> Goal: ${plan.goal}${eol}> (Roboto plans toward this. Edit it to steer.)${eol}`;
+    text = h ? text.slice(0, h[0].length) + goal + text.slice(h[0].length) : `> Goal: ${plan.goal}${eol}${eol}` + text;
   }
-  return `${text}${/^## /m.test(text) ? "" : "\n## Next\n"}${items}\n`;
+  return `${text}${/^## /m.test(text) ? "" : `${eol}## Next${eol}`}${items}${eol}`;
 }
 
 export interface PlanContext {
