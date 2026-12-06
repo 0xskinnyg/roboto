@@ -653,7 +653,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Change: in `packages/core/test/pipeline.test.ts`, use a fake agent whose first planner answer is invalid (no GOAL line) and whose second is a valid plan, with an in-memory `plans` dep.
   Proof: the first run stops with `bad_plan` and the saved error is set. The second planner prompt contains "Your last answer was refused: ...". After the valid plan the saved error is null. `pnpm typecheck && pnpm test` passes.
   (after: IMP-127)
-- [ ] IMP-129 `parsePlan` must accept GOAL, DONE and DROP labels wrapped in markdown bold or backticks
+- [x] IMP-129 `parsePlan` must accept GOAL, DONE and DROP labels wrapped in markdown bold or backticks
   Evidence: `packages/core/src/plan.ts` finds the labels with `/^\s*GOAL:/im`, `DONE:` and `DROP:`. A planner answer such as `**GOAL:** ...` or `` `DONE:` ... `` has no line starting with the label. It fails with "the planner's answer has no GOAL line" and the run stops with `bad_plan`. Before matching, strip `**`, `__` and backticks that wrap only the label at the start of a line. Do not touch task lines or descriptions, and keep every other rule refusing whole.
   Add tests in `packages/core/test/plan.test.ts`. `**GOAL:** x` plus a valid task parses. `**DONE:** why` gives a done plan. `**DROP:** KEY - why` still requires a `[!]` task. A bold word inside a task description is unchanged. Run `pnpm typecheck && pnpm test`.
 - [ ] IMP-130 Keep the refused planner answer next to `last-plan-error.txt` so a `bad_plan` stop can be diagnosed
