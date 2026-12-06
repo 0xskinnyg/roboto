@@ -625,7 +625,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: the `LINE` regex in `packages/core/src/backlog.ts` needs a space and text after the key. A line such as `- [ ] P7`, or `- [ ] P7 (after: P6)` with an empty title, is not matched by `parseBacklog`, `setStatus` or `insertAfterPriority`. The task is never run and no one is told.
   Change: let the title be empty, so the key and the status are still read. Make `setStatus` find these lines too. Check that `renderFrame` and the other places that use `title` handle an empty string.
   Done when: tests show that `parseBacklog("- [ ] P7")` returns one open task with key P7 and an empty title. They also show that `setStatus` can mark it done and that `ready` lists it. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-120 `isStalled` and `stallWindow` must not report a stall for a non-finite limit
+- [x] IMP-120 `isStalled` and `stallWindow` must not report a stall for a non-finite limit
   Evidence: `packages/core/src/stall.ts`. With `limit = NaN`, `limit < 1` and `runs.length < limit` are both false. `slice(0, NaN)` is empty, so `[].every(...)` is true and `isStalled` returns true. A bad `stall_limit` in `roboto.toml` could therefore stop every run.
   Change: return false unless `Number.isFinite(limit) && limit >= 1`. Make `stallWindow` treat a non-finite limit as 0. Check how `loadConfig` handles a non-number `stall_limit` and report what you find in the commit message.
   Done when: tests in `packages/core/test` cover `isStalled([...], NaN)` and `Infinity`, which must be false. They also cover `stallWindow` with `NaN`, which must give an empty list. `pnpm typecheck && pnpm test` passes.
