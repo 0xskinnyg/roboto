@@ -466,7 +466,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Switch them to `writeFileAtomic`.
   Test: after `answerDecision` and `config set`, no `.tmp` file remains and the readers return the new values. Existing tests stay green.
   Done when `pnpm typecheck && pnpm test` pass.
-- [ ] IMP-73 README must describe what is built, not the old "M3 daemon" plan
+- [x] IMP-73 README must describe what is built, not the old "M3 daemon" plan
   Evidence: the README section "The goal: leave it on a VPS" says "The daemon that does the work is milestone M3 ... today the CLI, the config and the rules exist". The same README documents `roboto run`, `up`, `start`, `scripts/roboto.service` and Discord, so the text is stale.
   Check `SPEC.md` section 14 and `scripts/roboto.service`. Then rewrite that paragraph to say what runs today and how to run it unattended. Link `scripts/roboto.service` and `docs/OWNER_CHECKS.md`. Do not touch `SPEC.md`.
   Done when the paragraph matches the code and `pnpm typecheck && pnpm test && pnpm build` still pass. If `cli.test.ts` has a README command-table check, it stays green.
