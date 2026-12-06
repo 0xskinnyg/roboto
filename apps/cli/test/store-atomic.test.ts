@@ -1,7 +1,11 @@
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { decisionFor } from "@roboto/core";
+import { answerDecision, readDecision, saveDecision } from "../src/decisions.js";
+import { setConfig } from "../src/config-cmd.js";
+import { loadConfig } from "../src/commands.js";
 import { writeFileAtomic } from "../src/store.js";
 
 const temp = () => mkdtempSync(join(tmpdir(), "roboto-atomic-"));
@@ -29,5 +33,32 @@ describe("writeFileAtomic", () => {
     expect(() => writeFileAtomic(join(dir, "missing", "backlog.md"), "new")).toThrow();
     expect(readFileSync(file, "utf8")).toBe("old");
     expect(readdirSync(dir)).toEqual(["backlog.md"]);
+  });
+});
+
+describe("atomic writes at the call sites", () => {
+  const NOW = new Date("2026-11-28T12:00:00Z");
+  const noTmp = (dir: string) => readdirSync(dir).filter((f) => f.endsWith(".tmp"));
+
+  it("answerDecision leaves no .tmp file and the reader sees the answer", () => {
+    const dir = temp();
+    writeFileSync(join(dir, "roboto.toml"), 'backlog = "backlog.md"\n');
+    mkdirSync(join(dir, ".roboto"));
+    saveDecision(dir, decisionFor({ code: "guard", message: "Msg." }, { id: "d1", now: NOW })!);
+    const d = answerDecision(dir, "d1", "2", "ana", NOW);
+    expect(d.status).not.toBe("open");
+    expect(readDecision(dir, "d1")?.status).toBe(d.status);
+    for (const sub of [dir, join(dir, ".roboto"), join(dir, ".roboto", "decisions")]) {
+      if (existsSync(sub)) expect(noTmp(sub)).toEqual([]);
+    }
+  });
+
+  it("config set leaves no .tmp file and the reader sees the new value", () => {
+    const dir = temp();
+    writeFileSync(join(dir, "roboto.toml"), 'backlog = "backlog.md"\n');
+    setConfig(dir, "step_delay_seconds", "0", NOW, { line: () => {} } as never, () => false);
+    expect(loadConfig(dir).step_delay_seconds).toBe(0);
+    expect(noTmp(dir)).toEqual([]);
+    expect(noTmp(join(dir, ".roboto"))).toEqual([]);
   });
 });

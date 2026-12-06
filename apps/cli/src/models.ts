@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { writeFileAtomic } from "./store.js";
 import { join, resolve } from "node:path";
 import { PROVIDERS, parseConfig, type Provider, type RobotoConfig } from "@roboto/shared";
 import { CONFIG_FILE, loadConfig, UserError, type Out } from "./commands.js";
@@ -53,7 +54,7 @@ export function withRole(text: string, role: string, set: { provider: Provider; 
 const read = (dir: string) => readFileSync(join(dir, CONFIG_FILE), "utf8");
 function save(dir: string, text: string) {
   parseConfig(text); // never write a config Roboto cannot read back
-  writeFileSync(join(dir, CONFIG_FILE), text);
+  writeFileAtomic(join(dir, CONFIG_FILE), text);
 }
 
 export function showModels(dirArg: string, env: NodeJS.ProcessEnv, out: Out): void {

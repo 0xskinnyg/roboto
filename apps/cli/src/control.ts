@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { writeFileAtomic } from "./store.js";
 import { dirname, join, resolve } from "node:path";
 import { formatDiscordDecision, parseBacklog, ready } from "@roboto/core";
 import { DISCORD_API, DiscordBot, discordHeaders, type Fetch } from "./channels.js";
@@ -110,7 +111,7 @@ export async function pollOnce(d: PollDeps): Promise<number> {
   if (!existsSync(file)) {
     // First poll: what was said before Roboto listened is history, not orders.
     const latest = await get("limit=1");
-    writeFileSync(file, latest[0]?.id ?? "0");
+    writeFileAtomic(file, latest[0]?.id ?? "0");
     return 0;
   }
   const cursor = readFileSync(file, "utf8").trim() || "0";
@@ -118,7 +119,7 @@ export async function pollOnce(d: PollDeps): Promise<number> {
   let ran = 0;
   for (const msg of fresh) {
     // At most once: the cursor moves before the command runs, so a crash never repeats `!pause` or `!ask`.
-    writeFileSync(file, msg.id);
+    writeFileAtomic(file, msg.id);
     if (msg.author.bot) continue;
     const allowed = d.allowed.has(msg.author.id);
     const isCommand = /^!\w+/.test(msg.content.trim());
