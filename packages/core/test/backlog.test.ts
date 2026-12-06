@@ -179,3 +179,23 @@ describe("stuckDeps", () => {
     expect(describeStuck(s)).toBe("");
   });
 });
+
+describe("a task line with a key and no title", () => {
+  it("is parsed with an empty title", () => {
+    expect(parseBacklog("- [ ] P7")).toEqual([{ key: "P7", title: "", status: "open", deps: [], body: "" }]);
+    const [t] = parseBacklog("- [ ] P7 (after: P6)\n");
+    expect(t).toMatchObject({ key: "P7", title: "", deps: ["P6"] });
+  });
+
+  it("is marked done by setStatus, and listed by ready", () => {
+    const text = "- [ ] P7\n- [ ] P8 (after: P7)\n";
+    expect(ready(parseBacklog(text)).map((t) => t.key)).toEqual(["P7"]);
+    const out = setStatus(text, "P7", "done");
+    expect(out).toBe("- [x] P7\n- [ ] P8 (after: P7)\n");
+    expect(setStatus("- [ ] P7 (after: P6)\n", "P7", "human", "why")).toBe("- [!] P7 (after: P6)\n  Roboto: why\n");
+  });
+
+  it("is seen by insertAfterPriority", () => {
+    expect(insertAfterPriority("- [ ] P7\n", ["- [ ] ASK-1 x"])).toBe("- [ ] ASK-1 x\n- [ ] P7\n");
+  });
+});
