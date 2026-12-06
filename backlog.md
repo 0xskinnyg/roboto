@@ -436,7 +436,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `TokenUsage.cacheWriteInputTokens` in `packages/core/src/cost.ts` is declared but never charged, so the estimate is too low. `prices[model]` with a model named `constructor` or `toString` finds `Object.prototype` and skips the flat unpriced charge.
   Change: charge `cacheWriteInputTokens` at the input price. Look up the price only with `Object.hasOwn`.
   Done when tests show cache-write tokens raise the cost, and that `estimateCost("constructor", usage, {}, 0.5)` returns the flat 0.5. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-66 Test `stopCommand` for a plain stop, a stale lock, and `EPERM`
+- [x] IMP-66 Test `stopCommand` for a plain stop, a stale lock, and `EPERM`
   Evidence: `apps/cli/src/stop.ts` has branches for a plain stop (writes the STOP file), "not running", an invalid pid, and `EPERM` from `kill`. Only the `ESRCH` and `--now` cases are known to be tested.
   Change: add `apps/cli/test/stop.test.ts`. Use a temp workspace, a fake `alive` and a fake `kill`. Cover: the STOP file is written without `--now`; nothing is written when no instance runs; `EPERM` throws a `UserError`; `clearStop` returns true then false. If a test shows a real defect, fix it in `stop.ts`.
   Done when `pnpm typecheck && pnpm test` passes.
