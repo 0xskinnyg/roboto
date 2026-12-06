@@ -28,6 +28,11 @@ function gitAsync(args: string[], cwd: string, timeoutMs: number): Promise<GitRe
   });
 }
 
+/** Splits NUL-separated git output (`-z`), which keeps names with non-ASCII or special characters unquoted. */
+function nulList(out: string): string[] {
+  return out.split("\0").filter((l) => l !== "");
+}
+
 function must(r: GitResult, what: string): GitResult {
   if (r.code !== 0) throw new Error(`${what}: ${r.stderr || r.stdout || `git exited ${r.code}`}`);
   return r;
@@ -60,10 +65,10 @@ export class GitCli implements GitPort {
 
   /** Tracked files and recent commit subjects, for the planner. Empty when the repository has no commits. */
   context() {
-    const files = git(["ls-files"], this.root, 30_000);
+    const files = git(["ls-files", "-z"], this.root, 30_000);
     const log = git(["log", "--format=%s", "-n", "15"], this.root);
     return {
-      tree: files.code === 0 && files.stdout ? files.stdout.split("\n") : [],
+      tree: files.code === 0 ? nulList(files.stdout) : [],
       commits: log.code === 0 && log.stdout ? log.stdout.split("\n") : [],
     };
   }
@@ -89,8 +94,8 @@ export class GitCli implements GitPort {
   }
 
   async changedFiles(path: string, base: string) {
-    const r = must(git(["diff", "--name-only", `${base}...HEAD`], path), "git diff");
-    return r.stdout === "" ? [] : r.stdout.split("\n");
+    const r = must(git(["diff", "--name-only", "-z", `${base}...HEAD`], path), "git diff");
+    return nulList(r.stdout);
   }
 
   async restore(path: string, base: string, files: string[], message: string) {
@@ -138,8 +143,8 @@ export class GitCli implements GitPort {
 
 /** Files that changed between `from` and the current HEAD of `dir`. Empty when git cannot tell. */
 export function changedFiles(dir: string, from: string): string[] {
-  const r = git(["diff", "--name-only", `${from}..HEAD`], dir);
-  return r.code === 0 ? r.stdout.split("\n").filter((l) => l !== "") : [];
+  const r = git(["diff", "--name-only", "-z", `${from}..HEAD`], dir);
+  return r.code === 0 ? nulList(r.stdout) : [];
 }
 
 export function headSha(dir: string): string {

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { GitCli } from "../src/git.js";
+import { GitCli, changedFiles } from "../src/git.js";
 
 let tmp: string;
 let repo: string;
@@ -103,5 +103,22 @@ describe("GitCli.ready against a real repository", () => {
       for (let i = 1; i <= 5; i++) expect(r.reason).toContain(`f${i}.txt`);
       for (let i = 6; i <= 8; i++) expect(r.reason).not.toContain(`f${i}.txt`);
     }
+  });
+});
+
+describe("file names with non-ASCII or special characters", () => {
+  it("changedFiles and context().tree return real, unquoted paths", async () => {
+    put("café.ts", "1\n");
+    sh("add", "-A");
+    sh("commit", "-q", "-m", "add café");
+    const base = sh("rev-parse", "HEAD").trim();
+    put("café.ts", "2\n");
+    put("with space.ts", "x\n");
+    sh("add", "-A");
+    sh("commit", "-q", "-m", "change");
+    const g = new GitCli(repo, join(tmp, "wt"));
+    expect((await g.changedFiles(repo, base)).sort()).toEqual(["café.ts", "with space.ts"]);
+    expect(changedFiles(repo, base).sort()).toEqual(["café.ts", "with space.ts"]);
+    expect(g.context().tree).toContain("café.ts");
   });
 });
