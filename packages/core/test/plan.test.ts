@@ -261,6 +261,15 @@ describe("planPrompt", () => {
     expect(planPrompt({ ...base, previousError: "too many tasks" })).toContain("Your last answer was refused: too many tasks. Fix that.");
     expect(planPrompt(base)).not.toContain("Your last answer was refused");
   });
+  it("clips a previous refusal longer than 500 characters", () => {
+    const p = planPrompt({ ...base, previousError: "x".repeat(600) });
+    const line = p.split("\n").find((l) => l.startsWith("Your last answer was refused:"))!;
+    expect(line).toBeDefined();
+    expect(p).not.toContain("x".repeat(501));
+    expect(line).toContain(`${"x".repeat(500)}… [100 more characters]`);
+    expect(line.length).toBeLessThan(500 + 100);
+    expect(line.endsWith(". Fix that.")).toBe(true);
+  });
   it("is bounded, however big the repository", () => {
     const p = planPrompt({ ...base, readme: "r".repeat(100_000), tree: Array.from({ length: 5000 }, (_, i) => `f${i}`), commits: Array.from({ length: 500 }, () => "c") });
     expect(p.length).toBeLessThan(20_000);
@@ -400,6 +409,48 @@ describe("compactBacklog in the planner prompt", () => {
     const p = planPrompt({ ...base, backlog });
     expect(p).toContain("IMP-999");
     expect(p).toContain("needs a key");
+  });
+
+  describe("a long backlog with open and [!] tasks among many done ones", () => {
+    const open = [
+      "- [ ] IMP-301 First open\n  body one a\n  body one b",
+      "- [!] IMP-302 Waits for a person\n  body two a\n\n  body two b",
+      "- [ ] IMP-303 Second open (after: IMP-301)\n  body three",
+      "- [!] IMP-304 Another waiting\n  body four",
+    ];
+    const doneAt = (i: number) => `- [x] IMP-${i} Finished task ${i} (after: IMP-${i - 1})\n  ${"details ".repeat(10)}`;
+    const parts: string[] = ["# Backlog", "> Goal: Ship it.", ""];
+    for (let i = 1; i <= 200; i++) {
+      parts.push(doneAt(i));
+      if (i % 50 === 0) parts.push(open[i / 50 - 1]!);
+    }
+    const backlog = parts.join("\n") + "\n";
+    const note = /^\(\d+ older done tasks? not shown\)$/;
+
+    it("keeps every open and [!] task with its body and shrinks done lines to `- [x] KEY Title`", () => {
+      expect(backlog.length).toBeGreaterThan(6_000);
+      for (const out of [compactBacklog(backlog, 6_000), planPrompt({ ...base, backlog })]) {
+        for (const t of open) expect(out).toContain(t);
+        const lines = out.split("\n");
+        const doneLines = lines.filter((l) => l.startsWith("- [x]"));
+        expect(doneLines.length).toBeGreaterThan(0);
+        for (const l of doneLines) expect(l).toMatch(/^- \[x\] IMP-\d+ Finished task \d+$/);
+        expect(out).not.toContain("details details");
+        expect(out).not.toContain("(after: IMP-1)");
+        expect(lines.filter((l) => note.test(l))).toHaveLength(1);
+      }
+      expect(planPrompt({ ...base, backlog }).match(/older done tasks? not shown/g)).toHaveLength(1);
+    });
+
+    it("leaves no \\r when the backlog uses CRLF line endings", () => {
+      const crlf = backlog.replace(/\n/g, "\r\n");
+      const out = compactBacklog(crlf, 6_000);
+      expect(out).not.toContain("\r");
+      expect(out).toBe(compactBacklog(backlog, 6_000));
+      const p = planPrompt({ ...base, backlog: crlf });
+      expect(p.slice(p.indexOf("The backlog so far"))).not.toContain("\r");
+      expect(p.match(/older done tasks? not shown/g)).toHaveLength(1);
+    });
   });
 
   it("places the note where the dropped done tasks were when done and blank lines repeat", () => {
