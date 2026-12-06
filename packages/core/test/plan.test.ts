@@ -340,6 +340,13 @@ describe("DROP: settling tasks that wait for a person", () => {
   it("refuses a drop with no reason", () => {
     expect(parsePlan("DROP: H1\nDONE: x", existing)).toEqual({ ok: false, error: "DROP H1 has no reason" });
   });
+  it("refuses a drop with a separator but no reason", () => {
+    expect(parsePlan("DROP: H1 -\nDONE: x", existing)).toEqual({ ok: false, error: "DROP H1 has no reason" });
+  });
+  it("keeps the drop reason out of the DONE reason when other tasks are open", () => {
+    const k = parseBacklog("- [!] K1 Old\n- [ ] T1 Open\n");
+    expect(parsePlan("DROP: K1 - old spec\nDONE: nothing else", k)).toEqual({ ok: true, done: true, why: "nothing else", drops: [{ key: "K1", why: "old spec" }] });
+  });
   const two = parseBacklog("- [!] H1 Stuck\n- [!] H2 Stuck too\n");
   const settled = { ok: true, done: true, why: "settled H1, H2", drops: [{ key: "H1", why: "a" }, { key: "H2", why: "b" }] };
   it("settles drops alone, with no DONE and no GOAL", () => {
