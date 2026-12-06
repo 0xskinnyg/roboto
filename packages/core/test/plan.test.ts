@@ -371,4 +371,25 @@ describe("compactBacklog in the planner prompt", () => {
     expect(p).toContain("IMP-999");
     expect(p).toContain("needs a key");
   });
+
+  it("places the note where the dropped done tasks were when done and blank lines repeat", () => {
+    const dup = "- [x] IMP-1 Same title\n  " + "details ".repeat(10);
+    const dups = Array.from({ length: 60 }, () => dup).join("\n\n");
+    const tail = ["- [ ] IMP-2 Open task", "  open body line one", "", "  open body line two", "", "- [!] IMP-3 Needs a person", "  person body", "", "- [x] IMP-4 Same title", ""].join("\n");
+    const backlog = `# Backlog\n> Goal: Ship it.\n\n${dups}\n\n${tail}`;
+    expect(backlog.length).toBeGreaterThan(2_000);
+    const max = 1_000;
+    const out = compactBacklog(backlog, max);
+    const lines = out.split("\n");
+    const note = lines.findIndex((l) => /older done tasks? not shown/.test(l));
+    expect(note).toBeGreaterThan(-1);
+    expect(lines.filter((l) => /not shown/.test(l))).toHaveLength(1);
+    // the note sits right after the header and goal, where the dropped done tasks were
+    expect(lines.slice(0, 3)).toEqual(["# Backlog", "> Goal: Ship it.", ""]);
+    expect(note).toBe(3);
+    // open and [!] tasks are still whole
+    expect(out).toContain("- [ ] IMP-2 Open task\n  open body line one\n\n  open body line two\n\n- [!] IMP-3 Needs a person\n  person body");
+    // the newest done line is kept after the note
+    expect(lines.indexOf("- [x] IMP-4 Same title")).toBeGreaterThan(note);
+  });
 });
