@@ -192,6 +192,24 @@ describe("damaged decision files", () => {
     expect(damagedDecisions(mkdtempSync(join(tmpdir(), "roboto-nodir-")))).toEqual([]);
   });
 
+  it("skips and reports files with no createdAt, non-object options or no status, without throwing", async () => {
+    const dir = setup();
+    const good = JSON.parse(readFileSync(join(decisions(dir), "d1.json"), "utf8")) as Record<string, unknown>;
+    const { createdAt: _c, ...noCreated } = good;
+    const { status: _s, ...noStatus } = good;
+    writeFileSync(join(decisions(dir), "nocreated.json"), JSON.stringify({ ...noCreated, id: "nocreated" }));
+    writeFileSync(join(decisions(dir), "nullopt.json"), JSON.stringify({ ...good, id: "nullopt", options: [null] }));
+    writeFileSync(join(decisions(dir), "nostatus.json"), JSON.stringify({ ...noStatus, id: "nostatus" }));
+    expect(listOpen(dir).map((d) => d.id)).toEqual(["d1"]);
+    expect(listAll(dir).map((d) => d.id)).toEqual(["d1"]);
+    expect(damagedDecisions(dir).map((b) => b.file)).toEqual(["nocreated.json", "nostatus.json", "nullopt.json"]);
+    const r = await decide([dir]);
+    expect(r.err).toBe("");
+    expect(r.out).toContain("1) Show me the change");
+    expect(r.out.match(/warning: damaged decision file/g)).toHaveLength(3);
+    for (const f of ["nocreated.json", "nullopt.json", "nostatus.json"]) expect(r.out).toContain(`warning: damaged decision file ${f}`);
+  });
+
   it("readDecision treats a file that is not a decision object as damaged", () => {
     const dir = setup();
     for (const [i, body] of ["null", "[]", "{}", '"x"'].entries()) {
