@@ -67,6 +67,17 @@ describe("the workspace lock", () => {
     expect(JSON.parse(readFileSync(lockFile(dir), "utf8")).pid).toBe(200);
     b.release();
   });
+  it("keeps a fresh lock that replaced the stale one between the check and the unlink", () => {
+    const dir = repo();
+    acquireLock(dir, NOW, 100, () => true); // pid 100 crashes
+    const fresh = JSON.stringify({ pid: 300, startedAt: NOW.toISOString(), heartbeatAt: NOW.toISOString() }) + "\n";
+    const hook = () => {
+      // another starter clears the stale lock and takes its own
+      writeFileSync(lockFile(dir), fresh);
+    };
+    expect(() => acquireLock(dir, NOW, 200, (pid) => pid !== 100, hook)).toThrow(/already running in this workspace \(pid 300/);
+    expect(readFileSync(lockFile(dir), "utf8")).toBe(fresh);
+  });
   it("is not taken from a live instance whose heartbeat lapsed a little", () => {
     const dir = repo();
     const a = acquireLock(dir, NOW, 100, () => true);
