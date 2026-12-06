@@ -461,7 +461,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Add `writeFileAtomic(file, text)` in `apps/cli/src/store.ts`, or a new small module. It writes `<file>.<pid>.tmp` and then renames it. Use it at those three places.
   Test: the file content is exact after a write, no `.tmp` file is left behind, and a failed write (target folder missing) keeps the old content.
   Done when `pnpm typecheck && pnpm test` pass.
-- [ ] IMP-72 Write decision files, `roboto.toml`, `jira.json`, `self.json` and the Discord cursor atomically (after: IMP-71)
+- [x] IMP-72 Write decision files, `roboto.toml`, `jira.json`, `self.json` and the Discord cursor atomically (after: IMP-71)
   Evidence: `decisions.ts:22` and `:128`, `config-cmd.ts:115`, `models.ts:56`, `jira.ts:50`, `self.ts` and `control.ts:113` and `:121` use plain `writeFileSync`. The control poll or a running instance can read a half-written decision or config. The reader then treats it as damaged, or it falls back to defaults.
   Switch them to `writeFileAtomic`.
   Test: after `answerDecision` and `config set`, no `.tmp` file remains and the readers return the new values. Existing tests stay green.
