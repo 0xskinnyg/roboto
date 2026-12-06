@@ -621,7 +621,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `packages/core/src/backlog.ts` `insertAfterPriority` splits on "\n" and adds the new entries without the "\r" the other lines carry. On a CRLF `backlog.md` the result mixes line endings. `setStatus` already keeps CR.
   Change: when the text uses "\r\n", add the same "\r" to each inserted line, and also on the end-of-file line. Strip any "\r" from the entries first so none doubles.
   Done when: a new test in `packages/core/test/backlog.test.ts` gives a CRLF backlog plus a new entry and expects every line to end in "\r\n". LF input must give the same output as before. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-119 A task line with a key and no title must not vanish from the backlog
+- [x] IMP-119 A task line with a key and no title must not vanish from the backlog
   Evidence: the `LINE` regex in `packages/core/src/backlog.ts` needs a space and text after the key. A line such as `- [ ] P7`, or `- [ ] P7 (after: P6)` with an empty title, is not matched by `parseBacklog`, `setStatus` or `insertAfterPriority`. The task is never run and no one is told.
   Change: let the title be empty, so the key and the status are still read. Make `setStatus` find these lines too. Check that `renderFrame` and the other places that use `title` handle an empty string.
   Done when: tests show that `parseBacklog("- [ ] P7")` returns one open task with key P7 and an empty title. They also show that `setStatus` can mark it done and that `ready` lists it. `pnpm typecheck && pnpm test` passes.
