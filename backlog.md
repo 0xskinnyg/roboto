@@ -516,6 +516,6 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 - [x] IMP-87 `pruneNotes` must not throw when a note vanishes or cannot be removed
   In `apps/cli/src/dream.ts:59`, `unlinkSync` has no guard. If two instances prune at once, or one file is locked, the dream step fails after the memory is already written. Wrap each unlink in try/catch, skip files that fail, and count only the ones removed. Done when a test in `apps/cli/test/dream.test.ts` shows that a note path that is a non-empty directory is skipped, the other old notes are still removed, and the returned count matches.
   (after: IMP-86)
-- [ ] IMP-88 `writeFileAtomic` temp files left by a crash must not pile up or be read as data
+- [x] IMP-88 `writeFileAtomic` temp files left by a crash must not pile up or be read as data
   In `apps/cli/src/store.ts:13`, a crash between the write and the rename leaves `<file>.<pid>.<n>.tmp` behind, and nothing removes it. Add a small `sweepTmp(dir)` in `store.ts` that deletes `*.tmp` files whose name matches the `writeFileAtomic` pattern, and call it from `roboto doctor` or from `listInstances` for the instances folder. Done when a test in `apps/cli/test/store-atomic.test.ts` shows that stale `.tmp` files are removed and real files are untouched.
   (after: IMP-87)
