@@ -1,3 +1,4 @@
+import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { StepEvent } from "@roboto/core";
 import { STATE_DIR, type Out } from "./commands.js";
@@ -13,7 +14,12 @@ export interface LogsOptions {
   signal?: AbortSignal;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   pollMs?: number;
+  /** First window read from the end of the file. Default 1 MiB. */
+  windowBytes?: number;
 }
+
+export const LOGS_WINDOW_BYTES = 1024 * 1024;
+export const LOGS_MAX_WINDOW_BYTES = 64 * 1024 * 1024;
 
 /** A step's event, or undefined for a blank, corrupt or non-event (activity) line. */
 function parse(line: string): StepEvent | undefined {
@@ -25,10 +31,22 @@ function parse(line: string): StepEvent | undefined {
   }
 }
 
+/** Reads a window from the end of the file, and doubles it (up to a limit) while it holds fewer than `count` events and the file is larger. */
+function lastEvents(tail: Tail, file: string, count: number, windowBytes: number): StepEvent[] {
+  let window = Math.max(1, windowBytes);
+  for (;;) {
+    const events = tail.tail(window).flatMap((l) => parse(l) ?? []);
+    const size = existsSync(file) ? statSync(file).size : 0;
+    if (events.length >= count || window >= size || window >= LOGS_MAX_WINDOW_BYTES) return events;
+    window = Math.min(window * 2, LOGS_MAX_WINDOW_BYTES);
+  }
+}
+
 /** roboto logs: the last events in `.roboto/events.jsonl`, in the format `roboto step` prints. */
 export async function logsCommand(o: LogsOptions, out: Out): Promise<void> {
   const tail = new Tail(join(resolve(o.dir), STATE_DIR, "events.jsonl"));
-  const events = tail.tail(Number.MAX_SAFE_INTEGER).flatMap((l) => parse(l) ?? []);
+  const file = join(resolve(o.dir), STATE_DIR, "events.jsonl");
+  const events = lastEvents(tail, file, o.count, o.windowBytes ?? LOGS_WINDOW_BYTES);
   if (events.length === 0 && !o.follow) {
     out.line("no events yet.");
     return;
