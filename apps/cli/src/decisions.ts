@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join, resolve } from "node:path";
 import { applyAnswer, parseBacklog, setStatus, type TaskStatus } from "@roboto/core";
 import type { Decision } from "@roboto/shared";
+import { writeFileAtomic } from "./store.js";
 import { STATE_DIR, UserError, loadConfig, type Out } from "./commands.js";
 import { formatDecision } from "@roboto/core";
 
@@ -134,7 +135,7 @@ export function answerDecision(dir: string, id: string, input: string, who: stri
   if (change && d.task) {
     const file = join(resolve(dir), loadConfig(dir).backlog);
     const old = existsSync(file) ? readFileSync(file, "utf8") : "";
-    if (parseBacklog(old).some((t) => t.key === d.task)) writeFileSync(file, setStatus(old, d.task, change.status, change.note));
+    if (parseBacklog(old).some((t) => t.key === d.task)) writeFileAtomic(file, setStatus(old, d.task, change.status, change.note));
   }
   const done: StoredDecision = {
     ...d,

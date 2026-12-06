@@ -1,4 +1,5 @@
-import { readFileSync, watch as fsWatch, writeFileSync, type FSWatcher } from "node:fs";
+import { readFileSync, watch as fsWatch, type FSWatcher } from "node:fs";
+import { writeFileAtomic } from "./store.js";
 import { readFile } from "node:fs/promises";
 import { insertAfterPriority, isPriorityTask } from "@roboto/core";
 import { startWorker, type JiraClient, type SyncReport, type Worker } from "@roboto/backlog-worker";
@@ -84,7 +85,7 @@ export function insertEntries(path: string, entries: string[], jiraProject?: str
   } catch {
     existing = "";
   }
-  writeFileSync(path, insertAfterPriority(existing, entries, (t) => isPriorityTask(t, jiraProject)), "utf8");
+  writeFileAtomic(path, insertAfterPriority(existing, entries, (t) => isPriorityTask(t, jiraProject)));
 }
 
 export interface BacklogSyncOptions {

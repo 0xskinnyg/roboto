@@ -287,9 +287,9 @@ describe("roboto run with messaging", () => {
   it("keeps the inbox lines when the backlog cannot be written", async () => {
     const dir = repo("# Backlog\n- [ ] T1 First\n");
     appendInbox(dir, "write the docs");
-    chmodSync(join(dir, "backlog.md"), 0o444);
+    chmodSync(dir, 0o555);
     await runCommand(base(dir), out).catch(() => {});
-    chmodSync(join(dir, "backlog.md"), 0o644);
+    chmodSync(dir, 0o755);
     expect(takeInbox(dir)).toContain("write the docs");
   });
 
