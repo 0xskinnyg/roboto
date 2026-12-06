@@ -130,7 +130,7 @@ export async function serve(d: McpDeps, stdin: NodeJS.ReadableStream, stdout: { 
       const r = respond(tools, msg);
       if (r) send(r);
     } catch (e) {
-      send({ jsonrpc: "2.0", id: idOf(msg), error: { code: -32603, message: (e as Error).message } });
+      send({ jsonrpc: "2.0", id: idOf(msg), error: { code: -32603, message: e instanceof Error ? e.message : String(e) } });
     }
   }
 }
