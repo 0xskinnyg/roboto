@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { writeFileAtomic } from "./store.js";
 import { join, resolve } from "node:path";
 import { JiraError, JiraRestClient, parseTasks, syncOnce, type HttpFetch, type JiraClient, type Worker } from "@roboto/backlog-worker";
@@ -192,7 +192,7 @@ export function jiraLine(dir: string): string {
 export function jiraRemove(dir: string, home: string, out: Out): void {
   const f = jiraFile(dir);
   const had = existsSync(f);
-  if (had) writeFileSync(f, "");
+  if (had) rmSync(f, { force: true });
   saveSecret(home, JIRA_TOKEN_VAR, null);
   out.line(had ? "Jira is off and the token is removed. The tickets in Jira stay. Revoke the token in your Atlassian account if anyone else may have seen it." : "Jira was not set up. Any saved token is removed.");
 }

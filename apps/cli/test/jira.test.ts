@@ -1,12 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeJira } from "@roboto/backlog-worker";
-import { init } from "../src/commands.js";
+import { init, STATE_DIR } from "../src/commands.js";
 import type { Prompter } from "../src/discord-setup.js";
 import { jira, TOKEN } from "./fake-jira-http.js";
-import { jiraLine, jiraRemove, jiraSetup, jiraStatus, jiraSync, normalizeSite, readJiraConfig, startBacklogWorker, unblockHelpFor, activeTaskIn } from "../src/jira.js";
+import { JIRA_FILE, jiraLine, jiraRemove, jiraSetup, jiraStatus, jiraSync, normalizeSite, readJiraConfig, startBacklogWorker, unblockHelpFor, activeTaskIn } from "../src/jira.js";
 import { registerInstance } from "../src/instance.js";
 import { loadSecrets, saveSecret } from "../src/secrets.js";
 
@@ -147,6 +147,20 @@ describe("jira setup, status, remove", () => {
     jiraRemove(r.dir, r.home, r.out);
     expect(loadSecrets(r.home).ROBOTO_JIRA_TOKEN).toBeUndefined();
     expect(readJiraConfig(r.dir)).toBeNull();
+  });
+
+  it("remove deletes jira.json, leaves jiraLine off, and a second remove says it was not set up", async () => {
+    const r = rig();
+    await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: jira().fetch, ...SETUP, token: TOKEN, prompt: prompt([]) });
+    const f = join(r.dir, STATE_DIR, JIRA_FILE);
+    expect(existsSync(f)).toBe(true);
+    jiraRemove(r.dir, r.home, r.out);
+    expect(existsSync(f)).toBe(false);
+    expect(readJiraConfig(r.dir)).toBeNull();
+    expect(jiraLine(r.dir)).toMatch(/^off/);
+    r.lines.length = 0;
+    jiraRemove(r.dir, r.home, r.out);
+    expect(r.lines.join("\n")).toContain("Jira was not set up");
   });
 
   it("sync before setup, or with the token gone, says what to do", async () => {
