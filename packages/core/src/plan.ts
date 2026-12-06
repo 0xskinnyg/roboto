@@ -1,4 +1,4 @@
-import { parseBacklog, setStatus, type Task } from "./backlog.js";
+import { INDENTED, parseBacklog, setStatus, type Task } from "./backlog.js";
 import { clip } from "./step.js";
 
 export const MAX_PLAN_TASKS = 8;
@@ -157,7 +157,7 @@ export function compactBacklog(text: string, max: number): string {
     if (m) {
       inDone = m[1] !== " " && m[1] !== "!";
       out.push(inDone ? { line: `- [x] ${m[2]} ${m[3]!.trim()}`, done: true } : { line, done: false });
-    } else if (inDone && /^\s{2,}\S/.test(line)) {
+    } else if (inDone && INDENTED.test(line)) {
       continue; // a done task's body
     } else {
       if (/^\S/.test(line)) inDone = false;
