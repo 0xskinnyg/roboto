@@ -160,7 +160,11 @@ export function compactBacklog(text: string, max: number): string {
     const doneIdx = out.flatMap((o, i) => (o.done ? [i] : []));
     const gone = new Set(doneIdx.slice(0, dropped));
     const lines = out.flatMap((o, i) => (gone.has(i) ? [] : [o.line]));
-    if (dropped > 0) lines.splice(Math.max(0, doneIdx[dropped] !== undefined ? lines.indexOf(out[doneIdx[dropped]!]!.line) : lines.length), 0, `(${dropped} older done task${dropped === 1 ? "" : "s"} not shown)`);
+    if (dropped > 0) {
+      // Position by index, not by text: equal lines (blank, identical done lines) must not confuse it.
+      const at = doneIdx[0]!; // only done lines are dropped, so nothing before the first one moves
+      lines.splice(at, 0, `(${dropped} older done task${dropped === 1 ? "" : "s"} not shown)`);
+    }
     return lines.join("\n");
   };
   const total = out.filter((o) => o.done).length;
