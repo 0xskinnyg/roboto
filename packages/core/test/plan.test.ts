@@ -25,6 +25,14 @@ describe("parsePlan", () => {
   it("reads DONE as nothing left to do", () => {
     expect(parsePlan("DONE: the README is fully implemented.", [])).toEqual({ ok: true, done: true, why: "the README is fully implemented.", drops: [] });
   });
+  it("does not read an indented DONE line in a task body as the planner's DONE", () => {
+    expect(parsePlan("- [ ] P1 Do it\n  DONE: all tests pass", [])).toMatchObject({ ok: false, error: expect.stringContaining("no GOAL") });
+    expect(parsePlan("DONE: nothing left", [])).toMatchObject({ ok: true, done: true, why: "nothing left" });
+  });
+  it("does not read an indented GOAL line in a task body as the goal", () => {
+    const p = parsePlan("GOAL: real\n- [ ] P1 Do it\n  GOAL: x", []);
+    expect(p).toMatchObject({ ok: true, done: false, goal: "real" });
+  });
   it("keeps a DONE reason that runs over several lines", () => {
     expect(parsePlan("DONE: a\nb", [])).toEqual({ ok: true, done: true, why: "a b", drops: [] });
     expect(parsePlan("DONE:\nreason on the next line", [])).toEqual({ ok: true, done: true, why: "reason on the next line", drops: [] });

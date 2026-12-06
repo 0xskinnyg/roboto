@@ -51,7 +51,7 @@ export function parsePlan(answer: string, existing: readonly Task[], maxTasks = 
   // DROP lines settle tasks that wait for a person. Only a [!] task can be dropped: never one that is open, being built or done.
   // Only the header counts: the text before the first GOAL line, or before the first task line when there is no GOAL.
   // A DROP-looking line inside a task description is just text.
-  const goalAt = /^\s*GOAL:/im.exec(text);
+  const goalAt = /^GOAL:/im.exec(text);
   const cut = goalAt ? goalAt.index : /^- \[[ xX!]\] /m.exec(text)?.index;
   const header = cut === undefined ? text : text.slice(0, cut);
   const drops: Drop[] = [];
@@ -63,13 +63,13 @@ export function parsePlan(answer: string, existing: readonly Task[], maxTasks = 
     if (!why) return { ok: false, error: `DROP ${key} has no reason` };
     if (!drops.some((d) => d.key === key)) drops.push({ key, why });
   }
-  const done = /^\s*DONE:\s*([\s\S]*?)\s*(?![\s\S])/im.exec(text);
+  const done = /^DONE:\s*([\s\S]*?)\s*(?![\s\S])/im.exec(text);
   if (done && (!goalAt || done.index < goalAt.index)) return { ok: true, done: true, why: oneLine(done[1]!.replace(DROP_LINE, "")) || "nothing left to do", drops };
   if (!goalAt) return drops.length ? { ok: true, done: true, why: `settled ${drops.map((d) => d.key).join(", ")}`, drops } : { ok: false, error: "the planner's answer has no GOAL line" };
 
   const after = text.slice(goalAt.index);
   const firstTask = /^- \[[ xX!]\] /m.exec(after);
-  const goal = oneLine(after.slice(0, firstTask ? firstTask.index : undefined).replace(/^\s*GOAL:\s*/i, ""));
+  const goal = oneLine(after.slice(0, firstTask ? firstTask.index : undefined).replace(/^GOAL:\s*/i, ""));
   if (!goal) return { ok: false, error: "the GOAL line is empty" };
   if (!firstTask) return drops.length ? { ok: true, done: true, why: `settled ${drops.map((d) => d.key).join(", ")}`, drops } : { ok: false, error: "the plan has a goal but no tasks" };
 
