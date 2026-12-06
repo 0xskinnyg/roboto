@@ -160,7 +160,8 @@ export const isPriorityTask = (t: Pick<Task, "key">, jiraProject?: string): bool
  */
 export function insertAfterPriority(text: string, entries: readonly string[], isPriority: (t: Task) => boolean = isPriorityTask): string {
   if (entries.length === 0) return text;
-  const block = entries.flatMap((e) => e.replace(/\n+$/, "").split("\n"));
+  const crlf = text.includes("\r\n");
+  const block = entries.flatMap((e) => (crlf ? e.replace(/\r/g, "") : e).replace(/\n+$/, "").split("\n"));
   const lines = text.split("\n");
   const hadNewline = text.endsWith("\n");
   if (hadNewline) lines.pop();
@@ -192,8 +193,16 @@ export function insertAfterPriority(text: string, entries: readonly string[], is
     afterPriority = end;
   }
   const at = afterPriority >= 0 ? afterPriority : firstOpen >= 0 ? firstOpen : lines.length;
-  lines.splice(at, 0, ...block);
-  return lines.join("\n") + "\n";
+  if (!crlf) {
+    lines.splice(at, 0, ...block);
+    return lines.join("\n") + "\n";
+  }
+  // Existing lines already carry their "\r"; give the new ones the same, and end the file with "\r\n".
+  // A last line with no newline gains one when entries follow it, so it needs its "\r" too.
+  if (at === lines.length && lines.length > 0 && !lines[at - 1]!.endsWith("\r")) lines[at - 1] += "\r";
+  lines.splice(at, 0, ...block.map((l) => `${l}\r`));
+  const out = lines.join("\n");
+  return out + (out.endsWith("\r") ? "\n" : "\r\n");
 }
 
 export function findTask(tasks: readonly Task[], key: string): Task | undefined {
