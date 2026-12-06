@@ -21,8 +21,8 @@ const stateDir = (dir: string) => join(dir, STATE_DIR);
 export function readDreamState(dir: string): DreamState {
   try {
     const s = JSON.parse(readFileSync(join(stateDir(dir), STATE_FILE), "utf8")) as Partial<DreamState>;
-    const n = Number(s.mergesSince);
-    return { mergesSince: Number.isInteger(n) && n >= 0 ? n : 0, lastAt: typeof s.lastAt === "string" ? s.lastAt : null };
+    const n = s.mergesSince;
+    return { mergesSince: typeof n === "number" && Number.isInteger(n) && n >= 0 ? n : 0, lastAt: typeof s.lastAt === "string" ? s.lastAt : null };
   } catch {
     return { mergesSince: 0, lastAt: null };
   }

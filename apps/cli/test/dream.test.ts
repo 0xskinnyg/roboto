@@ -90,7 +90,7 @@ describe("readDreamState counter", () => {
     writeFileSync(join(dir, ".roboto", "dream.json"), raw);
     return dir;
   };
-  for (const raw of ["-3", '"abc"', "1e999", "2.5", "null"]) {
+  for (const raw of ["-3", '"abc"', "1e999", "2.5", "null", "true", '"3"', "[3]", '""']) {
     it(`uses 0 for mergesSince ${raw}`, () => {
       expect(readDreamState(withRaw(`{"mergesSince":${raw},"lastAt":null}`)).mergesSince).toBe(0);
     });
