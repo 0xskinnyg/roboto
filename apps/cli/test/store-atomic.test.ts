@@ -1,16 +1,18 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { saveSecret } from "../src/secrets.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 const written: string[] = [];
+let beforeWrite: ((path: string) => void) | null = null;
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   return {
     ...actual,
     writeFileSync: ((...args: Parameters<typeof actual.writeFileSync>) => {
       written.push(String(args[0]));
+      beforeWrite?.(String(args[0]));
       return actual.writeFileSync(...args);
     }) as typeof actual.writeFileSync,
   };
@@ -58,6 +60,24 @@ describe("writeFileAtomic", () => {
     expect(new Set(tmps).size).toBe(2);
     expect([a, b]).toContain(readFileSync(file, "utf8"));
     expect(readdirSync(dir)).toEqual(["backlog.md"]);
+  });
+
+  it.skipIf(process.platform === "win32")("applies the mode even when a stale temp file with a looser mode exists", () => {
+    const dir = temp();
+    const file = join(dir, "secrets.env");
+    beforeWrite = (tmp) => {
+      beforeWrite = null;
+      writeFileSync(tmp, "stale", { mode: 0o644 });
+      chmodSync(tmp, 0o644); // ignore the umask
+    };
+    try {
+      writeFileAtomic(file, "API_KEY=s3cret\n", 0o600);
+    } finally {
+      beforeWrite = null;
+    }
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(readFileSync(file, "utf8")).toBe("API_KEY=s3cret\n");
+    expect(readdirSync(dir)).toEqual(["secrets.env"]);
   });
 
   it("throws and keeps the old content when the write fails", () => {
