@@ -12,7 +12,7 @@ type Line = StepEvent | Activity;
 /** Reads what a file gained since last time, one complete line at a time. */
 export class Tail {
   private offset = 0;
-  private partial = "";
+  private partial: Buffer = Buffer.alloc(0);
   constructor(private readonly file: string) {}
 
   /** Skips what is already there. */
@@ -25,10 +25,10 @@ export class Tail {
     if (!existsSync(this.file)) return [];
     const size = statSync(this.file).size;
     const start = Math.max(0, size - bytes);
-    const text = this.readRange(start, size);
-    this.offset = size;
-    const lines = text.split("\n");
-    this.partial = lines.pop() ?? "";
+    const buf = this.readRange(start, size);
+    this.offset = start + buf.length;
+    this.partial = Buffer.alloc(0);
+    const lines = this.split(buf);
     if (start > 0) lines.shift();
     return lines.filter((l) => l.trim());
   }
@@ -39,22 +39,33 @@ export class Tail {
     const size = statSync(this.file).size;
     if (size < this.offset) {
       this.offset = 0;
-      this.partial = "";
+      this.partial = Buffer.alloc(0);
     }
     if (size === this.offset) return [];
-    const text = this.partial + this.readRange(this.offset, size);
-    this.offset = size;
-    const lines = text.split("\n");
-    this.partial = lines.pop() ?? "";
-    return lines.filter((l) => l.trim());
+    const buf = this.readRange(this.offset, size);
+    this.offset += buf.length;
+    return this.split(Buffer.concat([this.partial, buf])).filter((l) => l.trim());
   }
 
-  private readRange(from: number, to: number): string {
+  /** Splits on the newline byte, keeps the unfinished last line as bytes, and decodes only whole lines. */
+  private split(buf: Buffer): string[] {
+    const lines: string[] = [];
+    let from = 0;
+    for (let i = buf.indexOf(0x0a, from); i !== -1; i = buf.indexOf(0x0a, from)) {
+      lines.push(buf.subarray(from, i).toString("utf8"));
+      from = i + 1;
+    }
+    this.partial = Buffer.from(buf.subarray(from));
+    return lines;
+  }
+
+  /** The bytes actually read, which can be fewer than asked for. */
+  private readRange(from: number, to: number): Buffer {
     const fd = openSync(this.file, "r");
     try {
       const buf = Buffer.alloc(to - from);
-      readSync(fd, buf, 0, buf.length, from);
-      return buf.toString("utf8");
+      const n = readSync(fd, buf, 0, buf.length, from);
+      return buf.subarray(0, n);
     } finally {
       closeSync(fd);
     }

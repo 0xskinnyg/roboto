@@ -266,6 +266,29 @@ describe("tailing a file", () => {
     appendFileSync(f, ":2}\n");
     expect(t.poll()).toEqual(['{"b":2}']);
   });
+  it("does not split a multi-byte character between polls", () => {
+    const f = file();
+    const t = new Tail(f);
+    const bytes = Buffer.from("café ok\n", "utf8");
+    const cut = bytes.indexOf(0xc3) + 1; // inside the 2-byte é
+    writeFileSync(f, bytes.subarray(0, cut));
+    expect(t.poll()).toEqual([]);
+    appendFileSync(f, bytes.subarray(cut));
+    const lines = t.poll();
+    expect(lines).toEqual(["café ok"]);
+    expect(lines[0]).not.toContain("�");
+    expect(lines[0]).not.toContain("\0");
+  });
+  it("keeps a cut character between tail and poll", () => {
+    const f = file();
+    const bytes = Buffer.from("a\nhéllo\n", "utf8");
+    const cut = bytes.indexOf(0xc3) + 1;
+    writeFileSync(f, bytes.subarray(0, cut));
+    const t = new Tail(f);
+    expect(t.tail(1000)).toEqual(["a"]);
+    appendFileSync(f, bytes.subarray(cut));
+    expect(t.poll()).toEqual(["héllo"]);
+  });
 });
 
 const git = (cwd: string, ...a: string[]) => execFileSync("git", a, { cwd, encoding: "utf8" }).trim();
