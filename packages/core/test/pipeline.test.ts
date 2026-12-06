@@ -691,4 +691,22 @@ describe("never idle behind a task that waits for a person", () => {
     await runOnce(w.deps);
     expect(saved).toEqual([long.slice(0, 4000), null]);
   });
+  it.each([
+    ["no GOAL line", "- [ ] IMP-1 y", "no GOAL line"],
+    ["an empty GOAL", "GOAL:\n- [ ] IMP-1 y", "the GOAL line is empty"],
+    ["a goal with no tasks", "GOAL: x", "a goal but no tasks"],
+    ["a done task", "GOAL: x\n- [x] IMP-1 y", "IMP-1 is marked done"],
+    ["a bad key", "GOAL: x\n- [ ] bad!id y", "is not a usable task id"],
+    ["a duplicate key", "GOAL: x\n- [ ] T1 y", "task id T1 is already used"],
+    ["a bad after link", "GOAL: x\n- [ ] IMP-1 y (after: ZZ-9)", "waits for ZZ-9, which is not an earlier task"],
+    ["a title that is too long", `GOAL: x\n- [ ] IMP-1 ${"t".repeat(121)}`, "IMP-1: the title must be 1 to 120 characters"],
+    ["a description that is too long", `GOAL: x\n- [ ] IMP-1 y\n  ${"d".repeat(1501)}`, "IMP-1: the description is longer than 1500 characters"],
+  ])("a refused plan with %s names the rule in the bad_plan message and leaves the backlog alone", async (_name, answer, rule) => {
+    const w = plannerWorld({ planner: [{ text: answer }] });
+    const before = w.backlog.text;
+    const out = stopped(await runOnce(w.deps));
+    expect(out.code).toBe("bad_plan");
+    expect(out.message).toContain(rule);
+    expect(w.backlog.text).toBe(before);
+  });
 });
