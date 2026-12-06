@@ -490,3 +490,14 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `apps/cli/src/promote.ts:72` writes the runner `package.json` with a plain `writeFileSync`. `apps/cli/src/store.ts:74` writes `.roboto/notes/*.md` the same way. A crash leaves a truncated file. A truncated `package.json` makes `npm install` fail, so `promote` stops at "npm". Note names also come from a per-instance counter that restarts at 0.
   Change: use `writeFileAtomic` for both writes. Add the process id to the note file name so two `FileStore` instances in the same millisecond cannot overwrite each other's note.
   Done when: a test creates two `FileStore` objects over one project and appends a long `assistant.text` event to each at the same fake time. Both note files exist with different content. `pnpm typecheck && pnpm test && pnpm build` passes.
+- [ ] IMP-79 Make `dream.ts` and `instance.ts` use the shared `writeFileAtomic` instead of their own copies
+  Evidence: `apps/cli/src/dream.ts` (`writeAtomic`, around line 30) and `apps/cli/src/instance.ts` (around line 33) each write a temp file and rename it. Unlike `writeFileAtomic` in `apps/cli/src/store.ts`, neither deletes the temp file when the write or rename fails, so a failed write leaves a stray `*.tmp` file behind.
+  Change: replace both copies with `writeFileAtomic`. Keep the existing `mkdirSync` calls and the current behavior.
+  Add a test in `apps/cli/test/store-atomic.test.ts`. Make the rename fail, for example by making the target path a directory. Check that no `*.tmp` file is left behind for the dream state write and for the instance entry write.
+  Done when `pnpm typecheck && pnpm test` passes.
+- [ ] IMP-80 Make `secrets.ts` use `writeFileAtomic` with an optional file mode, and clean up the temp file on failure
+  Evidence: `apps/cli/src/secrets.ts` (around line 41) writes its own temp file with mode 0o600. If the rename fails, the temp file stays behind and holds secret values.
+  Change: give `writeFileAtomic` in `apps/cli/src/store.ts` an optional `mode` argument. Use it in `secrets.ts`, which keeps `chmodSync` and the 0o600 result.
+  Add a test in `apps/cli/test/secrets.test.ts` or `store-atomic.test.ts`. A failed rename must leave no temp file. A successful write must leave the file at mode 0o600 on POSIX.
+  Done when `pnpm typecheck && pnpm test` passes.
+  (after: IMP-79)
