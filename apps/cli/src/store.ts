@@ -1,4 +1,5 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { dayKey, type StepEvent, type TokenUsage } from "@roboto/core";
 
@@ -66,12 +67,14 @@ export class FileStore {
   }
 
   private notes = 0;
+  /** Unique per object, so two stores in one process (same pid, counters at 0) never pick the same note name. */
+  private readonly noteId = randomBytes(3).toString("hex");
 
   /** Writes the full text to a numbered file and returns its path, relative to the project. */
   private note(title: string, text: string): string {
     mkdirSync(join(this.dir, "notes"), { recursive: true });
-    const name = `${new Date().toISOString().replace(/[:.]/g, "-")}-${String(++this.notes).padStart(3, "0")}.md`;
-    writeFileSync(join(this.dir, "notes", name), `# ${title}\n\n${text}\n`);
+    const name = `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}-${this.noteId}-${String(++this.notes).padStart(3, "0")}.md`;
+    writeFileAtomic(join(this.dir, "notes", name), `# ${title}\n\n${text}\n`);
     return join(".roboto", "notes", name);
   }
 
