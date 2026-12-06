@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -107,6 +107,15 @@ describe("rollback", () => {
     expect(readFileSync(entryOf(r + ".bad"), "utf8")).toBe("// new\n");
   });
   it("says no when there is nothing to go back to", () => expect(rollback(oldRunner(), NOW)).toBe(false));
+  it("leaves no temp file behind after a promote and after a rollback", () => {
+    const d = dev(), r = oldRunner();
+    promote({ dev: d, runner: r, sh: shOk(), now: NOW });
+    expect(existsSync(join(r, "promoted.json"))).toBe(true);
+    expect(readdirSync(r).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+    expect(rollback(r, NOW)).toBe(true);
+    expect(existsSync(join(r, "rolled-back.json"))).toBe(true);
+    expect(readdirSync(r).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
 });
 
 describe("supervise", () => {
