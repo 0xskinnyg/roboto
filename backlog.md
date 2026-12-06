@@ -573,7 +573,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `packages/sdk-runner/src/index.ts` line 179 only calls `addEventListener("abort", ...)`. If the signal was aborted before `run` starts, the event never fires, so the SDK query runs and spends money after a stop or a timeout.
   Change: check `req.signal?.aborted` before the query starts. If it is set, abort the controller and return the `aborted` result (`costUsd` 0) without calling `query`.
   Proof: add a test in `packages/sdk-runner/test/runner.test.ts` that passes an already-aborted signal and a `queryFn` spy. The result must be `aborted` and the spy must not be called. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-102 `runStep` must not crash when the runner throws something that is not an `Error`
+- [x] IMP-102 `runStep` must not crash when the runner throws something that is not an `Error`
   Evidence: `packages/core/src/step.ts` line 109 does `(e as Error).message`. If the runner throws `undefined`, `null` or a string, this throws a TypeError inside the catch. `step.finished` is never emitted and the step is lost, when it should become `error_during_execution`.
   Change: build the message with `e instanceof Error ? e.message : String(e)`. Do it in one small helper in `step.ts`.
   Proof: add tests in `packages/core/test/step.test.ts` where the runner throws `undefined`, a string, and an object. Each must give outcome `error_during_execution`, a non-empty error text, and a `step.finished` event. `pnpm typecheck && pnpm test` passes.
