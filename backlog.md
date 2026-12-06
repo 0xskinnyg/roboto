@@ -557,7 +557,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   At the start of `run` in `apps/cli/src/run.ts`, call `sweepTmp` on the project directory, `.roboto`, `.roboto/decisions` and `.roboto/notes`. Only the default age limit applies, so a live writer is safe.
   Test: put an old `x.json.1.0.tmp` (mtime older than the age limit) and a fresh one in each folder. After a fake `run --once` the old ones are gone and the fresh ones stay.
   Done when `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-98 `appendInbox` must not glue a new line onto an unfinished last line of `inbox.md`
+- [x] IMP-98 `appendInbox` must not glue a new line onto an unfinished last line of `inbox.md`
   Evidence: `apps/cli/src/inbox.ts:14` appends with a plain `appendFileSync`. If a crash or an outside editor left `inbox.md` without a final newline, the next `roboto ask` or `!ask` line is glued to the old one. The result is one garbled task, or a lost `@reopen`. `appendJsonLine` in `store.ts` already handles this for the JSON files.
   Change: before appending, read only the last byte of the file. If the file is not empty and the byte is not `\n`, write a newline first. Reuse a small shared helper if one fits.
   Done when a new test in `apps/cli/test/` shows the following. Write `inbox.md` as `"a"` with no newline, call `appendInbox(dir, "b")`, then `takeInbox` returns two separate lines `a` and `b`. Appending to a missing or empty inbox still works. `pnpm typecheck && pnpm test` passes.
