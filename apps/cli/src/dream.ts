@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { checkBudget, dayKey, dreamDue, dreamPrompt, executeStep, memoryBlock, parseMemory, stepCap, validateMemory, type AgentRunner, type StepRequest } from "@roboto/core";
 import type { RobotoConfig } from "@roboto/shared";
-import { FileStore } from "./store.js";
+import { FileStore, writeFileAtomic } from "./store.js";
 import { bundledAgentsDir, loadAgent } from "./step.js";
 import { STATE_DIR } from "./commands.js";
 
@@ -29,9 +29,7 @@ export function readDreamState(dir: string): DreamState {
 
 function writeAtomic(file: string, text: string): void {
   mkdirSync(join(file, ".."), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
-  renameSync(tmp, file);
+  writeFileAtomic(file, text);
 }
 
 export function writeDreamState(dir: string, s: DreamState): void {

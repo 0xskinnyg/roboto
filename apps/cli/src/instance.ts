@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, unlinkSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { LOCK_HEARTBEAT_SECONDS, lockState, parseLock, renderLock, type LockInfo, type LockState } from "@roboto/core";
 import { STATE_DIR, UserError } from "./commands.js";
 import { PAUSE_FILE } from "./pause.js";
+import { writeFileAtomic } from "./store.js";
 
 export const LOCK_FILE = "instance.lock";
 export type PidAlive = (pid: number) => boolean;
@@ -22,24 +23,6 @@ const lockPath = (dir: string) => join(resolve(dir), STATE_DIR, LOCK_FILE);
 export function readLock(dir: string, now: Date, alive: PidAlive = realPidAlive): LockState {
   const file = lockPath(dir);
   return lockState(existsSync(file) ? parseLock(readFileSync(file, "utf8")) : null, now, alive);
-}
-
-let tmpCounter = 0;
-
-/** Writes `text` to a temp file next to `file`, then renames it over `file`, so a reader never sees a half-written file. */
-function writeAtomic(file: string, text: string): void {
-  const tmp = `${file}.${process.pid}.${tmpCounter++}.tmp`;
-  try {
-    writeFileSync(tmp, text);
-    renameSync(tmp, file);
-  } catch (e) {
-    try {
-      unlinkSync(tmp);
-    } catch {
-      /* nothing to clean up */
-    }
-    throw e;
-  }
 }
 
 /** The lock file's raw text, or null when there is none. */
@@ -71,7 +54,7 @@ export function acquireLock(dir: string, now: Date, pid: number, alive: PidAlive
       writeSync(fd, renderLock(mine));
       closeSync(fd);
       return {
-        beat: (at) => writeAtomic(file,renderLock({ ...mine, heartbeatAt: at.toISOString() })),
+        beat: (at) => writeFileAtomic(file, renderLock({ ...mine, heartbeatAt: at.toISOString() })),
         release: () => {
           const now = existsSync(file) ? parseLock(readFileSync(file, "utf8")) : null;
           if (now?.pid === pid) unlinkSync(file); // never remove a lock someone else took over
@@ -126,7 +109,7 @@ const entryFile = (home: string, path: string) => join(instancesDir(home), `${cr
 export function registerInstance(home: string, entry: InstanceEntry): boolean {
   try {
     mkdirSync(instancesDir(home), { recursive: true });
-    writeAtomic(entryFile(home, entry.path), JSON.stringify({ ...entry, path: resolve(entry.path) }));
+    writeFileAtomic(entryFile(home, entry.path), JSON.stringify({ ...entry, path: resolve(entry.path) }));
     return true;
   } catch {
     return false;
