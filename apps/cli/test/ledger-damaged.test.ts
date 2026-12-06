@@ -77,6 +77,17 @@ describe("a damaged ledger line", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("appendLedger after an unfinished last line keeps the new entry and skips only the half line", () => {
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const dir = workspace([]);
+    writeFileSync(join(dir, ".roboto", "ledger.jsonl"), good(0.25) + "\n" + good(9).slice(0, 30));
+    const store = new FileStore(dir);
+    store.appendLedger({ at: "2026-11-28T10:00:00Z", stepId: "s", role: "executor", outcome: "ok", costUsd: 0.5 });
+    expect(store.ledger()).toHaveLength(2);
+    expect(store.skippedLedgerLines).toBe(1);
+    expect(store.spentOn("2026-11-28")).toBe(0.75);
+  });
+
   it("does not stop `status`", () => {
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const dir = workspace([good(0.25), '{"at":"2026-11-2', good(0.5)]);

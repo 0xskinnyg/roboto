@@ -1,4 +1,4 @@
-import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, closeSync, existsSync, fstatSync, openSync, readSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { dayKey, type StepEvent, type TokenUsage } from "@roboto/core";
@@ -93,6 +93,27 @@ export interface RunEntry {
   code?: string;
 }
 
+/** Appends one JSON record as a line. If the file ends in an unfinished line, a newline goes first, so the record is never glued onto it. Reads only the last byte. */
+export function appendJsonLine(file: string, obj: unknown): void {
+  let prefix = "";
+  try {
+    const fd = openSync(file, "r");
+    try {
+      const size = fstatSync(fd).size;
+      if (size > 0) {
+        const b = Buffer.alloc(1);
+        readSync(fd, b, 0, 1, size - 1);
+        if (b[0] !== 0x0a) prefix = "\n";
+      }
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    // missing file: nothing to protect
+  }
+  appendFileSync(file, prefix + JSON.stringify(obj) + "\n");
+}
+
 /** Events and the cost ledger of one project, as JSON lines under `.roboto/`. A database replaces this in a later milestone. */
 export class FileStore {
   readonly dir: string;
@@ -120,13 +141,13 @@ export class FileStore {
   appendEvent(e: StepEvent): void {
     const out: StepEvent & { file?: string } = { ...e };
     if (e.type === "assistant.text" && needsNote(e.text)) out.file = this.note("What the agent said", e.text);
-    appendFileSync(this.file("events.jsonl"), JSON.stringify(out) + "\n");
+    appendJsonLine(this.file("events.jsonl"), out);
   }
 
   appendActivity(a: Activity): void {
     // The same file as the steps' events, so a watcher sees everything in the order it happened.
     const out = a.kind !== "wait" && needsNote(a.text) ? { ...a, file: this.note(a.text.split("\n")[0]!.slice(0, 80), a.text) } : a;
-    appendFileSync(this.file("events.jsonl"), JSON.stringify(out) + "\n");
+    appendJsonLine(this.file("events.jsonl"), out);
   }
 
   appendLedger(entry: Omit<LedgerEntry, "day">): void {
@@ -139,7 +160,7 @@ export class FileStore {
       costUsd = 0;
     }
     const full: LedgerEntry = { ...entry, costUsd, day: dayKey(new Date(entry.at)) };
-    appendFileSync(this.file("ledger.jsonl"), JSON.stringify(full) + "\n");
+    appendJsonLine(this.file("ledger.jsonl"), full);
   }
 
   /** What the planner last decided, and at which commit, so an empty backlog is not planned again for nothing. */
@@ -209,7 +230,7 @@ export class FileStore {
   }
 
   appendRun(run: RunEntry): void {
-    appendFileSync(this.file("runs.jsonl"), JSON.stringify(run) + "\n");
+    appendJsonLine(this.file("runs.jsonl"), run);
   }
 
   /** Every run, oldest first. Lines that do not parse or are not objects are skipped. */
