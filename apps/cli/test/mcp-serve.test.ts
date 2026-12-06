@@ -1,11 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { decisionFor } from "@roboto/core";
 import { describe, expect, it, vi } from "vitest";
 import { saveDecision } from "../src/decisions.js";
-import { respond, serve } from "../src/mcp-serve.js";
+import { handlers, respond, serve } from "../src/mcp-serve.js";
 
 // Lets a test make the `status` tool's handler throw something that is not an Error.
 const boom = vi.hoisted(() => ({ active: false, value: undefined as unknown }));
@@ -102,6 +102,21 @@ describe("roboto mcp serve", () => {
     expect(text(r[1])).toContain("1 open");
     expect(text(r[1])).toContain("T1 First task");
     expect(text(r[1])).toContain("d1");
+  });
+
+  it("tasks replies isError, not -32603, when roboto.toml is damaged or missing", () => {
+    // serve checks the config once at start, so call the handlers directly after damaging it.
+    const dir = setup(true);
+    const tools = handlers({ dir, now: () => NOW, who: "x" });
+    const tasks = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "tasks", arguments: {} } };
+    writeFileSync(join(dir, "roboto.toml"), "backlog = [[[ not toml\n");
+    const a = respond(tools, tasks) as { result: { isError: boolean; content: { text: string }[] } };
+    expect(a.result.isError).toBe(true);
+    expect(a.result.content[0]!.text.length).toBeGreaterThan(0);
+    rmSync(join(dir, "roboto.toml"));
+    const b = respond(tools, tasks) as { result: { isError?: boolean } };
+    // A missing roboto.toml means defaults, which is fine; it must still not be an internal error.
+    expect((b as { error?: unknown }).error).toBeUndefined();
   });
 
   it("ask writes to the inbox", async () => {
