@@ -49,6 +49,30 @@ describe("backlog", () => {
     expect(parseBacklog(next).find((t) => t.key === "A2")).toMatchObject({ status: "human", body: "Roboto: the reviewer blocked it" });
   });
 
+  it("keeps CRLF line endings when it adds a note", () => {
+    const crlf = TEXT.replace(/\n/g, "\r\n");
+    const next = setStatus(crlf, "A2", "human", "blocked");
+    expect(next).toContain("- [!] A2 Second thing (after: A1)\r\n  Roboto: blocked\r\n");
+    expect(next.replace(/\r\n/g, "")).not.toContain("\n");
+    expect(next.replace(/\r\n/g, "")).not.toContain("\r");
+    expect(parseBacklog(next).find((t) => t.key === "A2")?.status).toBe("human");
+  });
+
+  it("replaces an older Roboto note instead of adding another", () => {
+    const once = setStatus(TEXT, "A2", "human", "first reason");
+    const twice = setStatus(once, "A2", "open", "second reason");
+    expect(twice.match(/Roboto:/g)).toHaveLength(1);
+    expect(twice).toContain("- [ ] A2 Second thing (after: A1)\n  Roboto: second reason\n");
+    expect(twice).not.toContain("first reason");
+  });
+
+  it("changes only the mark when there is no note", () => {
+    const once = setStatus(TEXT, "A2", "human", "why");
+    const next = setStatus(once, "A2", "open");
+    expect(next).toBe(once.replace("- [!] A2", "- [ ] A2"));
+    expect(parseBacklog(next).map((t) => t.key)).toEqual(["A1", "A0", "A2", "A3", "A4", "A5"]);
+  });
+
   it("refuses a task that is not there", () => {
     expect(() => setStatus(TEXT, "ZZ", "done")).toThrow(BacklogError);
   });

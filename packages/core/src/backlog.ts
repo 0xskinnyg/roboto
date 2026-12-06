@@ -130,7 +130,13 @@ export function setStatus(text: string, key: string, status: TaskStatus, note?: 
   });
   if (i < 0) throw new BacklogError(`no task ${key} in the backlog`);
   lines[i] = lines[i]!.replace(/^- \[[ xX!]\]/, `- [${MARK[status]}]`);
-  if (note) lines.splice(i + 1, 0, `  Roboto: ${note.replace(/\s+/g, " ").trim()}`);
+  if (note) {
+    const cr = lines[i]!.endsWith("\r") ? "\r" : "";
+    const noteLine = `  Roboto: ${note.replace(/\s+/g, " ").trim()}${cr}`;
+    // An older note directly under the task is replaced, so a re-marked task keeps one note.
+    const older = /^[ \t]+Roboto:/.test(lines[i + 1] ?? "") ? 1 : 0;
+    lines.splice(i + 1, older, noteLine);
+  }
   return lines.join("\n");
 }
 
