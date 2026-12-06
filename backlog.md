@@ -470,7 +470,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: the README section "The goal: leave it on a VPS" says "The daemon that does the work is milestone M3 ... today the CLI, the config and the rules exist". The same README documents `roboto run`, `up`, `start`, `scripts/roboto.service` and Discord, so the text is stale.
   Check `SPEC.md` section 14 and `scripts/roboto.service`. Then rewrite that paragraph to say what runs today and how to run it unattended. Link `scripts/roboto.service` and `docs/OWNER_CHECKS.md`. Do not touch `SPEC.md`.
   Done when the paragraph matches the code and `pnpm typecheck && pnpm test && pnpm build` still pass. If `cli.test.ts` has a README command-table check, it stays green.
-- [ ] IMP-74 Write `last-plan.json` and `last-plan-error.txt` atomically
+- [x] IMP-74 Write `last-plan.json` and `last-plan-error.txt` atomically
   Evidence: `apps/cli/src/store.ts` (`saveLastPlan`, `saveLastPlanError`) use a bare `writeFileSync`, while IMP-71 and IMP-72 moved the other state files to the atomic helper. A crash mid-write leaves a truncated file. A truncated `last-plan.json` reads back as `null`, and the next run then replans from scratch.
   Change: use the shared atomic write helper in both methods.
   Done when a test in `apps/cli/test/store-atomic.test.ts` shows no temp file is left behind and the content round-trips. `pnpm typecheck && pnpm test` passes.
