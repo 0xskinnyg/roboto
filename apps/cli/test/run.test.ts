@@ -419,6 +419,36 @@ describe("the loop", () => {
     expect(out.join("\n")).not.toContain("Roboto stops here");
   });
 
+  it("a planner that keeps answering without a GOAL is retried only up to the restart limit, then the stall guard stops asking the planner", async () => {
+    const { dir } = project({ config: "push_after_merge = false\nstep_delay_seconds = 100\n", backlog: "# Backlog\n- [x] T1 Done\n" });
+    const home = mkdtempSync(join(tmpdir(), "roboto-home-"));
+    let planned = 0;
+    const runner: AgentRunner = {
+      async *run(req) {
+        if (req.role === "planner") planned++;
+        return { outcome: "success", sessionId: "s", numTurns: 1, costUsd: 0.01, text: "I think you should improve things.", errors: [] } as StepResult;
+      },
+    };
+    const ctl = new AbortController();
+    const waits: number[] = [];
+    const out: string[] = [];
+    const code = await runCommand(
+      { dir, home, once: false, fake: false, runner, now: () => new Date("2026-11-27T12:00:00Z"), signal: ctl.signal, sleep: async (ms) => void (waits.push(ms), waits.length === 6 && ctl.abort()) },
+      { line: (s = "") => void out.push(s) },
+    );
+    const text = out.join("\n");
+    expect(code).toBe(0);
+    // three quick restarts (the limit), then the stop is waited out with growing pauses instead of being retried at once
+    expect(waits).toEqual([100_000, 100_000, 100_000, 300_000, 600_000, 1_200_000]);
+    expect(text).toContain("(restart 3)");
+    expect(text).not.toContain("(restart 4)");
+    expect(text).toContain("bad_plan: not giving up");
+    // the stall guard (stall_runs = 4) stops the planner from being asked a fifth time in the window
+    expect(planned).toBe(4);
+    expect(text).toContain("stall: not giving up");
+    expect(readFileSync(join(dir, "backlog.md"), "utf8")).toBe("# Backlog\n- [x] T1 Done\n");
+  });
+
   it("waits for the budget to reset, then carries on", async () => {
     const { dir } = project({ config: "push_after_merge = false\n[budget]\ndaily_usd = 0.01\n" });
     let now = new Date("2026-11-27T22:00:00Z");
