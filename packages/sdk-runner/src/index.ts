@@ -173,8 +173,13 @@ export class SdkRunner implements AgentRunner {
 
   async *run(req: StepRequest): AsyncGenerator<Body, StepResult> {
     // Loaded on first use, so commands that never run an agent do not need the SDK.
-    const query = this.queryFn ?? (await import("@anthropic-ai/claude-agent-sdk")).query;
     const abort = new AbortController();
+    // An already-aborted signal never fires "abort", so stop before the query can spend anything.
+    if (req.signal?.aborted) {
+      abort.abort();
+      return { outcome: "aborted", sessionId: null, numTurns: 0, costUsd: 0, text: null, errors: [] };
+    }
+    const query = this.queryFn ?? (await import("@anthropic-ai/claude-agent-sdk")).query;
     const onAbort = () => abort.abort();
     req.signal?.addEventListener("abort", onAbort, { once: true });
     try {
