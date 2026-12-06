@@ -3,9 +3,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { decisionFor } from "@roboto/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { saveDecision } from "../src/decisions.js";
 import { serve } from "../src/mcp-serve.js";
+
+// Lets a test make the `status` tool's handler throw something that is not an Error.
+const boom = vi.hoisted(() => ({ active: false, value: undefined as unknown }));
+vi.mock("../src/control.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/control.js")>();
+  return {
+    ...real,
+    handleCommand: (...args: Parameters<typeof real.handleCommand>) => {
+      if (boom.active) throw boom.value;
+      return real.handleCommand(...args);
+    },
+  };
+});
 
 const NOW = new Date("2026-11-28T12:00:00Z");
 
@@ -110,6 +123,24 @@ describe("roboto mcp serve", () => {
     const r = lines.join("").trim().split("\n").map((l) => JSON.parse(l));
     expect(r[0].error.code).toBe(-32700);
     expect(r[1].error.code).toBe(-32601);
+  });
+
+  it("sends a string error message when a handler throws something that is not an Error", async () => {
+    const dir = setup(true);
+    try {
+      boom.active = true;
+      boom.value = "plain string failure";
+      const [a] = await talk(dir, [call("status")]);
+      expect(a.error.code).toBe(-32603);
+      expect(typeof a.error.message).toBe("string");
+      expect(a.error.message).toContain("plain string failure");
+      boom.value = undefined;
+      const [b] = await talk(dir, [call("status")]);
+      expect(b.error.code).toBe(-32603);
+      expect(typeof b.error.message).toBe("string");
+    } finally {
+      boom.active = false;
+    }
   });
 
   it("survives lines that are not objects and bad tools/call params", async () => {
