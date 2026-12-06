@@ -648,7 +648,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Change: in `parsePlan`, use `MAX_PLAN_TASKS` when `maxTasks` is not a finite integer of at least 1. Use the same limit in `planPrompt`, so the prompt and the parser agree.
   Proof: tests in `packages/core/test/plan.test.ts` for 0, -1, NaN and 2.5. Each gives a plan of at most `MAX_PLAN_TASKS` tasks, and `planPrompt` states that same number. `pnpm typecheck && pnpm test` passes.
   (after: IMP-126)
-- [ ] IMP-128 Test that a `bad_plan` stop is followed by a planner prompt carrying the refusal reason, and that a good plan clears it
+- [x] IMP-128 Test that a `bad_plan` stop is followed by a planner prompt carrying the refusal reason, and that a good plan clears it
   Evidence: `planRound` in `packages/core/src/pipeline.ts` calls `plans.saveError(plan.error)` and later `plans.lastError()` to fill `previousError`. I did not find a test that runs this end to end. If it is already covered, extend that test to also check that the error is cleared after a good plan.
   Change: in `packages/core/test/pipeline.test.ts`, use a fake agent whose first planner answer is invalid (no GOAL line) and whose second is a valid plan, with an in-memory `plans` dep.
   Proof: the first run stops with `bad_plan` and the saved error is set. The second planner prompt contains "Your last answer was refused: ...". After the valid plan the saved error is null. `pnpm typecheck && pnpm test` passes.
