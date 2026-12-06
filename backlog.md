@@ -527,7 +527,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `apps/cli/src/watch.ts` `Tail.tail()` sets `partial = ""` and returns every non-empty line. If the writer is in the middle of a line, `roboto logs -f` and `roboto watch` show a half JSON line, which is dropped as damaged. The rest of that line then arrives in `poll()` as a fragment that does not parse, so the event is lost.
   Change: when the text does not end in `\n`, put the last piece in `partial` and leave it out of the returned lines. Keep `offset = size`.
   Proof: a new test in `apps/cli/test/watch.test.ts` writes `{"a":1}\n{"b"` to a temp file and calls `tail`. It expects only the first line. It then appends `:2}\n` and calls `poll`. It expects `{"b":2}`. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-91 `Tail.readRange` must use the bytes actually read and must not split a UTF-8 character between polls (after: IMP-90)
+- [x] IMP-91 `Tail.readRange` must use the bytes actually read and must not split a UTF-8 character between polls (after: IMP-90)
   Evidence: `apps/cli/src/watch.ts` `readRange` ignores the count `readSync` returns, so a short read leaves NUL characters in the text. `poll()` also decodes each chunk on its own. A multi-byte character (for example an accented letter in a task title) cut at the chunk boundary becomes U+FFFD in both halves.
   Change: slice the buffer to the bytes read. Keep the unfinished tail as bytes (a Buffer) and decode only whole lines.
   Proof: a test writes a line with `é` in two parts, split inside the 2-byte character. `poll` returns the line with a correct `é` and no U+FFFD. `pnpm typecheck && pnpm test` passes.
