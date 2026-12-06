@@ -42,6 +42,15 @@ function writeAtomic(file: string, text: string): void {
   }
 }
 
+/** The lock file's raw text, or null when there is none. */
+function readLockText(file: string): string | null {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+}
+
 export interface Held {
   /** Refresh the heartbeat. Called on a timer, and by tests. */
   beat(now: Date): void;
@@ -52,11 +61,11 @@ export interface Held {
  * Becomes this workspace's one live instance, or throws saying who is. A lock left by a crash is taken over.
  * Creating the file is atomic, so two starts at the same moment cannot both win.
  */
-export function acquireLock(dir: string, now: Date, pid: number, alive: PidAlive = realPidAlive): Held {
+export function acquireLock(dir: string, now: Date, pid: number, alive: PidAlive = realPidAlive, beforeUnlink?: () => void): Held {
   const file = lockPath(dir);
   mkdirSync(join(resolve(dir), STATE_DIR), { recursive: true });
   const mine: LockInfo = { pid, startedAt: now.toISOString(), heartbeatAt: now.toISOString() };
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     try {
       const fd = openSync(file, "wx");
       writeSync(fd, renderLock(mine));
@@ -70,8 +79,13 @@ export function acquireLock(dir: string, now: Date, pid: number, alive: PidAlive
       };
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-      const s = readLock(dir, now, alive);
+      const judged = readLockText(file);
+      const s = lockState(judged === null ? null : parseLock(judged), now, alive);
       if (s.state === "held") throw new UserError(`already running in this workspace (pid ${s.info.pid}, since ${s.info.startedAt}). Use \`roboto status\`, or \`roboto pause\`.`);
+      beforeUnlink?.();
+      // Another starter may have replaced the stale lock since we judged it: only clear it if it is unchanged
+      // (same pid and heartbeat). Otherwise loop, and the next try sees the fresh lock as held.
+      if (readLockText(file) !== judged) continue;
       try {
         unlinkSync(file); // free or stale: clear it and try again
       } catch {
