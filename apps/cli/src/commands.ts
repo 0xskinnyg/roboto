@@ -1,8 +1,9 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ConfigError, DEFAULT_CONFIG_TOML, parseConfig, type RobotoConfig } from "@roboto/shared";
 import { readInstances, type PidAlive } from "./instance.js";
 import { SPIDER_TINY } from "./spiders.js";
+import { writeFileAtomic } from "./store.js";
 
 export const CONFIG_FILE = "roboto.toml";
 export const STATE_DIR = ".roboto";
@@ -52,7 +53,7 @@ export function init(target: string, out: Out): void {
   if (existsSync(file)) {
     out.line(`${SPIDER_TINY[0]}  ${CONFIG_FILE} already exists in ${dir}; left as it is.`);
   } else {
-    writeFileSync(file, DEFAULT_CONFIG_TOML);
+    writeFileAtomic(file, DEFAULT_CONFIG_TOML);
     out.line(`${SPIDER_TINY[0]}  wrote ${CONFIG_FILE} in ${dir}`);
   }
   mkdirSync(join(dir, STATE_DIR), { recursive: true });
