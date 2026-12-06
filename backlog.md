@@ -604,6 +604,6 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 - [x] IMP-111 The MCP `answer_decision` tool must never reply "answered <id>: undefined"
   Evidence: `apps/cli/src/mcp-serve.ts:61` builds the text from `done.answer?.text ?? done.options.find(...)?.label`. Either part can be undefined, for example when the choice key matches no option label. Fall back to the choice key, or to "(no text)". Add tests in `apps/cli/test/mcp-serve.test.ts` for a numbered choice and for free text. Neither reply may contain the word "undefined". `pnpm test` passes.
   (after: IMP-110)
-- [ ] IMP-112 The MCP `initialize` reply must only echo a `protocolVersion` that is a string
+- [x] IMP-112 The MCP `initialize` reply must only echo a `protocolVersion` that is a string
   Evidence: `apps/cli/src/mcp-serve.ts:85` returns `params.protocolVersion` as given, so a number or object from the client goes back unchecked. Use it only when `typeof` is `"string"`, and otherwise return `"2024-11-05"`. Add a test in `apps/cli/test/mcp-serve.test.ts` for `initialize` with `protocolVersion: 5` and with no params. `pnpm test` passes.
   (after: IMP-111)
