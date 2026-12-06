@@ -258,6 +258,14 @@ describe("tailing a file", () => {
     expect(lines.at(-1)).toBe("line-999");
     expect(lines[0]).toMatch(/^line-\d+$/); // not a half line
   });
+  it("keeps an unfinished last line for poll instead of returning it", () => {
+    const f = file();
+    writeFileSync(f, '{"a":1}\n{"b"');
+    const t = new Tail(f);
+    expect(t.tail(1000)).toEqual(['{"a":1}']);
+    appendFileSync(f, ":2}\n");
+    expect(t.poll()).toEqual(['{"b":2}']);
+  });
 });
 
 const git = (cwd: string, ...a: string[]) => execFileSync("git", a, { cwd, encoding: "utf8" }).trim();
