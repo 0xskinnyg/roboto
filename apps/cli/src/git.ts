@@ -15,16 +15,25 @@ export function git(args: string[], cwd: string, timeoutMs = 60_000): GitResult 
 }
 
 /** For commands that can take long (the network): does not block the process while it runs. */
-function gitAsync(args: string[], cwd: string, timeoutMs: number): Promise<GitResult> {
+export function gitAsync(args: string[], cwd: string, timeoutMs: number, bin = "git"): Promise<GitResult> {
   return new Promise((done) => {
-    const child = spawn("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+    const child = spawn(bin, args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
     let stdout = "";
     let stderr = "";
+    let timedOut = false;
     child.stdout.on("data", (d) => (stdout += d));
     child.stderr.on("data", (d) => (stderr += d));
-    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
-    child.on("error", (e) => (clearTimeout(timer), done({ code: 128, stdout: "", stderr: e.message })));
-    child.on("close", (code) => (clearTimeout(timer), done({ code: code ?? 128, stdout: stdout.trimEnd(), stderr: stderr.trimEnd() })));
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, timeoutMs);
+    child.on("error", (e) => (clearTimeout(timer), done({ code: 128, stdout: "", stderr: [stderr.trimEnd(), e.message].filter(Boolean).join("\n") })));
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      const err = stderr.trimEnd();
+      const note = `git ${args[0] ?? ""} timed out after ${timeoutMs / 1000}s`.replace("  ", " ");
+      done({ code: code ?? 128, stdout: stdout.trimEnd(), stderr: timedOut ? [err, note].filter(Boolean).join("\n") : err });
+    });
   });
 }
 
