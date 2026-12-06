@@ -113,7 +113,7 @@ export class FileStore {
   }
 
   saveLastPlan(p: { head: string; done: boolean; at?: string }): void {
-    writeFileSync(this.file("last-plan.json"), JSON.stringify(p) + "\n");
+    writeFileAtomic(this.file("last-plan.json"), JSON.stringify(p) + "\n");
   }
 
   /** Why the planner's last answer was refused, kept until a plan is accepted. Null when there is none. */
@@ -133,7 +133,7 @@ export class FileStore {
       rmSync(file, { force: true });
       return;
     }
-    writeFileSync(this.file("last-plan-error.txt"), msg + "\n");
+    writeFileAtomic(this.file("last-plan-error.txt"), msg + "\n");
   }
 
   /** How many damaged lines the last `ledger()` read skipped. */
