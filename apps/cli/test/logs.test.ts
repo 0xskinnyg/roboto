@@ -37,6 +37,20 @@ describe("roboto logs", () => {
     expect(lines).toEqual(["event 1", "event 2"]);
   });
 
+  it("reads only a window from the end of a big file and prints the last N in order, with no cut line", async () => {
+    const { lines, out } = collect();
+    const all = Array.from({ length: 200 }, (_, i) => text(i + 1));
+    await logsCommand({ dir: project(all), count: 5, windowBytes: 600 }, out);
+    expect(lines).toEqual(["event 196", "event 197", "event 198", "event 199", "event 200"]);
+  });
+
+  it("grows the window when it holds fewer than N events", async () => {
+    const { lines, out } = collect();
+    const all = Array.from({ length: 50 }, (_, i) => text(i + 1));
+    await logsCommand({ dir: project(all), count: 20, windowBytes: 300 }, out);
+    expect(lines).toEqual(Array.from({ length: 20 }, (_, i) => `event ${i + 31}`));
+  });
+
   it("says so when there is no events file", async () => {
     const { lines, out } = collect();
     await logsCommand({ dir: project(null), count: 30 }, out);
