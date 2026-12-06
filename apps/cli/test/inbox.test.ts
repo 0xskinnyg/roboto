@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -37,5 +37,25 @@ describe("appendInbox", () => {
     appendInbox(dir, "a");
     appendInbox(dir, "b");
     expect(readFileSync(inboxFile(), "utf8")).toBe("a\nb\n");
+  });
+
+  it("does nothing for blank text", () => {
+    for (const text of ["", "   ", "\n\r\n\t"]) appendInbox(dir, text);
+    expect(existsSync(inboxFile())).toBe(false);
+    appendInbox(dir, "a");
+    appendInbox(dir, "  \n ");
+    expect(readFileSync(inboxFile(), "utf8")).toBe("a\n");
+  });
+
+  it("keeps multi-line text on one line, one line per call", () => {
+    appendInbox(dir, "a\nb\r\nc");
+    appendInbox(dir, "d\n\ne");
+    expect(readFileSync(inboxFile(), "utf8")).toBe("a b c\nd e\n");
+  });
+
+  it("writes @reopen KEY as is", () => {
+    appendInbox(dir, "@reopen IMP-1");
+    appendInbox(dir, "  @reopen\nIMP-2 ");
+    expect(readFileSync(inboxFile(), "utf8")).toBe("@reopen IMP-1\n@reopen IMP-2\n");
   });
 });
