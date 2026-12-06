@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -132,6 +132,26 @@ describe("inbox", () => {
     appendInbox(dir, "a");
     writeFileSync(join(dir, ".roboto", "inbox.taking"), "left over");
     expect(takeInbox(dir)).toBe("left over\na\n");
+  });
+  it("keeps a line appended while a left-over taking file is merged", () => {
+    const dir = repo();
+    appendInbox(dir, "a");
+    writeFileSync(join(dir, ".roboto", "inbox.taking"), "left over\n");
+    expect(takeInbox(dir, () => appendInbox(dir, "during"))).toBe("left over\na\n");
+    expect(takeInbox(dir)).toBe("left over\na\nduring\n");
+    commitInbox(dir);
+    expect(takeInbox(dir)).toBe("");
+  });
+  it("folds in a merging file left by a crash, once", () => {
+    const dir = repo();
+    appendInbox(dir, "new");
+    writeFileSync(join(dir, ".roboto", "inbox.taking"), "left over\n");
+    writeFileSync(join(dir, ".roboto", "inbox.merging-1-0"), "crashed\n");
+    expect(takeInbox(dir)).toBe("left over\ncrashed\nnew\n");
+    expect(takeInbox(dir)).toBe("left over\ncrashed\nnew\n");
+    commitInbox(dir);
+    expect(takeInbox(dir)).toBe("");
+    expect(readdirSync(join(dir, ".roboto")).filter((n) => n.startsWith("inbox."))).toEqual([]);
   });
   it("survives a crash after the backlog write: the ask is added once and the taking file is gone", () => {
     const home = mkdtempSync(join(tmpdir(), "roboto-home-"));
