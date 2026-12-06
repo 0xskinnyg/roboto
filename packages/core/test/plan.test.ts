@@ -105,6 +105,25 @@ describe("parsePlan", () => {
     expect(parsePlan("GOAL: g\n- [ ] P1", [])).toEqual({ ok: false, error: "P1: the title must be 1 to 120 characters" });
     expect(parsePlan("GOAL: g\n- [ ] P1 \n  some body", [])).toEqual({ ok: false, error: "P1: the title must be 1 to 120 characters" });
   });
+  it("accepts a description of exactly MAX_BODY characters, unchanged", () => {
+    const body = "b".repeat(MAX_BODY);
+    const p = parsePlan(`GOAL: g\n- [ ] P1 A\n  ${body}`, []);
+    if (!p.ok || p.done) throw new Error("expected a plan");
+    expect(p.tasks[0]!.body).toBe(body);
+  });
+  it("refuses a description of MAX_BODY + 1 characters, naming the task and the limit", () => {
+    const p = parsePlan(`GOAL: g\n- [ ] P1 A\n  ${"b".repeat(MAX_BODY + 1)}`, []);
+    expect(p).toEqual({ ok: false, error: `P1: the description is longer than ${MAX_BODY} characters` });
+  });
+  it("refuses a [x] task, naming the task", () => {
+    expect(parsePlan("GOAL: g\n- [x] P1 A", [])).toEqual({ ok: false, error: "P1 is marked done; a new plan only has open or [!] tasks" });
+  });
+  it("refuses an id that is not a usable key", () => {
+    for (const id of ["1abc", "_p1", `P${"x".repeat(16)}`]) {
+      expect(KEY.test(id)).toBe(false);
+      expect(parsePlan(`GOAL: g\n- [ ] ${id} A`, [])).toEqual({ ok: false, error: `"${id}" is not a usable task id` });
+    }
+  });
   it("only lets a task wait for earlier tasks or tasks already in the backlog", () => {
     expect(parsePlan("GOAL: g\n- [ ] P1 A (after: P2)\n- [ ] P2 B", [])).toMatchObject({ ok: false, error: expect.stringContaining("P1 waits for P2") });
     expect(parsePlan("GOAL: g\n- [ ] P1 A (after: NOPE)", [])).toMatchObject({ ok: false });
