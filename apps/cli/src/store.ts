@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { dayKey, type StepEvent, type TokenUsage } from "@roboto/core";
@@ -13,6 +13,8 @@ export function writeFileAtomic(file: string, text: string, mode?: number): void
   const tmp = `${file}.${process.pid}.${tmpCounter++}.tmp`;
   try {
     writeFileSync(tmp, text, mode === undefined ? "utf8" : { encoding: "utf8", mode });
+    // writeFileSync applies `mode` only when it creates the file, so a stale temp file keeps its old mode.
+    if (mode !== undefined) chmodSync(tmp, mode);
     renameSync(tmp, file);
   } catch (e) {
     rmSync(tmp, { force: true });
