@@ -9,6 +9,7 @@ import { STOPS } from "./stop.js";
 import { stopCodeFor, executeStep, type AgentRunner, type StepEvent, type StepResult } from "./step.js";
 import { isStalled, type RunSummary } from "./stall.js";
 import { stepCap } from "./budget.js";
+import { cutAtCodePoint } from "./memory.js";
 
 export interface GitPort {
   /** Is the base checkout clean and on the base branch? Roboto never merges into unfinished work. */
@@ -95,6 +96,8 @@ export interface PipelineDeps {
     lastError?(): string | null;
     /** Keep the reason a planner answer was refused; `null` clears it. */
     saveError?(msg: string | null): void;
+    /** Keep the planner's refused answer (clipped to 4000 characters) so a `bad_plan` can be diagnosed; `null` clears it. */
+    saveRefused?(text: string | null): void;
   };
   /** Recent stops and failed runs, newest first, which the audit looks into. */
   signals?(): string[];
@@ -205,9 +208,11 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
     const plan = parsePlan(p.result.text ?? "", tasks, max);
     if (!plan.ok) {
       deps.plans?.saveError?.(plan.error);
+      deps.plans?.saveRefused?.(cutAtCodePoint(p.result.text ?? "", 4000));
       return { stop: stop("bad_plan", plan.error) };
     }
     deps.plans?.saveError?.(null);
+    deps.plans?.saveRefused?.(null);
     const dropped = plan.drops.map((d) => d.key);
     if (plan.done && dropped.length === 0) {
       deps.plans?.save({ head, done: true, at: deps.now().toISOString() });

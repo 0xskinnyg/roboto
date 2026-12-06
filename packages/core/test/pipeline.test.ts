@@ -680,4 +680,15 @@ describe("never idle behind a task that waits for a person", () => {
     expect(err).toBeNull();
     expect(parseBacklog(w.backlog.text).some((x) => x.key === "IMP-1")).toBe(true);
   });
+
+  it("a refused planner answer is saved clipped to 4000 characters, and cleared by the next accepted plan", async () => {
+    const saved: (string | null)[] = [];
+    const plans = { last: () => null, save: () => {}, saveRefused: (t: string | null) => void saved.push(t) };
+    const long = "- [ ] IMP-1 y" + "é".repeat(5000);
+    const w = plannerWorld({ planner: [{ text: long }, { text: "GOAL: x\n- [ ] IMP-1 y" }] }, STUCK, true, { plans });
+    expect(stopped(await runOnce(w.deps)).code).toBe("bad_plan");
+    expect(saved).toEqual([long.slice(0, 4000)]);
+    await runOnce(w.deps);
+    expect(saved).toEqual([long.slice(0, 4000), null]);
+  });
 });

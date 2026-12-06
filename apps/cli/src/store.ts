@@ -211,6 +211,15 @@ export class FileStore {
     writeFileAtomic(this.file("last-plan-error.txt"), msg + "\n");
   }
 
+  /** Saves the planner answer that was refused, or clears it with `null`. */
+  saveRefusedPlan(text: string | null): void {
+    if (text === null) {
+      rmSync(join(this.dir, "last-plan-refused.txt"), { force: true });
+      return;
+    }
+    writeFileAtomic(this.file("last-plan-refused.txt"), text);
+  }
+
   /** How many damaged lines the last `ledger()` read skipped. */
   skippedLedgerLines = 0;
   private warnedLedger = false;
