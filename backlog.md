@@ -478,7 +478,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `apps/cli/src/promote.ts` lines 89 and 108, `apps/cli/src/discord-setup.ts` line 77 and `apps/cli/src/config-cmd.ts` line 118 use bare `writeFileSync`. A half-written `promoted.json` or `rolled-back.json` can confuse `roboto self status`. A half-written discord-setup file can lose the channel config.
   Change: switch these writes to the atomic helper. Leave the pause and stop marker files alone, because their content does not matter.
   Done when existing tests for `self-promote` and `discord-setup` still pass. One new test checks that no temp file remains after a promote and after a rollback. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-76 `roboto jira remove` must delete `jira.json` and must leave `roboto status` and `jiraLine` reading "off"
+- [x] IMP-76 `roboto jira remove` must delete `jira.json` and must leave `roboto status` and `jiraLine` reading "off"
   Evidence: `jiraRemove` in `apps/cli/src/jira.ts` line 195 truncates the file to an empty string. It does not delete it. Other code that checks for the file (such as `existsSync`) may still treat Jira as set up, and a second `jira remove` says "Jira is off" again.
   Change: remove the file with `rmSync({ force: true })`. Make sure `readJiraConfig` still returns null.
   Done when a test in `apps/cli/test/jira.test.ts` shows that after `jiraRemove` the file is gone, `jiraLine` starts with "off", and a second `jiraRemove` prints "Jira was not set up". `pnpm typecheck && pnpm test` passes.
