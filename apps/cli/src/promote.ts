@@ -76,7 +76,11 @@ export function promote(o: PromoteOptions): PromoteResult {
   const modules = sh("npm", ["install", "--omit=dev", "--no-audit", "--no-fund", "--silent"], next);
   if (modules.code !== 0) return fail("npm", modules.out);
 
-  chmodSync(entryOf(next), 0o755);
+  try {
+    chmodSync(entryOf(next), 0o755);
+  } catch (e) {
+    return fail("copy", e instanceof Error ? e.message : String(e));
+  }
   // Prove the new build starts and can read this repository before it replaces anything.
   const v = sh("node", [entryOf(next), "--version"], next);
   if (v.code !== 0 || v.out.trim() === "") return fail("verify", v.out || "the new build printed no version");
@@ -89,8 +93,15 @@ export function promote(o: PromoteOptions): PromoteResult {
     renameSync(next, o.runner);
   } catch (e) {
     // Put the old one back if the second rename failed.
-    if (!existsSync(o.runner) && existsSync(prev)) renameSync(prev, o.runner);
-    return fail("swap", e instanceof Error ? e.message : String(e));
+    const message = e instanceof Error ? e.message : String(e);
+    if (!existsSync(o.runner) && existsSync(prev)) {
+      try {
+        renameSync(prev, o.runner);
+      } catch (e2) {
+        return fail("swap", `${message} (the old runner could not be restored from ${prev}: ${e2 instanceof Error ? e2.message : String(e2)})`);
+      }
+    }
+    return fail("swap", message);
   }
   say(`  … switched to version ${v.out.trim()}`);
   // The new build is live now. A note that cannot be written must not turn that into a failed swap.
