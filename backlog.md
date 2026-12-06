@@ -557,3 +557,15 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   At the start of `run` in `apps/cli/src/run.ts`, call `sweepTmp` on the project directory, `.roboto`, `.roboto/decisions` and `.roboto/notes`. Only the default age limit applies, so a live writer is safe.
   Test: put an old `x.json.1.0.tmp` (mtime older than the age limit) and a fresh one in each folder. After a fake `run --once` the old ones are gone and the fresh ones stay.
   Done when `pnpm typecheck && pnpm test` passes.
+- [ ] IMP-98 `appendInbox` must not glue a new line onto an unfinished last line of `inbox.md`
+  Evidence: `apps/cli/src/inbox.ts:14` appends with a plain `appendFileSync`. If a crash or an outside editor left `inbox.md` without a final newline, the next `roboto ask` or `!ask` line is glued to the old one. The result is one garbled task, or a lost `@reopen`. `appendJsonLine` in `store.ts` already handles this for the JSON files.
+  Change: before appending, read only the last byte of the file. If the file is not empty and the byte is not `\n`, write a newline first. Reuse a small shared helper if one fits.
+  Done when a new test in `apps/cli/test/` shows the following. Write `inbox.md` as `"a"` with no newline, call `appendInbox(dir, "b")`, then `takeInbox` returns two separate lines `a` and `b`. Appending to a missing or empty inbox still works. `pnpm typecheck && pnpm test` passes.
+- [ ] IMP-99 Test that two `appendInbox` calls in a row, including multi-line and blank text, each give exactly one inbox line (after: IMP-98)
+  Evidence: `appendInbox` collapses whitespace but has no test for text that is blank, or that contains newlines or `\r\n`. A blank `text` currently writes an empty line, and `takeInbox` may turn that line into an empty task.
+  Change: make `appendInbox` do nothing when the text is blank after trimming. Add tests for blank text, text with embedded newlines (stays one line), and `@reopen KEY`.
+  Done when the new tests pass and `pnpm typecheck && pnpm test` passes.
+- [ ] IMP-100 `takeInbox` must skip blank lines and must not return a line that is only whitespace (after: IMP-99)
+  Evidence: `apps/cli/src/inbox.ts` returns the raw merged text. Old inbox files, or files edited by hand, can hold blank lines. The caller would turn each one into a backlog task with an empty title.
+  Change: drop lines that are empty after trimming, and keep the order of the others. Do this where the text is parsed into lines, or in the return of `takeInbox`.
+  Done when a test writes an `inbox.md` of `"a\n\n   \nb\n"` and the lines that come out are only `a` and `b`. `pnpm typecheck && pnpm test` passes.
