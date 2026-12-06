@@ -26,6 +26,24 @@ describe("memory text", () => {
     expect(memoryBlock("## Pitfalls\n- x")).toContain("## Pitfalls");
     expect(memoryBlock("a".repeat(5000), 100)).toContain("[memory cut]");
   });
+  it("does not split a surrogate pair at the cut", () => {
+    const out = memoryBlock("a".repeat(9) + "😀" + "b".repeat(20), 10);
+    expect(out).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+    expect(out).toContain("[memory cut]");
+    const p = dreamPrompt({ memory: "", runs: [], notes: ["a".repeat(1499) + "😀"], maxBytes: 100 });
+    expect(p).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+  });
+  it("backs up to the previous line when the cut is inside a line", () => {
+    const out = memoryBlock("- one\n- two\n- three is long", 16);
+    expect(out).toContain("- one\n- two\n… [memory cut]");
+    expect(out).not.toContain("three");
+  });
+  it("keeps a cut that falls on a line end, and text under the limit", () => {
+    expect(memoryBlock("- one\n- two\n- three", 12)).toContain("- one\n- two\n… [memory cut]");
+    const short = memoryBlock("- one\n- two", 100);
+    expect(short).toContain("- one\n- two");
+    expect(short).not.toContain("[memory cut]");
+  });
   it("builds a prompt with the limit, the old memory and the notes", () => {
     const p = dreamPrompt({ memory: "## Old", runs: ["S1 merged"], notes: ["note text"], maxBytes: 3000 });
     expect(p).toContain("3000 bytes");
