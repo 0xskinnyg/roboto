@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { KEY, MAX_BODY, MAX_PLAN_TASKS, MAX_TITLE } from "../src/plan.js";
+import { KEY, MAX_BODY, MAX_PLAN_TASKS, MAX_TITLE, stripLabelMarkup } from "../src/plan.js";
 import { applyDrops, compactBacklog, goalOf, nextImproveKey, parsePlan, planPrompt, ready, renderPlan, parseBacklog, type Task } from "../src/index.js";
 
 const existing = (text: string): Task[] => parseBacklog(text);
@@ -284,6 +284,29 @@ describe("keep improving", () => {
   });
   it("is silent about all this when not improving", () => {
     expect(planPrompt(ctx)).not.toContain("KEEP IMPROVING");
+  });
+});
+
+describe("labels written as a heading or list item", () => {
+  const existing = parseBacklog("- [!] H1 Stuck\n");
+  it("reads `## GOAL:` with a task", () => {
+    expect(parsePlan("## GOAL: x\n- [ ] IMP-1 New", existing)).toMatchObject({ ok: true, done: false, goal: "x", tasks: [{ key: "IMP-1" }] });
+  });
+  it("reads `### DONE:`", () => {
+    expect(parsePlan("### DONE: why", existing)).toMatchObject({ ok: true, done: true, why: "why" });
+  });
+  it("reads `## DROP:` before GOAL", () => {
+    expect(parsePlan("## DROP: H1 - gone\nGOAL: g\n- [ ] IMP-1 New", existing)).toMatchObject({ ok: true, done: false, drops: [{ key: "H1", why: "gone" }] });
+  });
+  it("reads a list item `- DROP:`", () => {
+    expect(parsePlan("- DROP: H1 - gone\n- DONE: x", existing)).toMatchObject({ ok: true, done: true, drops: [{ key: "H1", why: "gone" }] });
+  });
+  it("leaves task lines and indented lines unchanged", () => {
+    expect(stripLabelMarkup("- [ ] P1 GOAL: not a label")).toBe("- [ ] P1 GOAL: not a label");
+    expect(stripLabelMarkup("  ## GOAL: y")).toBe("  ## GOAL: y");
+    const p = parsePlan("GOAL: g\n- [ ] IMP-1 New\n  ## GOAL: y\n", existing);
+    expect(p).toMatchObject({ ok: true, goal: "g", tasks: [{ key: "IMP-1" }] });
+    expect(parsePlan("- [ ] P1 GOAL: not a label\n", existing)).toMatchObject({ ok: false, error: expect.stringContaining("no GOAL") });
   });
 });
 
