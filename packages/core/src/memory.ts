@@ -19,11 +19,31 @@ export function dreamDue(d: DreamDue): boolean {
   return (d.now.getTime() - d.lastAt.getTime()) / 60_000 >= d.idleMinutes;
 }
 
+/** Cut to at most `max` UTF-16 units without leaving half of a surrogate pair at the end. */
+export function cutAtCodePoint(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const end = max > 0 && isHighSurrogate(text.charCodeAt(max - 1)) ? max - 1 : max;
+  return text.slice(0, end);
+}
+
+function isHighSurrogate(c: number): boolean {
+  return c >= 0xd800 && c <= 0xdbff;
+}
+
 /** The memory, framed for an agent that is about to work. Empty memory gives an empty string. */
 export function memoryBlock(memory: string, max = 4000): string {
   const m = memory.trim();
   if (!m) return "";
-  const body = m.length > max ? `${m.slice(0, max)}\n… [memory cut]` : m;
+  let body = m;
+  if (m.length > max) {
+    let kept = cutAtCodePoint(m, max);
+    // A cut inside a line backs up to the end of the previous whole line.
+    if (m[kept.length] !== "\n") {
+      const nl = kept.lastIndexOf("\n");
+      if (nl >= 0) kept = kept.slice(0, nl);
+    }
+    body = `${kept}\n… [memory cut]`;
+  }
   return ["Project memory (lessons from earlier runs; trust the code and the task over it if they disagree):", "```", body, "```"].join("\n");
 }
 
@@ -56,7 +76,7 @@ export function dreamPrompt(i: DreamInput): string {
     ...(i.runs.length ? i.runs.map((r) => `- ${r}`) : ["- (none)"]),
     "",
     "Recent notes:",
-    ...i.notes.map((n, k) => `--- note ${k + 1} ---\n${n.slice(0, 1500)}`),
+    ...i.notes.map((n, k) => `--- note ${k + 1} ---\n${cutAtCodePoint(n, 1500)}`),
   ].join("\n");
 }
 
