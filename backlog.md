@@ -456,7 +456,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `apps/cli/src/instance.ts`. `readInstances` does not require a string `started`. `listInstances` does. The global daily budget and `roboto ps` read through different paths, so the same file can count as valid in one and damaged in the other. `listInstances` also deletes it.
   Change: add one `entryProblem(e)` function that returns a reason string or null. Use it in both functions. The `onSkip` reason names the missing field.
   Done when: tests with an entry that has no `started` and one with a non-string `heartbeat` give the same verdict in both functions, and the `onSkip` reason names the field. `pnpm typecheck && pnpm test` pass.
-- [ ] IMP-71 Add one atomic file-write helper and use it for `backlog.md`
+- [x] IMP-71 Add one atomic file-write helper and use it for `backlog.md`
   Evidence: `apps/cli/src/run.ts:134`, `apps/cli/src/backlog-watch.ts:87` and `apps/cli/src/decisions.ts:137` rewrite `backlog.md` with a plain `writeFileSync`. A crash or kill mid-write leaves a truncated backlog. `dream.ts` and `instance.ts` already write to a temp file and rename.
   Add `writeFileAtomic(file, text)` in `apps/cli/src/store.ts`, or a new small module. It writes `<file>.<pid>.tmp` and then renames it. Use it at those three places.
   Test: the file content is exact after a write, no `.tmp` file is left behind, and a failed write (target folder missing) keeps the old content.
