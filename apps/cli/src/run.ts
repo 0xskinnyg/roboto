@@ -34,7 +34,7 @@ import { GitCli, changedFiles, headSha } from "./git.js";
 import { maybeDream, noteMerge, withMemory } from "./dream.js";
 import { realRunner } from "./runner.js";
 import { loadAgent, bundledAgentsDir, show } from "./step.js";
-import { FileStore, writeFileAtomic } from "./store.js";
+import { FileStore, sweepTmp, writeFileAtomic } from "./store.js";
 
 export { PAUSE_FILE, pause, resume } from "./pause.js";
 import { WAKE_FILE } from "./config-cmd.js";
@@ -104,6 +104,8 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   excludeFromGit(dir);
   clearStop(dir); // a stop asked for before this start is not for this run
   rmWake(dir);
+  // A crash inside writeFileAtomic leaves a `*.<pid>.<n>.tmp` file; only old ones go, so a live writer is safe.
+  for (const d of [dir, join(dir, STATE_DIR), join(dir, STATE_DIR, "decisions"), join(dir, STATE_DIR, "notes")]) sweepTmp(d, opts.now().getTime());
   const store = new FileStore(dir);
   const startedAt = opts.now().toISOString();
   /**
