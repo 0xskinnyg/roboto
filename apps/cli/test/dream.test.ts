@@ -110,6 +110,23 @@ describe("pruneNotes", () => {
     expect(readdirSync(nd)).toHaveLength(5);
     expect(existsSync(join(nd, "2026-11-21T00-00-00-001.md"))).toBe(true);
   });
+
+  it("skips a note that cannot be removed and counts only the removed ones", () => {
+    const dir = proj();
+    const nd = join(dir, ".roboto", "notes");
+    mkdirSync(nd, { recursive: true });
+    const stuck = join(nd, "2026-11-09T00-00-00-001.md");
+    mkdirSync(stuck);
+    writeFileSync(join(stuck, "inner"), "x");
+    for (let i = 0; i < 12; i++) writeFileSync(join(nd, `2026-11-${String(10 + i)}T00-00-00-001.md`), "x");
+    // 13 names, keep 5: 8 are old, one of them cannot be unlinked
+    let n = -1;
+    expect(() => { n = pruneNotes(dir, 5); }).not.toThrow();
+    expect(n).toBe(7);
+    expect(existsSync(stuck)).toBe(true);
+    expect(readdirSync(nd)).toHaveLength(6);
+    expect(existsSync(join(nd, "2026-11-21T00-00-00-001.md"))).toBe(true);
+  });
 });
 
 describe("withMemory", () => {

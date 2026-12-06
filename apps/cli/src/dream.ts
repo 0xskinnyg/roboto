@@ -56,8 +56,16 @@ export function pruneNotes(dir: string, keep = KEEP_NOTES): number {
   if (!existsSync(nd)) return 0;
   const names = readdirSync(nd).filter((n) => n.endsWith(".md")).sort();
   const drop = names.slice(0, Math.max(0, names.length - keep));
-  for (const n of drop) unlinkSync(join(nd, n));
-  return drop.length;
+  let removed = 0;
+  for (const n of drop) {
+    try {
+      unlinkSync(join(nd, n));
+      removed++;
+    } catch {
+      // gone already (another instance pruned) or cannot be removed: skip it
+    }
+  }
+  return removed;
 }
 
 /** Gives the planning roles the memory in front of their prompt. The reviewer and the dreamer judge without it. */
