@@ -54,6 +54,16 @@ describe("parsePlan", () => {
     if (!p.ok || p.done) throw new Error("expected a plan");
     expect(p.tasks.map((t) => [t.key, t.deps])).toEqual([["P1", []], ["P2", ["P1"]]]);
   });
+  it("with maxTasks = 2, a four-task plan keeps tasks 1 and 2 in order, and task 2 still waits for task 1", () => {
+    const p = parsePlan("GOAL: g\n- [ ] P1 A\n- [ ] P2 B (after: P1)\n- [ ] P3 C (after: P2)\n- [ ] P4 D", [], 2);
+    expect(p.ok).toBe(true);
+    if (!p.ok || p.done) throw new Error("expected a plan");
+    expect(p.tasks.map((t) => [t.key, t.deps])).toEqual([["P1", []], ["P2", ["P1"]]]);
+  });
+  it("with maxTasks = 2, a four-task plan whose kept task waits for a cut task is refused", () => {
+    const p = parsePlan("GOAL: g\n- [ ] P1 A\n- [ ] P2 B (after: P4)\n- [ ] P3 C\n- [ ] P4 D", [], 2);
+    expect(p).toMatchObject({ ok: false, error: expect.stringContaining("not an earlier task") });
+  });
   it("keeps exactly the first two tasks of a three-task plan", () => {
     const p = parsePlan("GOAL: g\n- [ ] P1 A\n- [ ] P2 B\n- [ ] P3 C", [], 2);
     if (!p.ok || p.done) throw new Error("expected a plan");
