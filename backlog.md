@@ -495,7 +495,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Change: replace both copies with `writeFileAtomic`. Keep the existing `mkdirSync` calls and the current behavior.
   Add a test in `apps/cli/test/store-atomic.test.ts`. Make the rename fail, for example by making the target path a directory. Check that no `*.tmp` file is left behind for the dream state write and for the instance entry write.
   Done when `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-80 Make `secrets.ts` use `writeFileAtomic` with an optional file mode, and clean up the temp file on failure
+- [x] IMP-80 Make `secrets.ts` use `writeFileAtomic` with an optional file mode, and clean up the temp file on failure
   Evidence: `apps/cli/src/secrets.ts` (around line 41) writes its own temp file with mode 0o600. If the rename fails, the temp file stays behind and holds secret values.
   Change: give `writeFileAtomic` in `apps/cli/src/store.ts` an optional `mode` argument. Use it in `secrets.ts`, which keeps `chmodSync` and the 0o600 result.
   Add a test in `apps/cli/test/secrets.test.ts` or `store-atomic.test.ts`. A failed rename must leave no temp file. A successful write must leave the file at mode 0o600 on POSIX.
