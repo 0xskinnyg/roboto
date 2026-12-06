@@ -205,4 +205,32 @@ describe("roboto mcp serve", () => {
     expect(r[6].id).toBe(3);
     expect(r[6].result.tools).toHaveLength(4);
   });
+  it("tools/call rejects params that are missing or not an object", () => {
+    for (const params of [undefined, "x", ["status"], 5]) {
+      const r = respond([], { jsonrpc: "2.0", id: 7, method: "tools/call", ...(params === undefined ? {} : { params }) });
+      expect(r?.id).toBe(7);
+      expect((r?.error as { code: number }).code).toBe(-32602);
+      expect((r?.error as { message: string }).message).toContain("params must be an object");
+    }
+  });
+
+  it("tools/call rejects arguments that are an array, null or a number", () => {
+    const tools = [{ name: "t", description: "", inputSchema: {}, run: () => "ran" }];
+    for (const args of [[], ["a"], null, 5]) {
+      const r = respond(tools as never, { jsonrpc: "2.0", id: 8, method: "tools/call", params: { name: "t", arguments: args } });
+      expect(r?.id).toBe(8);
+      expect((r?.error as { code: number }).code).toBe(-32602);
+      expect((r?.error as { message: string }).message).toContain("arguments must be an object");
+    }
+  });
+
+  it("tools/call rejects a tool name that is missing or not a string", () => {
+    const tools = [{ name: "t", description: "", inputSchema: {}, run: () => "ran" }];
+    for (const name of [undefined, 5, null, ["t"]]) {
+      const r = respond(tools as never, { jsonrpc: "2.0", id: 9, method: "tools/call", params: name === undefined ? {} : { name } });
+      expect(r?.id).toBe(9);
+      expect((r?.error as { code: number }).code).toBe(-32602);
+      expect((r?.error as { message: string }).message).toContain("unknown tool");
+    }
+  });
 });
