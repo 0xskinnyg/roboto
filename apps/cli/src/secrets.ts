@@ -1,5 +1,6 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeFileAtomic } from "./store.js";
 
 export const SECRETS_FILE = "secrets.env";
 /** The one rule for a secret name, used when reading the file and when saving. */
@@ -37,8 +38,7 @@ export function saveSecret(home: string, name: string, value: string | null): vo
   if (value === null) delete all[name];
   else all[name] = value;
   const body = Object.entries(all).map(([k, v]) => `${k}=${v}`).join("\n") + (Object.keys(all).length ? "\n" : "");
-  const tmp = join(home, `${SECRETS_FILE}.${process.pid}.tmp`);
-  writeFileSync(tmp, body, { mode: 0o600 });
-  chmodSync(tmp, 0o600);
-  renameSync(tmp, join(home, SECRETS_FILE));
+  const file = join(home, SECRETS_FILE);
+  writeFileAtomic(file, body, 0o600);
+  chmodSync(file, 0o600);
 }
