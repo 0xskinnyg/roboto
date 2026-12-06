@@ -46,6 +46,19 @@ describe("ShellChecks", () => {
     expect(r.output).not.toContain("line-250");
     expect(r.output.length).toBeLessThan(500);
   });
+  it("does not split a multi-byte character between output chunks", async () => {
+    const r = await new ShellChecks().run(dir(), ["i=0; while [ $i -lt 200000 ]; do printf '\\342\\202\\254'; i=$((i+1)); done"]);
+    expect(r.ok).toBe(true);
+    expect(r.output).not.toContain("\uFFFD");
+    expect(r.output.split("€").length - 1).toBe(200000);
+  });
+  it("keeps characters whole when a cut lands inside one", async () => {
+    for (const max of [199, 200, 201]) {
+      const r = await new ShellChecks(60_000, max).run(dir(), ["i=0; while [ $i -lt 500 ]; do printf '\\342\\202\\254\\342\\202\\254\\342\\202\\254\\n'; i=$((i+1)); done"]);
+      expect(r.output).not.toContain("\uFFFD");
+      expect(r.output).toMatch(/\(output cut: \d+ bytes dropped\)/);
+    }
+  });
   it("a command that cannot start is a failure, not a crash", async () => {
     const r = await new ShellChecks().run("/nonexistent-folder-for-roboto", ["echo hi"]);
     expect(r.ok).toBe(false);
