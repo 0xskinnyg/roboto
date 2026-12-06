@@ -601,7 +601,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: the timeout branch of `realExec` has no test. Make the 30s limit a parameter or an optional argument with the default of 30000, so a test can use about 200 ms. The test runs `sh -c "sleep 30 & echo $! > <tmp>/pid; wait"`. It expects a rejection that says "timed out", then checks with `process.kill(pid, 0)` that the sleeping child is gone. `pnpm typecheck && pnpm test` passes and the test finishes in under 5 s.
 - [x] IMP-110 `roboto mcp serve` must always send a string error message when a handler throws something that is not an `Error`
   Evidence: `apps/cli/src/mcp-serve.ts:133` uses `(e as Error).message`. A thrown string or `undefined` makes `message` undefined, so the JSON-RPC error is invalid. Use `e instanceof Error ? e.message : String(e)`. Add a test in `apps/cli/test/mcp-serve.test.ts` where a tool handler throws a plain string. The reply must have `error.code === -32603` and `typeof error.message === "string"`. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-111 The MCP `answer_decision` tool must never reply "answered <id>: undefined"
+- [x] IMP-111 The MCP `answer_decision` tool must never reply "answered <id>: undefined"
   Evidence: `apps/cli/src/mcp-serve.ts:61` builds the text from `done.answer?.text ?? done.options.find(...)?.label`. Either part can be undefined, for example when the choice key matches no option label. Fall back to the choice key, or to "(no text)". Add tests in `apps/cli/test/mcp-serve.test.ts` for a numbered choice and for free text. Neither reply may contain the word "undefined". `pnpm test` passes.
   (after: IMP-110)
 - [ ] IMP-112 The MCP `initialize` reply must only echo a `protocolVersion` that is a string
