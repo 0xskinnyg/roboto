@@ -56,4 +56,31 @@ describe("glob rules", () => {
     expect(matchesAny("./.roboto/x", [".roboto/**"])).toBe(true);
     expect(matchesAny("./src/a.ts", ["src/*.ts"])).toBe(true);
   });
+
+  // Before normalisation: `././a`, `/a/b`, `a/../b` and `a\b` all returned false against `a`, `a/b`, `b`.
+  it("normalises ./, leading /, .. and backslashes", () => {
+    expect(matchesAny("./a/b", ["a/b"])).toBe(true);
+    expect(matchesAny("././a", ["a"])).toBe(true);
+    expect(matchesAny("/a/b", ["a/b"])).toBe(true);
+    expect(matchesAny("a/../b", ["b"])).toBe(true);
+    expect(matchesAny("a/../b", ["a/b"])).toBe(false);
+    expect(matchesAny("a\\b", ["a/b"])).toBe(true);
+  });
+
+  it("does not let odd paths slip past protected globs", () => {
+    const g = [...ALWAYS_PROTECTED];
+    expect(matchesAny("src/../roboto.toml", g)).toBe(true);
+    expect(matchesAny("src/../.roboto/x", g)).toBe(true);
+    expect(matchesAny(".roboto\\x", g)).toBe(true);
+    expect(matchesAny("./.roboto/x", g)).toBe(true);
+    expect(matchesAny("/roboto.toml", g)).toBe(true);
+    expect(matchesAny("a/./../roboto.toml", g)).toBe(true);
+    expect(matchesAny("sub/../sub/roboto.toml", g)).toBe(false);
+  });
+
+  it("keeps a .. that climbs above the root, so it matches no in-repo glob", () => {
+    expect(matchesAny("../roboto.toml", ["roboto.toml"])).toBe(false);
+    expect(matchesAny("a/../../b", ["b"])).toBe(false);
+    expect(matchesAny("../a", ["a"])).toBe(false);
+  });
 });
