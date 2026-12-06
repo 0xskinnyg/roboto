@@ -30,7 +30,15 @@ export function stripLabelMarkup(text: string): string {
 /** The task limit to use: `n` when it is a whole number of at least 1, else `MAX_PLAN_TASKS`. */
 const planLimit = (n: number | undefined): number => (n !== undefined && Number.isInteger(n) && n >= 1 ? n : MAX_PLAN_TASKS);
 
-const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+/** A task key as the planner may have written it: one trailing `:` and a matching `**`, `__` or backtick wrapper (with a `:` inside it) are removed. `IMP-9:`, `**IMP-9**` and `**IMP-9:**` give `IMP-9`. Anything else is returned as is, so an invalid key stays invalid. Pure. */
+export function cleanKey(word: string): string {
+  let k = word.trim().replace(/:$/, "");
+  const w = /^(\*\*|__|`)(.+)\1$/.exec(k);
+  if (w) k = w[2]!.replace(/:$/, "");
+  return k;
+}
+
+const oneLine =(s: string) => s.replace(/\s+/g, " ").trim();
 
 /**
  * Reads the planner's answer (agents/planner.md) and checks it. A plan that breaks a rule is refused whole:
@@ -68,7 +76,7 @@ export function parsePlan(answer: string, existing: readonly Task[], maxTasks = 
   const all = parseBacklog(after.slice(firstTask.index));
   if (all.length === 0) return { ok: false, error: "the plan has no tasks in the backlog format" };
   // Too many tasks: keep the first ones. A task only waits for earlier tasks, so those stay valid without the rest.
-  const tasks = all.slice(0, planLimit(maxTasks));
+  const tasks = all.slice(0, planLimit(maxTasks)).map((t) => ({ ...t, key: cleanKey(t.key), deps: t.deps.map(cleanKey) }));
 
   const taken = new Set(existing.map((t) => t.key));
   const earlier = new Set(existing.map((t) => t.key));
