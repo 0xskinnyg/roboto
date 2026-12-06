@@ -88,7 +88,20 @@ export function parseMemory(answer: string | null): string | null {
   return text === "" ? null : text;
 }
 
-const SECRET = [/sk-[A-Za-z0-9_-]{16,}/, /gh[pousr]_[A-Za-z0-9]{20,}/, /xox[abprs]-[A-Za-z0-9-]{10,}/, /AKIA[0-9A-Z]{16}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /(?:password|secret|token)\s*[:=]\s*\S{8,}/i];
+const SECRET = [/sk-[A-Za-z0-9_-]{16,}/, /gh[pousr]_[A-Za-z0-9]{20,}/, /xox[abprs]-[A-Za-z0-9-]{10,}/, /AKIA[0-9A-Z]{16}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/];
+const KEYWORD_VALUE = /(?:password|secret|token)\s*[:=]\s*(\S{8,})/gi;
+
+/** A value in backticks, or a path or identifier (has `.` or `/`, no digits mixed with letters), is not a secret. */
+function looksLikeSecretValue(value: string): boolean {
+  if (value.startsWith("`")) return false;
+  if (/[./]/.test(value) && !(/\d/.test(value) && /[A-Za-z]/.test(value))) return false;
+  return true;
+}
+
+function hasSecret(t: string): boolean {
+  if (SECRET.some((r) => r.test(t))) return true;
+  return [...t.matchAll(KEYWORD_VALUE)].some((m) => looksLikeSecretValue(m[1]!));
+}
 
 export type MemoryCheck = { ok: true; text: string } | { ok: false; reason: string };
 
@@ -99,6 +112,6 @@ export function validateMemory(text: string, maxBytes: number): MemoryCheck {
   const bytes = new TextEncoder().encode(t).length;
   if (bytes > maxBytes) return { ok: false, reason: `too long (${bytes} bytes, limit ${maxBytes})` };
   if (!/^#{1,3} \S/m.test(t)) return { ok: false, reason: "no headings" };
-  if (SECRET.some((r) => r.test(t))) return { ok: false, reason: "looks like it contains a secret" };
+  if (hasSecret(t)) return { ok: false, reason: "looks like it contains a secret" };
   return { ok: true, text: t + "\n" };
 }

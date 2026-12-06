@@ -67,8 +67,13 @@ describe("validateMemory", () => {
     expect(validateMemory("just words", 1000)).toMatchObject({ ok: false, reason: "no headings" });
   });
   it("rejects secrets of several kinds", () => {
-    for (const s of ["sk-ant-api03-abcdefghijklmnop", "ghp_" + "a".repeat(30), "AKIAABCDEFGHIJKLMNOP", "-----BEGIN RSA PRIVATE KEY-----", "token = abcdefgh12345"]) {
+    for (const s of ["sk-ant-api03-abcdefghijklmnop", "ghp_" + "a".repeat(30), "AKIAABCDEFGHIJKLMNOP", "-----BEGIN RSA PRIVATE KEY-----", "token = abcdefgh12345", "token=abcd1234efgh", "password: hunter2hunter2"]) {
       expect(validateMemory(`## A\n${s}`, 1000)).toMatchObject({ ok: false, reason: "looks like it contains a secret" });
+    }
+  });
+  it("does not mistake a keyword next to a file name for a secret", () => {
+    for (const s of ["Secrets: `secrets.ts` parses them", "Token: src/token-store.ts holds it", "secret: `abcdefghijkl`"]) {
+      expect(validateMemory(`## A\n${s}`, 1000)).toMatchObject({ ok: true });
     }
   });
   it("counts bytes, not characters", () => expect(validateMemory("## é\n" + "é".repeat(400), 500)).toMatchObject({ ok: false }));
