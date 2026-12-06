@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { StringDecoder } from "node:string_decoder";
 import type { Message, Notifier } from "@roboto/core";
 import { FanOut } from "@roboto/core";
 import type { RobotoConfig } from "@roboto/shared";
@@ -58,14 +59,35 @@ export class ExecChannel implements Notifier {
   }
 }
 
-export const realExec: ExecFn = (command, input, env) =>
+const STDERR_KEEP = 4096;
+
+export const realExec = (command: string, input: string, env: Record<string, string>, timeoutMs = 30_000): Promise<void> =>
   new Promise((done, fail) => {
-    const child = spawn("sh", ["-c", command], { env: { ...process.env, ...env }, stdio: ["pipe", "ignore", "pipe"] });
+    // Its own process group, so a timeout kills the whole tree, not just the shell.
+    const child = spawn("sh", ["-c", command], { env: { ...process.env, ...env }, detached: true, stdio: ["pipe", "ignore", "pipe"] });
+    // Only the end of stderr is ever used, so keep only the last few KB.
+    const dec = new StringDecoder("utf8");
     let err = "";
-    child.stderr.on("data", (d) => (err += String(d)));
-    const timer = setTimeout(() => (child.kill("SIGKILL"), fail(new Error("notify command timed out after 30s"))), 30_000);
+    const keep = (s: string) => {
+      err += s;
+      if (err.length > STDERR_KEEP * 2) err = err.slice(-STDERR_KEEP);
+    };
+    child.stderr.on("data", (d: Buffer) => keep(dec.write(d)));
+    const timer = setTimeout(() => {
+      try {
+        process.kill(-child.pid!, "SIGKILL");
+      } catch {
+        child.kill("SIGKILL");
+      }
+      fail(new Error(`notify command timed out after ${Math.round(timeoutMs / 1000)}s`));
+    }, timeoutMs);
     child.on("error", (e) => (clearTimeout(timer), fail(e)));
-    child.on("close", (code) => (clearTimeout(timer), code === 0 ? done() : fail(new Error(`notify command exited ${code}: ${err.trim().slice(0, 200)}`))));
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      keep(dec.end());
+      const tail = err.slice(-STDERR_KEEP).trim().slice(-200);
+      code === 0 ? done() : fail(new Error(`notify command exited ${code}: ${tail}`));
+    });
     child.stdin.on("error", () => {});
     child.stdin.end(input);
   });
