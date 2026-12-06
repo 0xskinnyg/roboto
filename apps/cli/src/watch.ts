@@ -25,11 +25,13 @@ export class Tail {
     if (!existsSync(this.file)) return [];
     const size = statSync(this.file).size;
     const start = Math.max(0, size - bytes);
-    const buf = this.readRange(start, size);
+    // Read one byte before the window, to tell whether it starts exactly at a line start.
+    const raw = this.readRange(start > 0 ? start - 1 : 0, size);
+    const buf = start > 0 ? raw.subarray(1) : raw;
     this.offset = start + buf.length;
     this.partial = Buffer.alloc(0);
     const lines = this.split(buf);
-    if (start > 0) lines.shift();
+    if (start > 0 && raw[0] !== 0x0a) lines.shift();
     return lines.filter((l) => l.trim());
   }
 
