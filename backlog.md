@@ -482,7 +482,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `jiraRemove` in `apps/cli/src/jira.ts` line 195 truncates the file to an empty string. It does not delete it. Other code that checks for the file (such as `existsSync`) may still treat Jira as set up, and a second `jira remove` says "Jira is off" again.
   Change: remove the file with `rmSync({ force: true })`. Make sure `readJiraConfig` still returns null.
   Done when a test in `apps/cli/test/jira.test.ts` shows that after `jiraRemove` the file is gone, `jiraLine` starts with "off", and a second `jiraRemove` prints "Jira was not set up". `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-77 Write the first `roboto.toml`, the pause marker and the stop marker atomically
+- [x] IMP-77 Write the first `roboto.toml`, the pause marker and the stop marker atomically
   Evidence: `apps/cli/src/commands.ts:55` (`writeFileSync(file, DEFAULT_CONFIG_TOML)`), `apps/cli/src/pause.ts:10` and `apps/cli/src/stop.ts:37` still write directly. IMP-71 to IMP-75 moved the other state files to `writeFileAtomic`. A crash during `roboto init` can leave a truncated `roboto.toml`.
   Change: use `writeFileAtomic` from `store.ts` in those three places. Leave `detect.ts:107` alone: it uses `{ flag: "wx" }` on purpose, so it never overwrites an existing file.
   Done when: a test in `apps/cli/test/store-atomic.test.ts` shows no `.tmp` file is left behind after `init`, `pause` and `stop`, and `pnpm typecheck && pnpm test && pnpm build` passes.
