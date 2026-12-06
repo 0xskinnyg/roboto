@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentRunner, StepEventBody, StepRequest, StepResult } from "@roboto/core";
@@ -475,5 +475,27 @@ describe("tasks that arrive from outside (Jira)", () => {
     expect(await g.commitIfDirty(["backlog.md"], "chore: x", "main")).toBe(false);
     expect(git(dir, "status", "--porcelain")).toContain("backlog.md");
     git(dir, "checkout", "-q", "main");
+  });
+});
+
+describe("roboto run, at the start", () => {
+  it("sweeps old writeFileAtomic temp files from the project, .roboto, decisions and notes, and keeps fresh ones", async () => {
+    const { dir } = project();
+    const h = harness();
+    const now = h.io.now().getTime();
+    const folders = [dir, join(dir, ".roboto"), join(dir, ".roboto", "decisions"), join(dir, ".roboto", "notes")];
+    const old = new Date(now - 10 * 60_000);
+    for (const f of folders) {
+      mkdirSync(f, { recursive: true });
+      writeFileSync(join(f, "x.json.1.0.tmp"), "old");
+      utimesSync(join(f, "x.json.1.0.tmp"), old, old);
+      writeFileSync(join(f, "y.json.1.1.tmp"), "fresh");
+      utimesSync(join(f, "y.json.1.1.tmp"), new Date(now), new Date(now));
+    }
+    await run(["run", dir, "--once", "--fake"], h.io);
+    for (const f of folders) {
+      expect(existsSync(join(f, "x.json.1.0.tmp"))).toBe(false);
+      expect(existsSync(join(f, "y.json.1.1.tmp"))).toBe(true);
+    }
   });
 });
