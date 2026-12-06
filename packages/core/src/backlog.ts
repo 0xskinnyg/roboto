@@ -16,7 +16,7 @@ export interface Task {
   body: string;
 }
 
-const LINE = /^- \[( |x|X|!)\] (\S+) (.*?)(?:\s*\(after:\s*([^)]*)\))?\s*$/;
+const LINE = /^- \[( |x|X|!)\] (\S+)(?:\s+(.*?))?(?:\s*\(after:\s*([^)]*)\))?\s*$/;
 const MARK: Record<TaskStatus, string> = { open: " ", done: "x", human: "!" };
 
 export function parseBacklog(text: string): Task[] {
@@ -27,7 +27,7 @@ export function parseBacklog(text: string): Task[] {
     if (m) {
       current = {
         key: m[2]!,
-        title: m[3]!.trim(),
+        title: (m[3] ?? "").trim(),
         status: m[1] === " " ? "open" : m[1] === "!" ? "human" : "done",
         deps: (m[4] ?? "").split(",").map((d) => d.trim()).filter(Boolean),
         body: "",
@@ -173,7 +173,7 @@ export function insertAfterPriority(text: string, entries: readonly string[], is
     const m = LINE.exec(lines[i]!);
     if (!m || m[1] !== " ") continue;
     if (firstOpen < 0) firstOpen = i;
-    const task: Task = { key: m[2]!, title: m[3]!.trim(), status: "open", deps: (m[4] ?? "").split(",").map((d) => d.trim()).filter(Boolean), body: "" };
+    const task: Task = { key: m[2]!, title: (m[3] ?? "").trim(), status: "open", deps: (m[4] ?? "").split(",").map((d) => d.trim()).filter(Boolean), body: "" };
     if (!isPriority(task)) continue;
     let end = i + 1;
     for (;;) {

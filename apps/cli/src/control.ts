@@ -39,8 +39,8 @@ export function handleCommand(line: string, d: ControlDeps): string | null {
       const cfg = loadConfig(d.dir);
       const file = join(resolve(d.dir), cfg.backlog);
       const tasks = parseBacklog(existsSync(file) ? readFileSync(file, "utf8") : "");
-      const next = ready(tasks).slice(0, 8).map((t) => `• ${t.key} ${t.title}`);
-      const human = tasks.filter((t) => t.status === "human").map((t) => `• ${t.key} ${t.title}`);
+      const next = ready(tasks).slice(0, 8).map((t) => `• ${t.key} ${t.title}`.trimEnd());
+      const human = tasks.filter((t) => t.status === "human").map((t) => `• ${t.key} ${t.title}`.trimEnd());
       return [`${tasks.filter((t) => t.status === "open").length} open, ${tasks.filter((t) => t.status === "done").length} done, ${human.length} need you`, next.length ? "Next:\n" + next.join("\n") : "Nothing is ready.", human.length ? "Needs you:\n" + human.join("\n") : ""].filter(Boolean).join("\n");
     }
     case "pause":

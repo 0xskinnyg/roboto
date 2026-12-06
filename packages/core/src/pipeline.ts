@@ -286,7 +286,7 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
   log(`task ${task.key}: ${task.title}`);
 
   // 3. Build it in its own worktree.
-  const branch = `roboto/${task.key.toLowerCase()}-${slug(task.title)}-${deps.now().toISOString().slice(5, 16).replace(/\D/g, "")}`;
+  const branch = `roboto/${task.key.toLowerCase()}-${slug(task.title || task.key)}-${deps.now().toISOString().slice(5, 16).replace(/\D/g, "")}`;
   let wt = "";
   let removed = false;
   try {
@@ -308,7 +308,7 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
       const eFail = failed(e.result, "executor", task.key);
       if (eFail) return eFail;
 
-      await git.commitAll(wt, `feat: ${task.title}`);
+      await git.commitAll(wt, `feat: ${task.title || task.key}`);
       let changed = await git.changedFiles(wt, cfg.baseBranch);
 
       // The scope guard: some files are never the executor's to change.
