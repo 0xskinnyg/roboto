@@ -3,9 +3,14 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { dayKey, type StepEvent, type TokenUsage } from "@roboto/core";
 
-/** Write `text` to a temp file beside `file`, then rename it over `file`, so a crash never leaves a truncated file. */
+let tmpCounter = 0;
+
+/**
+ * Write `text` to a temp file beside `file`, then rename it over `file`, so a crash never leaves a truncated file.
+ * The temp name is unique per call, so two writes to the same file never share one.
+ */
 export function writeFileAtomic(file: string, text: string, mode?: number): void {
-  const tmp = `${file}.${process.pid}.tmp`;
+  const tmp = `${file}.${process.pid}.${tmpCounter++}.tmp`;
   try {
     writeFileSync(tmp, text, mode === undefined ? "utf8" : { encoding: "utf8", mode });
     renameSync(tmp, file);
