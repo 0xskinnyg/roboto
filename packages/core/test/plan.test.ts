@@ -246,6 +246,30 @@ describe("renderPlan", () => {
   });
 });
 
+describe("renderPlan into a CRLF backlog", () => {
+  const plan = parsePlan(GOOD, []);
+  if (!plan.ok || plan.done) throw new Error("fixture");
+  const bare = /(?<!\r)\n/;
+  const cases: [string, string][] = [
+    ["a goal and a heading", "# B\r\n\r\n> Goal: Ship v1.\r\n\r\n## Next\r\n- [x] A1 Done\r\n  Roboto: merged\r\n"],
+    ["a goal and no heading", "# B\r\n\r\n> Goal: Ship v1.\r\n\r\n- [x] A1 Done\r\n  Roboto: merged\r\n"],
+    ["no goal and a heading", "# B\r\n\r\n## Next\r\n- [x] A1 Done\r\n  Roboto: merged\r\n"],
+    ["no goal and no heading", "# B\r\n- [x] A1 Done\r\n  Roboto: merged\r\n"],
+    ["no title, no goal, no heading", "- [x] A1 Done\r\n  Roboto: merged"],
+  ];
+  for (const [name, old] of cases) {
+    it(`keeps CRLF with ${name}`, () => {
+      const text = renderPlan(old, plan);
+      expect(text).not.toMatch(bare);
+      expect(text.endsWith("\r\n")).toBe(true);
+      expect(text.startsWith(old.replace(/(?:\r\n)*$/, "")) || text.includes("- [x] A1 Done\r\n  Roboto: merged\r\n")).toBe(true);
+      const tasks = parseBacklog(text);
+      expect(tasks.map((t) => [t.key, t.title, t.status, t.deps, t.body])).toEqual([...parseBacklog(old), ...plan.tasks].map((t) => [t.key, t.title, t.status, t.deps, t.body]));
+      expect(goalOf(text)).toBe(goalOf(old) ?? plan.goal);
+    });
+  }
+});
+
 describe("maxTasks that is not a whole number of at least 1", () => {
   const many = "GOAL: g\n" + Array.from({ length: MAX_PLAN_TASKS + 3 }, (_, i) => `- [ ] T${i + 1} Task ${i + 1}`).join("\n");
   const ctx = { readme: "# Hi", tree: ["a.ts"], commits: ["feat: a"], checks: ["pnpm test"], backlog: "" };
