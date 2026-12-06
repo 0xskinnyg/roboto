@@ -85,8 +85,16 @@ and take commands back: `!status`, `!ask`, `!pause` ([docs/NOTIFY.md](docs/NOTIF
 Roboto is built to run unattended on a VPS, under its own user, with real credentials: it creates the
 repository, commits as the identity configured in git, pushes after every merge, and takes a step about
 every hour, around the clock, inside a daily budget. Run `roboto doctor` on the box first; it tells you
-exactly what is missing. The daemon that does the work is milestone M3 (see [SPEC.md](SPEC.md)); today
-the CLI, the config and the rules exist.
+exactly what is missing.
+
+This works today. `roboto run` develops a repository from its backlog; `roboto up` starts several projects as background
+instances, and `roboto start` with no folder works on Roboto itself. Daily caps stop it before it overspends (`global_daily_usd`
+covers every instance on the machine), and Discord carries the questions it needs the owner to answer
+(`roboto decide`). To keep it running unattended on a server, install
+[scripts/roboto.service](scripts/roboto.service), a systemd unit that runs `roboto run --foreground` and
+restarts it on failure. [docs/DEPLOY.md](docs/DEPLOY.md) has the install steps, and
+[docs/OWNER_CHECKS.md](docs/OWNER_CHECKS.md) lists what only the owner can do. There is no separate
+`roboto daemon` command; the service runs `run`.
 
 ## Develop
 
