@@ -474,7 +474,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `apps/cli/src/store.ts` (`saveLastPlan`, `saveLastPlanError`) use a bare `writeFileSync`, while IMP-71 and IMP-72 moved the other state files to the atomic helper. A crash mid-write leaves a truncated file. A truncated `last-plan.json` reads back as `null`, and the next run then replans from scratch.
   Change: use the shared atomic write helper in both methods.
   Done when a test in `apps/cli/test/store-atomic.test.ts` shows no temp file is left behind and the content round-trips. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-75 Write the `promoted.json`, `rolled-back.json` and discord-setup file writes atomically (after: IMP-74)
+- [x] IMP-75 Write the `promoted.json`, `rolled-back.json` and discord-setup file writes atomically (after: IMP-74)
   Evidence: `apps/cli/src/promote.ts` lines 89 and 108, `apps/cli/src/discord-setup.ts` line 77 and `apps/cli/src/config-cmd.ts` line 118 use bare `writeFileSync`. A half-written `promoted.json` or `rolled-back.json` can confuse `roboto self status`. A half-written discord-setup file can lose the channel config.
   Change: switch these writes to the atomic helper. Leave the pause and stop marker files alone, because their content does not matter.
   Done when existing tests for `self-promote` and `discord-setup` still pass. One new test checks that no temp file remains after a promote and after a rollback. `pnpm typecheck && pnpm test` passes.
