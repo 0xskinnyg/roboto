@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { STATE_DIR } from "./commands.js";
+import { appendLine } from "./store.js";
 
 const INBOX = "inbox.md";
 const TAKING = "inbox.taking";
@@ -11,7 +12,7 @@ let counter = 0;
 export function appendInbox(dir: string, text: string): void {
   const state = join(resolve(dir), STATE_DIR);
   mkdirSync(state, { recursive: true });
-  appendFileSync(join(state, INBOX), text.replace(/\s+/g, " ").trim() + "\n");
+  appendLine(join(state, INBOX), text.replace(/\s+/g, " ").trim());
 }
 
 /**
