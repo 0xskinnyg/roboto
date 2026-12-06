@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { KEY, MAX_BODY, MAX_TITLE } from "../src/plan.js";
+import { KEY, MAX_BODY, MAX_PLAN_TASKS, MAX_TITLE } from "../src/plan.js";
 import { applyDrops, compactBacklog, goalOf, nextImproveKey, parsePlan, planPrompt, ready, renderPlan, parseBacklog, type Task } from "../src/index.js";
 
 const existing = (text: string): Task[] => parseBacklog(text);
@@ -168,6 +168,24 @@ describe("renderPlan", () => {
   it("what it writes is what parsePlan accepted: the round trip is lossless", () => {
     const back = parseBacklog(renderPlan("", plan));
     expect(back.map((t) => [t.key, t.title, t.status, t.deps, t.body])).toEqual(plan.tasks.map((t) => [t.key, t.title, t.status, t.deps, t.body]));
+  });
+});
+
+describe("maxTasks that is not a whole number of at least 1", () => {
+  const many = "GOAL: g\n" + Array.from({ length: MAX_PLAN_TASKS + 3 }, (_, i) => `- [ ] T${i + 1} Task ${i + 1}`).join("\n");
+  const ctx = { readme: "# Hi", tree: ["a.ts"], commits: ["feat: a"], checks: ["pnpm test"], backlog: "" };
+  it.each([0, -1, Number.NaN, 2.5, Infinity])("falls back to MAX_PLAN_TASKS for %s", (n) => {
+    const p = parsePlan(many, [], n);
+    if (!p.ok || p.done) throw new Error("expected a plan");
+    expect(p.tasks.length).toBeGreaterThanOrEqual(1);
+    expect(p.tasks.length).toBeLessThanOrEqual(MAX_PLAN_TASKS);
+    expect(planPrompt({ ...ctx, maxTasks: n })).toContain(`at most ${MAX_PLAN_TASKS} tasks`);
+  });
+  it("still cuts to a valid maxTasks", () => {
+    const p = parsePlan(many, [], 2);
+    if (!p.ok || p.done) throw new Error("expected a plan");
+    expect(p.tasks).toHaveLength(2);
+    expect(planPrompt({ ...ctx, maxTasks: 2 })).toContain("at most 2 tasks");
   });
 });
 
