@@ -10,6 +10,26 @@ describe("estimateCost edges", () => {
     expect(e.costUsd).toBeGreaterThanOrEqual(0);
     expect(Number.isFinite(e.costUsd)).toBe(true);
   });
+  it("treats NaN input tokens as 0", () => {
+    const e = estimateCost("m", usage({ inputTokens: NaN, outputTokens: 1000 }), prices, 1);
+    expect(Number.isFinite(e.costUsd)).toBe(true);
+    expect(e.costUsd).toBeGreaterThanOrEqual(0);
+  });
+  it("treats negative cached tokens as 0", () => {
+    const e = estimateCost("m", usage({ inputTokens: 1000, cachedInputTokens: -500 }), prices, 1);
+    expect(e.costUsd).toBeCloseTo(0.003, 6);
+  });
+  it("treats Infinity output tokens as 0", () => {
+    const e = estimateCost("m", usage({ inputTokens: 1000, outputTokens: Infinity }), prices, 1);
+    expect(Number.isFinite(e.costUsd)).toBe(true);
+    expect(e.costUsd).toBeGreaterThanOrEqual(0);
+  });
+  it("falls back to the flat step for a non-finite price and says so", () => {
+    const bad = { m: { input_per_mtok: NaN, output_per_mtok: 15 } };
+    const e = estimateCost("m", usage({ inputTokens: 1000 }), bad, 0.25);
+    expect(e.costUsd).toBe(0.25);
+    expect(e.basis).toContain("unpriced");
+  });
   it("charges the flat step for null usage", () => {
     expect(estimateCost("m", null, prices, 0.25).costUsd).toBe(0.25);
   });

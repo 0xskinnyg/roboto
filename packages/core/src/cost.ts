@@ -32,8 +32,20 @@ export function estimateCost(model: string, usage: TokenUsage | null, prices: Re
   const price = prices[model];
   if (!price) return { costUsd: unpricedStepUsd, estimated: true, basis: `no [pricing."${model}"] in roboto.toml: charged a flat $${unpricedStepUsd.toFixed(2)} a step` };
   if (!usage) return { costUsd: unpricedStepUsd, estimated: true, basis: "the provider reported no usage: charged a flat per-step estimate" };
-  const cachedPrice = price.cached_input_per_mtok ?? price.input_per_mtok;
-  const fresh = Math.max(0, usage.inputTokens - usage.cachedInputTokens);
-  const usd = (fresh * price.input_per_mtok + usage.cachedInputTokens * cachedPrice + (usage.outputTokens + usage.reasoningOutputTokens) * price.output_per_mtok) / 1e6;
-  return { costUsd: Math.round(usd * 1e6) / 1e6, estimated: true, basis: `${usage.inputTokens} in (${usage.cachedInputTokens} cached) and ${usage.outputTokens + usage.reasoningOutputTokens} out at the prices in roboto.toml` };
+  const cachedPriceRaw = price.cached_input_per_mtok ?? price.input_per_mtok;
+  if (![price.input_per_mtok, price.output_per_mtok, cachedPriceRaw].every(Number.isFinite)) {
+    return { costUsd: unpricedStepUsd, estimated: true, basis: `unpriced: invalid price for "${model}" in roboto.toml: charged a flat $${unpricedStepUsd.toFixed(2)} a step` };
+  }
+  const input = tokenCount(usage.inputTokens);
+  const cached = tokenCount(usage.cachedInputTokens);
+  const out = tokenCount(usage.outputTokens) + tokenCount(usage.reasoningOutputTokens);
+  const fresh = Math.max(0, input - cached);
+  const usd = (fresh * price.input_per_mtok + cached * cachedPriceRaw + out * price.output_per_mtok) / 1e6;
+  const costUsd = Number.isFinite(usd) && usd >= 0 ? Math.round(usd * 1e6) / 1e6 : 0;
+  return { costUsd, estimated: true, basis: `${input} in (${cached} cached) and ${out} out at the prices in roboto.toml` };
+}
+
+/** A token count that is not finite or is below 0 counts as 0. */
+function tokenCount(n: number): number {
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
