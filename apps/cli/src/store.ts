@@ -100,8 +100,8 @@ function isRunEntry(v: unknown): v is RunEntry {
   return typeof r.at === "string" && typeof r.taskKey === "string" && typeof r.merged === "boolean" && (r.kind === "idle" || r.kind === "merged" || r.kind === "stopped");
 }
 
-/** Appends one JSON record as a line. If the file ends in an unfinished line, a newline goes first, so the record is never glued onto it. Reads only the last byte. */
-export function appendJsonLine(file: string, obj: unknown): void {
+/** Appends `line` plus a newline. If the file ends in an unfinished line, a newline goes first, so the line is never glued onto it. Reads only the last byte. */
+export function appendLine(file: string, line: string): void {
   let prefix = "";
   try {
     const fd = openSync(file, "r");
@@ -118,7 +118,12 @@ export function appendJsonLine(file: string, obj: unknown): void {
   } catch {
     // missing file: nothing to protect
   }
-  appendFileSync(file, prefix + JSON.stringify(obj) + "\n");
+  appendFileSync(file, prefix + line + "\n");
+}
+
+/** Appends one JSON record as a line, never glued onto an unfinished last line. */
+export function appendJsonLine(file: string, obj: unknown): void {
+  appendLine(file, JSON.stringify(obj));
 }
 
 /** Events and the cost ledger of one project, as JSON lines under `.roboto/`. A database replaces this in a later milestone. */
