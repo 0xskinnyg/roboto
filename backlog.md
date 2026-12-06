@@ -578,3 +578,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Change: build the message with `e instanceof Error ? e.message : String(e)`. Do it in one small helper in `step.ts`.
   Proof: add tests in `packages/core/test/step.test.ts` where the runner throws `undefined`, a string, and an object. Each must give outcome `error_during_execution`, a non-empty error text, and a `step.finished` event. `pnpm typecheck && pnpm test` passes.
   (after: IMP-101)
+- [ ] IMP-103 `promote` must return a failed result instead of throwing when `chmodSync` or the restore rename fails
+  Evidence: in `apps/cli/src/promote.ts`, `chmodSync(entryOf(next), 0o755)` (line 79) is outside any `try`. The `renameSync(prev, o.runner)` inside the `catch` of the swap step (line 92) can also throw. In either case `promote` throws instead of returning `fail(...)`, so `roboto self promote` crashes with a stack trace and may leave the runner half-swapped.
+  Change: wrap the chmod in a `try` that returns `fail("copy", message)`. Wrap the restore rename in its own `try` so the `swap` failure message still comes back and also says the old runner could not be restored.
+  Prove it in `apps/cli/test/self-promote.test.ts` with two tests. (1) The chmod fails because the new build has no entry file: `promote` returns `{ ok: false }` and does not throw, and the old runner is untouched. (2) The second rename fails and the restore rename also fails: `promote` returns `{ ok: false }` with a `swap` stage. `pnpm typecheck && pnpm test` passes.
