@@ -565,7 +565,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `appendInbox` collapses whitespace but has no test for text that is blank, or that contains newlines or `\r\n`. A blank `text` currently writes an empty line, and `takeInbox` may turn that line into an empty task.
   Change: make `appendInbox` do nothing when the text is blank after trimming. Add tests for blank text, text with embedded newlines (stays one line), and `@reopen KEY`.
   Done when the new tests pass and `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-100 `takeInbox` must skip blank lines and must not return a line that is only whitespace (after: IMP-99)
+- [x] IMP-100 `takeInbox` must skip blank lines and must not return a line that is only whitespace (after: IMP-99)
   Evidence: `apps/cli/src/inbox.ts` returns the raw merged text. Old inbox files, or files edited by hand, can hold blank lines. The caller would turn each one into a backlog task with an empty title.
   Change: drop lines that are empty after trimming, and keep the order of the others. Do this where the text is parsed into lines, or in the return of `takeInbox`.
   Done when a test writes an `inbox.md` of `"a\n\n   \nb\n"` and the lines that come out are only `a` and `b`. `pnpm typecheck && pnpm test` passes.
