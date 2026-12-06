@@ -1,11 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { decisionFor } from "@roboto/core";
 import { describe, expect, it, vi } from "vitest";
 import { saveDecision } from "../src/decisions.js";
-import { respond, serve } from "../src/mcp-serve.js";
+import { handlers, respond, serve } from "../src/mcp-serve.js";
 
 // Lets a test make the `status` tool's handler throw something that is not an Error.
 const boom = vi.hoisted(() => ({ active: false, value: undefined as unknown }));
@@ -102,6 +102,30 @@ describe("roboto mcp serve", () => {
     expect(text(r[1])).toContain("1 open");
     expect(text(r[1])).toContain("T1 First task");
     expect(text(r[1])).toContain("d1");
+  });
+
+  const tasksCall = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "tasks", arguments: {} } };
+  type ToolReply = { error?: unknown; result: { isError?: boolean; content: { text: string }[] } };
+
+  it("tasks replies isError, not -32603, when roboto.toml is damaged", () => {
+    // serve checks the config once at start, so call the handlers directly after damaging it.
+    const dir = setup(true);
+    const tools = handlers({ dir, now: () => NOW, who: "x" });
+    writeFileSync(join(dir, "roboto.toml"), "backlog = [[[ not toml\n");
+    const r = respond(tools, tasksCall) as ToolReply;
+    expect(r.error).toBeUndefined();
+    expect(r.result.isError).toBe(true);
+    expect(r.result.content[0]!.text).toContain("roboto.toml is not valid TOML");
+  });
+
+  it("tasks replies isError, not -32603, when roboto.toml is missing", () => {
+    const dir = setup(true);
+    const tools = handlers({ dir, now: () => NOW, who: "x" });
+    rmSync(join(dir, "roboto.toml"));
+    const r = respond(tools, tasksCall) as ToolReply;
+    expect(r.error).toBeUndefined();
+    expect(r.result.isError).toBe(true);
+    expect(r.result.content[0]!.text).toContain("roboto.toml");
   });
 
   it("ask writes to the inbox", async () => {
