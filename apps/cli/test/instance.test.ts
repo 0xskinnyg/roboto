@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DemoAgent } from "../src/demo-agent.js";
 import { acquireLock, instanceView, readInstances, registerInstance } from "../src/instance.js";
@@ -23,6 +23,33 @@ function repo() {
   git(dir, "commit", "-q", "-m", "chore: start");
   return dir;
 }
+
+describe("atomic writes", () => {
+  it("beat leaves no temp files and the lock always parses", () => {
+    const dir = repo();
+    const a = acquireLock(dir, NOW, 100, () => true);
+    for (let i = 1; i <= 5; i++) {
+      a.beat(new Date(NOW.getTime() + i * 1000));
+      expect(readdirSync(dirname(lockFile(dir)))).toContain("instance.lock");
+      expect(readdirSync(dirname(lockFile(dir))).filter((n) => n.includes(".tmp"))).toEqual([]);
+      const info = JSON.parse(readFileSync(lockFile(dir), "utf8"));
+      expect(info.pid).toBe(100);
+      expect(info.heartbeatAt).toBe(new Date(NOW.getTime() + i * 1000).toISOString());
+    }
+    a.release();
+  });
+  it("registerInstance leaves only the entry file, and it parses", () => {
+    const home = mkdtempSync(join(tmpdir(), "roboto-home-"));
+    const path = mkdtempSync(join(tmpdir(), "roboto-ws-"));
+    for (let i = 0; i < 5; i++) {
+      expect(registerInstance(home, { path, pid: 100 + i, started: NOW.toISOString(), heartbeat: NOW.toISOString() })).toBe(true);
+      const names = readdirSync(join(home, "instances"));
+      expect(names).toHaveLength(1);
+      expect(names[0]).toMatch(/\.json$/);
+      expect(JSON.parse(readFileSync(join(home, "instances", names[0]!), "utf8")).pid).toBe(100 + i);
+    }
+  });
+});
 
 describe("the workspace lock", () => {
   it("is taken, refused to a second instance, and released", () => {
