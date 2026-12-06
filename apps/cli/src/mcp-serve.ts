@@ -78,8 +78,12 @@ const idOf = (msg: unknown): string | number | null => {
 
 /** One JSON-RPC message in, the reply out (undefined for notifications). */
 export function respond(tools: Tool[], msg: Json): Json | undefined {
-  const id = msg.id as string | number | undefined;
-  if (id === undefined || id === null) return undefined;
+  const raw = msg.id;
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "string" && typeof raw !== "number") {
+    return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request: id must be a string or a number" } };
+  }
+  const id: string | number = raw;
   const ok = (result: unknown): Json => ({ jsonrpc: "2.0", id, result });
   const fail = (code: number, message: string): Json => ({ jsonrpc: "2.0", id, error: { code, message } });
   switch (msg.method) {
