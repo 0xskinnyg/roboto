@@ -104,19 +104,28 @@ describe("roboto mcp serve", () => {
     expect(text(r[1])).toContain("d1");
   });
 
-  it("tasks replies isError, not -32603, when roboto.toml is damaged or missing", () => {
+  const tasksCall = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "tasks", arguments: {} } };
+  type ToolReply = { error?: unknown; result: { isError?: boolean; content: { text: string }[] } };
+
+  it("tasks replies isError, not -32603, when roboto.toml is damaged", () => {
     // serve checks the config once at start, so call the handlers directly after damaging it.
     const dir = setup(true);
     const tools = handlers({ dir, now: () => NOW, who: "x" });
-    const tasks = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "tasks", arguments: {} } };
     writeFileSync(join(dir, "roboto.toml"), "backlog = [[[ not toml\n");
-    const a = respond(tools, tasks) as { result: { isError: boolean; content: { text: string }[] } };
-    expect(a.result.isError).toBe(true);
-    expect(a.result.content[0]!.text.length).toBeGreaterThan(0);
+    const r = respond(tools, tasksCall) as ToolReply;
+    expect(r.error).toBeUndefined();
+    expect(r.result.isError).toBe(true);
+    expect(r.result.content[0]!.text).toContain("roboto.toml is not valid TOML");
+  });
+
+  it("tasks replies isError, not -32603, when roboto.toml is missing", () => {
+    const dir = setup(true);
+    const tools = handlers({ dir, now: () => NOW, who: "x" });
     rmSync(join(dir, "roboto.toml"));
-    const b = respond(tools, tasks) as { result: { isError?: boolean } };
-    // A missing roboto.toml means defaults, which is fine; it must still not be an internal error.
-    expect((b as { error?: unknown }).error).toBeUndefined();
+    const r = respond(tools, tasksCall) as ToolReply;
+    expect(r.error).toBeUndefined();
+    expect(r.result.isError).toBe(true);
+    expect(r.result.content[0]!.text).toContain("roboto.toml");
   });
 
   it("ask writes to the inbox", async () => {
