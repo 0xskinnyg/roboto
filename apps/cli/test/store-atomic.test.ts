@@ -6,7 +6,7 @@ import { decisionFor } from "@roboto/core";
 import { answerDecision, readDecision, saveDecision } from "../src/decisions.js";
 import { setConfig } from "../src/config-cmd.js";
 import { loadConfig } from "../src/commands.js";
-import { writeFileAtomic } from "../src/store.js";
+import { FileStore, writeFileAtomic } from "../src/store.js";
 
 const temp = () => mkdtempSync(join(tmpdir(), "roboto-atomic-"));
 
@@ -51,6 +51,21 @@ describe("atomic writes at the call sites", () => {
     for (const sub of [dir, join(dir, ".roboto"), join(dir, ".roboto", "decisions")]) {
       if (existsSync(sub)) expect(noTmp(sub)).toEqual([]);
     }
+  });
+
+  it("saveLastPlan and saveLastPlanError round-trip, overwrite and leave no temp file", () => {
+    const dir = temp();
+    const store = new FileStore(dir);
+    store.saveLastPlan({ head: "abc", done: false, at: "2026-11-28T12:00:00Z" });
+    store.saveLastPlan({ head: "def", done: true });
+    expect(store.lastPlan()).toEqual({ head: "def", done: true });
+    store.saveLastPlanError("first refusal");
+    store.saveLastPlanError("second refusal\nline two");
+    expect(store.lastPlanError()).toBe("second refusal\nline two");
+    expect(readdirSync(store.dir).sort()).toEqual(["last-plan-error.txt", "last-plan.json"]);
+    store.saveLastPlanError(null);
+    expect(store.lastPlanError()).toBeNull();
+    expect(noTmp(store.dir)).toEqual([]);
   });
 
   it("config set leaves no .tmp file and the reader sees the new value", () => {
