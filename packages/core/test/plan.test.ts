@@ -159,6 +159,34 @@ describe("parsePlan", () => {
   });
 });
 
+describe("parsePlan with CRLF line endings", () => {
+  const crlf = (s: string) => s.replace(/\n/g, "\r\n");
+  const noCr = (v: unknown) => expect(JSON.stringify(v)).not.toMatch(/\\r|\r/);
+  const waiting = parseBacklog("- [!] H1 Stuck\n");
+  it("reads a GOAL plan with an indented body and (after: ...) the same as LF", () => {
+    const lf = parsePlan(GOOD, []);
+    const p = parsePlan(crlf(GOOD), []);
+    expect(p).toEqual(lf);
+    if (!p.ok || p.done) throw new Error("expected a plan");
+    noCr(p);
+    expect(p.tasks[1]!.deps).toEqual(["P1"]);
+  });
+  it("reads DONE with a reason the same as LF", () => {
+    const text = "DONE: a\nb\n";
+    const p = parsePlan(crlf(text), []);
+    expect(p).toEqual(parsePlan(text, []));
+    expect(p).toMatchObject({ ok: true, done: true, why: "a b" });
+    noCr(p);
+  });
+  it("reads a DROP header followed by a GOAL plan the same as LF", () => {
+    const text = `DROP: H1 - wrong spec\n${GOOD}\n`;
+    const p = parsePlan(crlf(text), waiting);
+    expect(p).toEqual(parsePlan(text, waiting));
+    expect(p).toMatchObject({ ok: true, done: false, drops: [{ key: "H1", why: "wrong spec" }] });
+    noCr(p);
+  });
+});
+
 describe("renderPlan", () => {
   const plan = parsePlan(GOOD, []);
   if (!plan.ok || plan.done) throw new Error("fixture");
