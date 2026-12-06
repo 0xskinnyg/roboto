@@ -2,7 +2,19 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync
 import { saveSecret } from "../src/secrets.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const written: string[] = [];
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    writeFileSync: ((...args: Parameters<typeof actual.writeFileSync>) => {
+      written.push(String(args[0]));
+      return actual.writeFileSync(...args);
+    }) as typeof actual.writeFileSync,
+  };
+});
 import { decisionFor } from "@roboto/core";
 import { answerDecision, readDecision, saveDecision } from "../src/decisions.js";
 import { setConfig } from "../src/config-cmd.js";
@@ -31,6 +43,21 @@ describe("writeFileAtomic", () => {
     const dir = temp();
     writeFileAtomic(join(dir, "a.md"), "x");
     expect(readFileSync(join(dir, "a.md"), "utf8")).toBe("x");
+  });
+
+  it("two writes to the same file in one tick use different temp files and leave one complete write", () => {
+    const dir = temp();
+    const file = join(dir, "backlog.md");
+    const a = "a".repeat(100_000);
+    const b = "b".repeat(50_000);
+    written.length = 0;
+    writeFileAtomic(file, a);
+    writeFileAtomic(file, b);
+    const tmps = written.filter((p) => p.startsWith(file) && p.endsWith(".tmp"));
+    expect(tmps).toHaveLength(2);
+    expect(new Set(tmps).size).toBe(2);
+    expect([a, b]).toContain(readFileSync(file, "utf8"));
+    expect(readdirSync(dir)).toEqual(["backlog.md"]);
   });
 
   it("throws and keeps the old content when the write fails", () => {
