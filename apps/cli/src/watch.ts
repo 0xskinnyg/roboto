@@ -10,20 +10,35 @@ import { emptyState, reduce, renderFrame, type WatchInput, type WatchState } fro
 type Line = StepEvent | Activity;
 
 /** Reads what a file gained since last time, one complete line at a time. */
+/** The longest unfinished line kept between polls. A longer one is dropped. */
+export const MAX_PARTIAL = 1024 * 1024;
+
 export class Tail {
   private offset = 0;
+  private ino: number | undefined;
+  /** True while we are inside an oversized line that was dropped, until its newline. */
+  private skipping = false;
   private partial: Buffer = Buffer.alloc(0);
   constructor(private readonly file: string) {}
 
   /** Skips what is already there. */
   seekToEnd(): void {
-    this.offset = existsSync(this.file) ? statSync(this.file).size : 0;
+    if (!existsSync(this.file)) {
+      this.offset = 0;
+      return;
+    }
+    const st = statSync(this.file);
+    this.offset = st.size;
+    this.ino = st.ino;
   }
 
   /** The last `bytes` of the file as lines, and moves to the end. The first line may be cut, so it is dropped when we did not start at 0. */
   tail(bytes: number): string[] {
     if (!existsSync(this.file)) return [];
-    const size = statSync(this.file).size;
+    const st = statSync(this.file);
+    const size = st.size;
+    this.ino = st.ino;
+    this.skipping = false;
     const start = Math.max(0, size - bytes);
     // Read one byte before the window, to tell whether it starts exactly at a line start.
     const raw = this.readRange(start > 0 ? start - 1 : 0, size);
@@ -35,14 +50,17 @@ export class Tail {
     return lines.filter((l) => l.trim());
   }
 
-  /** New complete lines. A file that shrank started over. */
+  /** New complete lines. A file that shrank or was replaced (new inode) started over. */
   poll(): string[] {
     if (!existsSync(this.file)) return [];
-    const size = statSync(this.file).size;
-    if (size < this.offset) {
+    const st = statSync(this.file);
+    const size = st.size;
+    if (size < this.offset || (this.ino !== undefined && st.ino !== this.ino)) {
       this.offset = 0;
       this.partial = Buffer.alloc(0);
+      this.skipping = false;
     }
+    this.ino = st.ino;
     if (size === this.offset) return [];
     const buf = this.readRange(this.offset, size);
     this.offset += buf.length;
@@ -53,11 +71,25 @@ export class Tail {
   private split(buf: Buffer): string[] {
     const lines: string[] = [];
     let from = 0;
+    if (this.skipping) {
+      const nl = buf.indexOf(0x0a);
+      if (nl === -1) {
+        this.partial = Buffer.alloc(0);
+        return lines;
+      }
+      from = nl + 1;
+      this.skipping = false;
+    }
     for (let i = buf.indexOf(0x0a, from); i !== -1; i = buf.indexOf(0x0a, from)) {
       lines.push(buf.subarray(from, i).toString("utf8"));
       from = i + 1;
     }
-    this.partial = Buffer.from(buf.subarray(from));
+    if (buf.length - from > MAX_PARTIAL) {
+      this.partial = Buffer.alloc(0);
+      this.skipping = true;
+    } else {
+      this.partial = Buffer.from(buf.subarray(from));
+    }
     return lines;
   }
 
