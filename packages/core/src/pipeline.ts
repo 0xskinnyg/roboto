@@ -241,12 +241,34 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
 
   // 2. Dispatch: which task?
   log("dispatching");
-  const d = await step("dispatcher", dispatchPrompt(backlogText, candidates, cfg.checks), cfg.cwd ?? ".");
-  if (d.blocked) return stop("budget_day", "");
-  const dFail = failed(d.result, "dispatcher");
-  if (dFail) return dFail;
-  const dispatch = parseDispatch(d.result.text ?? "");
-  if (!dispatch) return stop("sdk_error", "The dispatcher did not answer with a TASK line.");
+  // A reply with no usable TASK line gets one more try, with the error named. The retry goes through the same step(), so the budget still applies.
+  const dispatchBase = dispatchPrompt(backlogText, candidates, cfg.checks);
+  const dispatchErrors: string[] = [];
+  let d!: Extract<Awaited<ReturnType<typeof step>>, { blocked: false }>;
+  let dispatch!: NonNullable<ReturnType<typeof parseDispatch>>;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const prompt = dispatchErrors.length
+      ? `${dispatchBase}\n\nYour previous answer was rejected: ${dispatchErrors[0]}\nAnswer again, with the TASK line first, naming one of the ready tasks (${candidates.map((t) => t.key).join(", ")}), or TASK: none, or TASK: human.`
+      : dispatchBase;
+    const r = await step("dispatcher", prompt, cfg.cwd ?? ".");
+    if (r.blocked) return stop("budget_day", "");
+    const dFail = failed(r.result, "dispatcher");
+    if (dFail) return dFail;
+    const parsed = parseDispatch(r.result.text ?? "");
+    const error = !parsed
+      ? "The dispatcher did not answer with a TASK line."
+      : parsed.kind === "task" && !findTask(candidates, parsed.key)
+        ? `The dispatcher chose ${parsed.key}, which is not one of the ready tasks (${candidates.map((t) => t.key).join(", ")}).`
+        : null;
+    if (!error) {
+      d = r;
+      dispatch = parsed!;
+      break;
+    }
+    dispatchErrors.push(error);
+    if (attempt === 2) return stop("sdk_error", `Attempt 1: ${dispatchErrors[0]} Attempt 2: ${dispatchErrors[1]}`);
+    log(`the dispatcher's answer was not usable (${error}); asking once more`);
+  }
   if (dispatch.kind === "none") return { kind: "idle", reason: `the dispatcher found nothing to do: ${dispatch.why}`.trim() };
   if (dispatch.kind === "human") {
     // The dispatcher can start nothing and wants a person. Before waiting, let the planner settle what it can: rewrite what was
@@ -259,7 +281,7 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
     return stop("human", dispatch.question);
   }
   const task = findTask(candidates, dispatch.key);
-  if (!task) return stop("sdk_error", `The dispatcher chose ${dispatch.key}, which is not one of the ready tasks (${candidates.map((t) => t.key).join(", ")}).`);
+  if (!task) return stop("sdk_error", `The dispatcher chose ${dispatch.key}, which is not one of the ready tasks.`);
   const plan = d.result.text ?? "";
   log(`task ${task.key}: ${task.title}`);
 
