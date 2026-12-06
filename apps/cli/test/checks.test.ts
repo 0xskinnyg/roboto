@@ -37,6 +37,15 @@ describe("ShellChecks", () => {
     expect(r.ok).toBe(false);
     expect(r.output).toContain("timed out");
   });
+  it("keeps the start and the end of a long output, and says how much was cut", async () => {
+    const r = await new ShellChecks(60_000, 200).run(dir(), ["i=0; while [ $i -lt 500 ]; do echo line-$i; i=$((i+1)); done; echo FAILED-MARKER; exit 1"]);
+    expect(r.ok).toBe(false);
+    expect(r.output).toContain("line-0");
+    expect(r.output).toContain("FAILED-MARKER");
+    expect(r.output).toMatch(/\(output cut: \d+ bytes dropped\)/);
+    expect(r.output).not.toContain("line-250");
+    expect(r.output.length).toBeLessThan(500);
+  });
   it("a command that cannot start is a failure, not a crash", async () => {
     const r = await new ShellChecks().run("/nonexistent-folder-for-roboto", ["echo hi"]);
     expect(r.ok).toBe(false);
