@@ -416,7 +416,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Change: make the `end` scan skip blank lines that are followed by more indented body lines. It must not swallow trailing blank lines before the next task or heading.
   Test in `packages/core/test/backlog.test.ts`: an `ASK-1` task whose body has a paragraph, a blank line, then another indented paragraph. After inserting `ASK-2`, `parseBacklog` gives `ASK-1` the full two-paragraph body and `ASK-2` its own body. Also test that a blank line before the next heading or task still ends the scan.
   Done when `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-61 `setStatus` must keep CRLF line endings and replace an older `Roboto:` note
+- [x] IMP-61 `setStatus` must keep CRLF line endings and replace an older `Roboto:` note
   Evidence: `packages/core/src/backlog.ts` `setStatus`. It splits on `\n` and joins with `\n`. In a CRLF backlog it inserts the note line with no `\r`, so the file ends up with mixed endings. It also adds a new `  Roboto: ...` line every time a task is re-marked, so a task that was blocked and then retried collects stale notes.
   Change: when the task line ends in `\r`, give the note line `\r` too. When the task already has an indented `Roboto:` line directly under it, replace that line instead of adding another.
   Test in `packages/core/test/backlog.test.ts`:
