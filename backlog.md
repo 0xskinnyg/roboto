@@ -552,7 +552,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Change `runs()` to keep only objects with a string `at`, a string `taskKey`, a boolean `merged` and a `kind` of `idle`, `merged` or `stopped`. Count the skipped lines in a `skippedRunLines` field, as `ledger()` does.
   Test in `apps/cli/test/runs-damaged.test.ts`: a `runs.jsonl` with a valid line, `{}`, `{"kind":5}` and `[]` returns only the valid line.
   Done when `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-97 Sweep stale `writeFileAtomic` temp files in `.roboto/` and its subfolders when a run starts (after: IMP-96)
+- [x] IMP-97 Sweep stale `writeFileAtomic` temp files in `.roboto/` and its subfolders when a run starts (after: IMP-96)
   Evidence: `sweepTmp` in `apps/cli/src/store.ts` is called only from `apps/cli/src/instance.ts`, for the instances folder. IMP-88 says leftover temp files must not pile up. A crash during a write to `backlog.md`, `.roboto/decisions`, `.roboto/notes` or `last-plan.json` leaves a `*.<pid>.<n>.tmp` file that nothing ever removes.
   At the start of `run` in `apps/cli/src/run.ts`, call `sweepTmp` on the project directory, `.roboto`, `.roboto/decisions` and `.roboto/notes`. Only the default age limit applies, so a live writer is safe.
   Test: put an old `x.json.1.0.tmp` (mtime older than the age limit) and a fresh one in each folder. After a fake `run --once` the old ones are gone and the fresh ones stay.
