@@ -664,4 +664,20 @@ describe("never idle behind a task that waits for a person", () => {
     expect(prompts[1]).toContain("T1");
     expect(prompts[2]).not.toContain("Your last answer was refused");
   });
+
+  it("an answer with no GOAL line stops with bad_plan, the next planner prompt carries the reason, and a good plan clears it", async () => {
+    let err: string | null = null;
+    const plans = { last: () => null, save: () => {}, lastError: () => err, saveError: (m: string | null) => void (err = m) };
+    const w = plannerWorld({ planner: [{ text: "- [ ] IMP-1 y" }, { text: "GOAL: x\n- [ ] IMP-1 y" }] }, STUCK, true, { plans });
+    expect(stopped(await runOnce(w.deps)).code).toBe("bad_plan");
+    const first = err as string | null;
+    expect(first).toContain("no GOAL line");
+    await runOnce(w.deps);
+    const prompts = w.agent.of("planner").map((r) => r.prompt);
+    expect(prompts[0]).not.toContain("Your last answer was refused");
+    expect(prompts[1]).toContain("Your last answer was refused:");
+    expect(prompts[1]).toContain(first as string);
+    expect(err).toBeNull();
+    expect(parseBacklog(w.backlog.text).some((x) => x.key === "IMP-1")).toBe(true);
+  });
 });
