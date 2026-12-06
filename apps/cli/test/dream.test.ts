@@ -83,6 +83,23 @@ describe("the dream worker", () => {
   });
 });
 
+describe("readDreamState counter", () => {
+  const withRaw = (raw: string) => {
+    const dir = proj();
+    mkdirSync(join(dir, ".roboto"), { recursive: true });
+    writeFileSync(join(dir, ".roboto", "dream.json"), raw);
+    return dir;
+  };
+  for (const raw of ["-3", '"abc"', "1e999", "2.5", "null"]) {
+    it(`uses 0 for mergesSince ${raw}`, () => {
+      expect(readDreamState(withRaw(`{"mergesSince":${raw},"lastAt":null}`)).mergesSince).toBe(0);
+    });
+  }
+  it("keeps a valid integer", () => {
+    expect(readDreamState(withRaw('{"mergesSince":4,"lastAt":null}')).mergesSince).toBe(4);
+  });
+});
+
 describe("pruneNotes", () => {
   it("keeps the newest notes", () => {
     const dir = proj();
