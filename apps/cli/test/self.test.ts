@@ -90,6 +90,22 @@ describe("promote", () => {
     expect(readFileSync(entryOf(r), "utf8")).toBe("// old\n");
     expect(existsSync(r + ".prev")).toBe(false);
   });
+  it("still reports success, and says so, when only the promoted.json note cannot be written", () => {
+    const d = dev(), r = oldRunner();
+    const said: string[] = [];
+    // A directory named promoted.json in the new build makes the note's write fail after the swap.
+    const sh: Sh = (cmd, args, cwd) => {
+      if (args.includes("status")) mkdirSync(join(r + ".next", "promoted.json"));
+      return shOk()(cmd, args, cwd);
+    };
+    const res = promote({ dev: d, runner: r, sh, now: NOW, log: (s) => said.push(s) });
+    expect(res).toEqual({ ok: true, version: "0.0.9" });
+    expect(said.some((s) => s.includes("could not write promoted.json"))).toBe(true);
+    expect(readFileSync(entryOf(r), "utf8")).toBe("// new\n");
+    expect(readFileSync(entryOf(r + ".prev"), "utf8")).toBe("// old\n");
+    expect(existsSync(r + ".next")).toBe(false);
+    expect(readdirSync(r).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
   it("works for the first runner, when there is no old one", () => {
     const d = dev();
     const r = join(tmp(), "runner");
