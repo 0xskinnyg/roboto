@@ -41,6 +41,26 @@ describe("executeStep", () => {
     expect(stopCodeFor(result.outcome)).toBe("sdk_error");
   });
 
+  it.each([
+    ["undefined", undefined],
+    ["a string", "boom"],
+    ["an object", { code: 42 }],
+    ["an object with no prototype", Object.create(null)],
+    ["an empty string", ""],
+  ])("reports a runner that throws %s as a failed step", async (_name, thrown) => {
+    const runner = {
+      // eslint-disable-next-line require-yield
+      async *run(): AsyncGenerator<never, never> {
+        throw thrown;
+      },
+    };
+    const events: StepEvent[] = [];
+    const result = await executeStep(req(), { runner, emit: (e) => void events.push(e), now: () => new Date("2026-11-27T12:00:00Z"), newId: () => "step_1" });
+    expect(result.outcome).toBe("error_during_execution");
+    expect(result.errors[0]).toBeTruthy();
+    expect(events.at(-1)).toMatchObject({ type: "step.finished", result: { outcome: "error_during_execution" } });
+  });
+
   it("stops when aborted", async () => {
     const ctl = new AbortController();
     ctl.abort();
