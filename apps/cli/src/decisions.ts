@@ -22,11 +22,22 @@ export function saveDecision(dir: string, d: StoredDecision): void {
   writeFileSync(fileOf(dir, d.id), JSON.stringify(d, null, 2) + "\n");
 }
 
-/** True only for an object with a string `id` and an `options` array; anything else is a damaged file. */
-export function isDecisionShape(v: unknown): v is StoredDecision {
-  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+/** Why a parsed value is not a decision, or undefined when it is one. The one place that defines the shape. */
+function shapeProblem(v: unknown): string | undefined {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return "not a JSON object";
   const r = v as Record<string, unknown>;
-  return typeof r.id === "string" && Array.isArray(r.options);
+  const missing = ["id", "status", "createdAt"].find((k) => typeof r[k] !== "string");
+  if (missing) return `missing field ${missing}`;
+  if (!Array.isArray(r.options)) return "missing field options";
+  if (!r.options.every((o) => typeof o === "object" && o !== null && typeof (o as Record<string, unknown>).key === "string")) {
+    return "options must be objects with a key";
+  }
+  return undefined;
+}
+
+/** True only for an object with string `id`, `status` and `createdAt`, and `options` that are objects with a `key`; anything else is a damaged file. */
+export function isDecisionShape(v: unknown): v is StoredDecision {
+  return shapeProblem(v) === undefined;
 }
 
 export function readDecision(dir: string, id: string): StoredDecision | undefined {
@@ -71,12 +82,8 @@ export function damagedDecisions(dir: string): { file: string; reason: string }[
   for (const f of readdirSync(d).filter((n) => n.endsWith(".json")).sort()) {
     try {
       const v: unknown = JSON.parse(readFileSync(join(d, f), "utf8"));
-      if (typeof v !== "object" || v === null || Array.isArray(v)) {
-        bad.push({ file: f, reason: "not a JSON object" });
-        continue;
-      }
-      const missing = ["id", "status", "createdAt"].find((k) => typeof (v as Record<string, unknown>)[k] !== "string");
-      if (missing) bad.push({ file: f, reason: `missing field ${missing}` });
+      const reason = shapeProblem(v);
+      if (reason) bad.push({ file: f, reason });
     } catch (e) {
       bad.push({ file: f, reason: (e as Error).message });
     }
