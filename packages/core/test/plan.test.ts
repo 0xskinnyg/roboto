@@ -39,6 +39,24 @@ describe("parsePlan", () => {
     expect(parsePlan("GOAL:\n- [ ] P1 Do it", [])).toMatchObject({ ok: false, error: expect.stringContaining("empty") });
     expect(parsePlan("", []).ok).toBe(false);
   });
+  it("accepts a GOAL label wrapped in bold or backticks, and a valid task after it", () => {
+    for (const label of ["**GOAL:**", "**GOAL**:", "__GOAL:__", "`GOAL:`", "`GOAL`:"]) {
+      expect(parsePlan(`${label} x\n- [ ] P1 Do it\n  Details.`, [])).toMatchObject({ ok: true, done: false, goal: "x", tasks: [{ key: "P1" }] });
+    }
+  });
+  it("accepts a DONE label wrapped in bold or backticks", () => {
+    expect(parsePlan("**DONE:** why", [])).toEqual({ ok: true, done: true, why: "why", drops: [] });
+    expect(parsePlan("`DONE:` why", [])).toEqual({ ok: true, done: true, why: "why", drops: [] });
+  });
+  it("a DROP label wrapped in bold still needs a [!] task", () => {
+    expect(parsePlan("**DROP:** H1 - gone\n**DONE:** x", parseBacklog("- [!] H1 Stuck\n"))).toMatchObject({ ok: true, done: true, drops: [{ key: "H1", why: "gone" }] });
+    expect(parsePlan("**DROP:** P9 - gone\n**DONE:** x", parseBacklog("- [ ] P9 Open\n"))).toMatchObject({ ok: false, error: expect.stringContaining("not a task waiting for a person") });
+  });
+  it("leaves bold text inside a task description unchanged", () => {
+    const p = parsePlan("GOAL: x\n- [ ] P1 Do it\n  Use **GOAL:** and `DONE:` as words.\n  **DONE:** stays.", []);
+    if (!p.ok || p.done) throw new Error("expected a plan");
+    expect(p.tasks[0]!.body).toBe("Use **GOAL:** and `DONE:` as words.\n**DONE:** stays.");
+  });
   it("keeps the first maxTasks tasks of an oversized plan and drops the rest", () => {
     const many = "GOAL: g\n" + Array.from({ length: 10 }, (_, i) => `- [ ] P${i + 1} Task ${i}`).join("\n");
     const p = parsePlan(many, []);

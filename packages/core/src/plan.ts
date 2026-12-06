@@ -20,6 +20,13 @@ export type Plan =
 
 const DROP_LINE = /^[ \t]*DROP:[ \t]*([A-Za-z][\w.-]{0,15})[ \t]*(?:[-\u2013\u2014:][ \t]*)?(.*)$/gim;
 
+const LABEL_MARKUP = /^(\*\*|__|`)(GOAL|DONE|DROP)(?::\1|\1:)/gim;
+
+/** Removes `**`, `__` or backticks that wrap only a GOAL, DONE or DROP label at the very start of a line (an indented line is a description, so it is left alone): `**GOAL:** x` becomes `GOAL: x`. Nothing else changes. Pure. */
+export function stripLabelMarkup(text: string): string {
+  return text.replace(LABEL_MARKUP, (_m, _wrap: string, label: string) => `${label}:`);
+}
+
 /** The task limit to use: `n` when it is a whole number of at least 1, else `MAX_PLAN_TASKS`. */
 const planLimit = (n: number | undefined): number => (n !== undefined && Number.isInteger(n) && n >= 1 ? n : MAX_PLAN_TASKS);
 
@@ -32,7 +39,7 @@ const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
  * `existing` are the tasks already in the backlog: new keys may not collide with them, and `after` may name them.
  */
 export function parsePlan(answer: string, existing: readonly Task[], maxTasks = MAX_PLAN_TASKS): Plan {
-  const text = answer.replace(/^\s*```[a-z]*\s*$/gim, "");
+  const text = stripLabelMarkup(answer.replace(/^\s*```[a-z]*\s*$/gim, ""));
   // DROP lines settle tasks that wait for a person. Only a [!] task can be dropped: never one that is open, being built or done.
   // Only the header counts: the text before the first GOAL line, or before the first task line when there is no GOAL.
   // A DROP-looking line inside a task description is just text.
