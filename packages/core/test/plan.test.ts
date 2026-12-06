@@ -100,6 +100,15 @@ describe("parsePlan", () => {
     expect(parsePlan("GOAL: g\n- [ ] P1 A (after: S1)", existing("- [x] S1 Old")).ok).toBe(true);
     expect(parsePlan("GOAL: g\n- [ ] P1 A (after: P1)", [])).toMatchObject({ ok: false }); // not itself
   });
+  it("refuses two tasks in one plan with the same key, naming the key", () => {
+    expect(parsePlan("GOAL: g\n- [ ] P1 A\n- [ ] P2 B\n- [ ] P2 C", [])).toEqual({ ok: false, error: "task id P2 is already used" });
+  });
+  it("refuses a task that waits for itself, naming the key", () => {
+    expect(parsePlan("GOAL: g\n- [ ] P1 A\n- [ ] P2 B (after: P2)", [])).toEqual({ ok: false, error: "P2 waits for P2, which is not an earlier task" });
+  });
+  it("refuses a task that waits for a later task in the plan, naming both keys", () => {
+    expect(parsePlan("GOAL: g\n- [ ] P1 A\n- [ ] P2 B (after: P3)\n- [ ] P3 C", [])).toEqual({ ok: false, error: "P2 waits for P3, which is not an earlier task" });
+  });
 });
 
 describe("renderPlan", () => {
