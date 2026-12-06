@@ -535,7 +535,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `apps/cli/src/logs.ts` calls `tail.tail(Number.MAX_SAFE_INTEGER)`, which allocates a buffer the size of the whole event file. On a long-running instance that is slow and can run out of memory, just to print 30 lines.
   Change: read a bounded window from the end, for example 1 MiB. If the window holds fewer than `count` events and the file is larger, read a larger window, up to a fixed limit. Output stays the same as now for small files.
   Proof: a test with an events file bigger than the window checks that `-n 5` prints the last 5 events, in order, with no cut first line. The existing `logs.test.ts` still passes. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-93 `Tail.tail` must not drop a whole line when its window starts exactly at a line start
+- [x] IMP-93 `Tail.tail` must not drop a whole line when its window starts exactly at a line start
   Evidence: `apps/cli/src/watch.ts` `Tail.tail` always runs `lines.shift()` when `start > 0`. If the byte before `start` is `\n`, the first line is complete and is lost. `roboto logs` and `roboto watch` then skip a real event.
   Change: when `start > 0`, read the byte at `start - 1`. Drop the first line only if that byte is not `\n`.
   Proof: add a test in `apps/cli/test/watch.test.ts` or `logs.test.ts`. Use a file of three lines where `tail(bytes)` starts exactly at the second line, and check that it returns lines 2 and 3. Also check a window that starts mid-line, which must still drop the cut line. `pnpm typecheck && pnpm test` pass.
