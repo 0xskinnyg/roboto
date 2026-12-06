@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { applyAnswer, parseBacklog, setStatus, type TaskStatus } from "@roboto/core";
 import type { Decision } from "@roboto/shared";
@@ -20,7 +20,7 @@ const fileOf = (dir: string, id: string) => join(folder(dir), `${id}.json`);
 
 export function saveDecision(dir: string, d: StoredDecision): void {
   mkdirSync(folder(dir), { recursive: true });
-  writeFileSync(fileOf(dir, d.id), JSON.stringify(d, null, 2) + "\n");
+  writeFileAtomic(fileOf(dir, d.id), JSON.stringify(d, null, 2) + "\n");
 }
 
 /** Why a parsed value is not a decision, or undefined when it is one. The one place that defines the shape. */
@@ -126,8 +126,7 @@ export function answerDecision(dir: string, id: string, input: string, who: stri
   }
   const { option, text } = picked;
   if (option.action === "show_scope_patch") {
-    writeFileSync(
-      join(folder(dir), `${id}.patch`),
+    writeFileAtomic(      join(folder(dir), `${id}.patch`),
       `# Roboto never edits protected files. To widen the scope, change the guard in roboto.toml yourself.\n# ${d.question}\n`,
     );
   }

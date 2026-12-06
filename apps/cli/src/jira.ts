@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileAtomic } from "./store.js";
 import { join, resolve } from "node:path";
 import { JiraError, JiraRestClient, parseTasks, syncOnce, type HttpFetch, type JiraClient, type Worker } from "@roboto/backlog-worker";
 import { listOpen } from "./decisions.js";
@@ -47,7 +48,7 @@ export function readJiraConfig(dir: string): JiraConfig | null {
 
 function writeJiraConfig(dir: string, c: JiraConfig): void {
   mkdirSync(join(resolve(dir), STATE_DIR), { recursive: true });
-  writeFileSync(jiraFile(dir), JSON.stringify(c, null, 2) + "\n");
+  writeFileAtomic(jiraFile(dir), JSON.stringify(c, null, 2) + "\n");
 }
 
 /** Jira Cloud pushes changes only to a public web address (webhooks), which a laptop does not have, and has no socket to listen on. So Roboto asks, once a minute: one search call. */

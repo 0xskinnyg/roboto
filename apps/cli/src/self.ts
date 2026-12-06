@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { git } from "./git.js";
 import { UserError } from "./commands.js";
+import { writeFileAtomic } from "./store.js";
 
 /** Roboto's own place for what belongs to the installation, not to a project. */
 export function robotoHome(env: NodeJS.ProcessEnv = process.env): string {
@@ -33,9 +34,7 @@ export function readSelf(home: string): SelfConfig | null {
 
 export function writeSelf(home: string, c: SelfConfig): void {
   mkdirSync(home, { recursive: true });
-  const tmp = `${file(home)}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(c, null, 2) + "\n");
-  renameSync(tmp, file(home));
+  writeFileAtomic(file(home), JSON.stringify(c, null, 2) + "\n");
 }
 
 /** The defaults for a first start: next to the other Roboto files, with the origin of the checkout this runs from. */

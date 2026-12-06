@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileAtomic } from "./store.js";
 import { join, resolve } from "node:path";
 import { ConfigError, parseConfig } from "@roboto/shared";
 import { CONFIG_FILE, LOCAL_FILE, STATE_DIR, UserError, loadConfig, type Out } from "./commands.js";
@@ -112,7 +113,7 @@ export function setConfig(dir: string, key: string, value: string, now: Date, ou
     if (e instanceof ConfigError) throw new UserError(`not saved: ${e.message}`);
     throw e;
   }
-  writeFileSync(file, next);
+  writeFileAtomic(file, next);
   mkdirSync(join(root, STATE_DIR), { recursive: true });
   writeFileSync(join(root, STATE_DIR, WAKE_FILE), `${now.toISOString()}\n`);
   const v = instanceView(root, now, alive);
