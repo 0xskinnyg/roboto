@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -8,7 +8,7 @@ import { DemoAgent } from "../src/demo-agent.js";
 import { acquireLock } from "../src/instance.js";
 import { runCommand } from "../src/run.js";
 import { color } from "../src/spiders.js";
-import { ENTER, LEAVE, Tail, watchCommand } from "../src/watch.js";
+import { ENTER, LEAVE, MAX_PARTIAL, Tail, watchCommand } from "../src/watch.js";
 import { run, type Env } from "../src/main.js";
 import { spiderScene, type Tag } from "../src/spider-art.js";
 import { clipVisible, describeTool, emptyState, reduce, renderFrame, spiderPicture, type FrameView, type Mood, type WatchState } from "../src/watch-view.js";
@@ -250,6 +250,41 @@ describe("tailing a file", () => {
     expect(t.poll()).toEqual(["new"]);
     writeFileSync(f, "fresh\n");
     expect(t.poll()).toEqual(["fresh"]);
+  });
+  it.each([["equal size", "new1\nnew2\n"], ["bigger", "new1\nnew2\nnew3\nnew4\n"]])("notices a replaced file of %s", (_n, body) => {
+    const f = file();
+    writeFileSync(f, "old1\nold2\n");
+    const t = new Tail(f);
+    expect(t.poll()).toEqual(["old1", "old2"]);
+    writeFileSync(f + ".new", body);
+    renameSync(f + ".new", f);
+    expect(t.poll()).toEqual(body.trim().split("\n"));
+  });
+  it("drops a line longer than the cap, never keeps more than the cap, and reads the next line", () => {
+    const f = file();
+    const t = new Tail(f);
+    const partialSize = () => (t as unknown as { partial: Buffer }).partial.length;
+    writeFileSync(f, "");
+    const chunk = "x".repeat(512 * 1024);
+    for (let i = 0; i < 4; i++) {
+      appendFileSync(f, chunk);
+      expect(t.poll()).toEqual([]);
+      expect(partialSize()).toBeLessThanOrEqual(MAX_PARTIAL);
+    }
+    expect(MAX_PARTIAL).toBeLessThan(2 * 1024 * 1024);
+    appendFileSync(f, "tail of big\nnext\n");
+    expect(t.poll()).toEqual(["next"]);
+    appendFileSync(f, "after\n");
+    expect(t.poll()).toEqual(["after"]);
+  });
+  it("drops a 2 MiB line that arrives in one poll", () => {
+    const f = file();
+    writeFileSync(f, "x".repeat(2 * 1024 * 1024));
+    const t = new Tail(f);
+    expect(t.poll()).toEqual([]);
+    expect((t as unknown as { partial: Buffer }).partial.length).toBeLessThanOrEqual(MAX_PARTIAL);
+    appendFileSync(f, "\nok\n");
+    expect(t.poll()).toEqual(["ok"]);
   });
   it("reads the tail of a big file without its cut first line", () => {
     const f = file();
