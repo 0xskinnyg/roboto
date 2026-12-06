@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   dayKey,
@@ -34,7 +34,7 @@ import { GitCli, changedFiles, headSha } from "./git.js";
 import { maybeDream, noteMerge, withMemory } from "./dream.js";
 import { realRunner } from "./runner.js";
 import { loadAgent, bundledAgentsDir, show } from "./step.js";
-import { FileStore } from "./store.js";
+import { FileStore, writeFileAtomic } from "./store.js";
 
 export { PAUSE_FILE, pause, resume } from "./pause.js";
 import { WAKE_FILE } from "./config-cmd.js";
@@ -131,7 +131,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   const backlog: BacklogPort = {
     path: cfg.backlog,
     read: () => (existsSync(backlogFile) ? readFileSync(backlogFile, "utf8") : ""),
-    write: (t) => writeFileSync(backlogFile, t),
+    write: (t) => writeFileAtomic(backlogFile, t),
   };
   const config: PipelineConfig = {
     baseBranch: cfg.base_branch,
