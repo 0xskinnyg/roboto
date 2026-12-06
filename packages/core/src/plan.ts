@@ -20,11 +20,11 @@ export type Plan =
 
 const DROP_LINE = /^[ \t]*DROP:[ \t]*([A-Za-z][\w.-]{0,15})[ \t]*(?:[-\u2013\u2014:][ \t]*)?(.*)$/gim;
 
-const LABEL_MARKUP = /^(\*\*|__|`)(GOAL|DONE|DROP)(?::\1|\1:)/gim;
+const LABEL_MARKUP = /^(?:#{1,6}[ \t]+|[-*][ \t]+)?(?:(\*\*|__|`)(GOAL|DONE|DROP)(?::\1|\1:)|(GOAL|DONE|DROP):)/gim;
 
-/** Removes `**`, `__` or backticks that wrap only a GOAL, DONE or DROP label at the very start of a line (an indented line is a description, so it is left alone): `**GOAL:** x` becomes `GOAL: x`. Nothing else changes. Pure. */
+/** Removes a leading `#` heading marker (1 to 6) or `-`/`*` list marker, and `**`, `__` or backticks that wrap only the label, before a GOAL, DONE or DROP label at the very start of a line (an indented line is a description, so it is left alone; a task line `- [ ] KEY` never matches): `## **GOAL:** x` becomes `GOAL: x`. Nothing else changes. Pure. */
 export function stripLabelMarkup(text: string): string {
-  return text.replace(LABEL_MARKUP, (_m, _wrap: string, label: string) => `${label}:`);
+  return text.replace(LABEL_MARKUP, (_m, _wrap: string | undefined, wrapped: string | undefined, plain: string | undefined) => `${wrapped ?? plain}:`);
 }
 
 /** The task limit to use: `n` when it is a whole number of at least 1, else `MAX_PLAN_TASKS`. */
