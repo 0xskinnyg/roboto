@@ -452,7 +452,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `acquireLock` in `apps/cli/src/instance.ts`. On EEXIST it reads the lock, sees it stale, and calls `unlinkSync(file)`. If another starter has just cleared the stale file and created its own fresh lock, this unlink removes that fresh lock. Both starters then create the file and both believe they hold it.
   Change: before the unlink, re-read the lock. Unlink only if it still has the same stale pid and `heartbeatAt` that were judged stale. If it changed, loop and treat it as held. A fake `alive` and an injected hook are enough to test it, with no real processes.
   Done when: a test simulates a starter whose lock was replaced between the check and the unlink. It shows that the second `acquireLock` throws the "already running" `UserError` and the fresh lock file is kept. `pnpm typecheck && pnpm test` pass.
-- [ ] IMP-70 `readInstances` and `listInstances` must use one definition of a valid registry entry
+- [x] IMP-70 `readInstances` and `listInstances` must use one definition of a valid registry entry
   Evidence: `apps/cli/src/instance.ts`. `readInstances` does not require a string `started`. `listInstances` does. The global daily budget and `roboto ps` read through different paths, so the same file can count as valid in one and damaged in the other. `listInstances` also deletes it.
   Change: add one `entryProblem(e)` function that returns a reason string or null. Use it in both functions. The `onSkip` reason names the missing field.
   Done when: tests with an entry that has no `started` and one with a non-string `heartbeat` give the same verdict in both functions, and the `onSkip` reason names the field. `pnpm typecheck && pnpm test` pass.
