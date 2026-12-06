@@ -17,6 +17,8 @@ export interface Task {
 }
 
 const LINE = /^- \[( |x|X|!)\] (\S+)(?:\s+(.*?))?(?:\s*\(after:\s*([^)]*)\))?\s*$/;
+/** A body line: indented with at least one space or tab. */
+export const INDENTED = /^[ \t]+\S/;
 const MARK: Record<TaskStatus, string> = { open: " ", done: "x", human: "!" };
 
 export function parseBacklog(text: string): Task[] {
@@ -33,7 +35,7 @@ export function parseBacklog(text: string): Task[] {
         body: "",
       };
       tasks.push(current);
-    } else if (current && /^\s{2,}\S/.test(line)) {
+    } else if (current && INDENTED.test(line)) {
       current.body += (current.body ? "\n" : "") + line.trim();
     } else if (/^\S/.test(line)) {
       current = null; // a heading or any other top-level text ends the task's body
@@ -177,14 +179,14 @@ export function insertAfterPriority(text: string, entries: readonly string[], is
     if (!isPriority(task)) continue;
     let end = i + 1;
     for (;;) {
-      if (end < lines.length && /^\s{2,}\S/.test(lines[end]!)) {
+      if (end < lines.length && INDENTED.test(lines[end]!)) {
         end++;
         continue;
       }
       // A blank run belongs to the body only when more indented body follows it.
       let next = end;
       while (next < lines.length && lines[next]!.trim() === "") next++;
-      if (next > end && next < lines.length && /^\s{2,}\S/.test(lines[next]!)) {
+      if (next > end && next < lines.length && INDENTED.test(lines[next]!)) {
         end = next;
         continue;
       }

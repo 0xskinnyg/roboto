@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BacklogError, describeStuck, duplicateKeys, insertAfterPriority, matchesAny, parseBacklog, ready, setStatus, stuckDeps } from "../src/index.js";
+import { BacklogError, compactBacklog, describeStuck, duplicateKeys, insertAfterPriority, matchesAny, parseBacklog, ready, setStatus, stuckDeps } from "../src/index.js";
 
 const TEXT = `# Backlog
 
@@ -197,5 +197,23 @@ describe("a task line with a key and no title", () => {
 
   it("is seen by insertAfterPriority", () => {
     expect(insertAfterPriority("- [ ] P7\n", ["- [ ] ASK-1 x"])).toBe("- [ ] ASK-1 x\n- [ ] P7\n");
+  });
+});
+
+describe("body indent", () => {
+  it("reads a body indented with one tab or one space", () => {
+    const t = parseBacklog("- [ ] T1 One\n\tTabbed line.\n- [ ] T2 Two\n Spaced line.\n");
+    expect(t[0]!.body).toBe("Tabbed line.");
+    expect(t[1]!.body).toBe("Spaced line.");
+  });
+  it("ends the body at an unindented line", () => {
+    const t = parseBacklog("- [ ] T1 One\n Body.\nProse.\n Not a body.\n");
+    expect(t[0]!.body).toBe("Body.");
+  });
+  it("compactBacklog drops a one-space or one-tab body with its done task", () => {
+    const text = "- [x] D1 Done\n one space\n\tone tab\n- [ ] T1 Open\n" + "x".repeat(200);
+    const out = compactBacklog(text, 100);
+    expect(out).not.toContain("one space");
+    expect(out).not.toContain("one tab");
   });
 });
