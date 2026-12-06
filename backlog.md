@@ -456,3 +456,17 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `apps/cli/src/instance.ts`. `readInstances` does not require a string `started`. `listInstances` does. The global daily budget and `roboto ps` read through different paths, so the same file can count as valid in one and damaged in the other. `listInstances` also deletes it.
   Change: add one `entryProblem(e)` function that returns a reason string or null. Use it in both functions. The `onSkip` reason names the missing field.
   Done when: tests with an entry that has no `started` and one with a non-string `heartbeat` give the same verdict in both functions, and the `onSkip` reason names the field. `pnpm typecheck && pnpm test` pass.
+- [ ] IMP-71 Add one atomic file-write helper and use it for `backlog.md`
+  Evidence: `apps/cli/src/run.ts:134`, `apps/cli/src/backlog-watch.ts:87` and `apps/cli/src/decisions.ts:137` rewrite `backlog.md` with a plain `writeFileSync`. A crash or kill mid-write leaves a truncated backlog. `dream.ts` and `instance.ts` already write to a temp file and rename.
+  Add `writeFileAtomic(file, text)` in `apps/cli/src/store.ts`, or a new small module. It writes `<file>.<pid>.tmp` and then renames it. Use it at those three places.
+  Test: the file content is exact after a write, no `.tmp` file is left behind, and a failed write (target folder missing) keeps the old content.
+  Done when `pnpm typecheck && pnpm test` pass.
+- [ ] IMP-72 Write decision files, `roboto.toml`, `jira.json`, `self.json` and the Discord cursor atomically (after: IMP-71)
+  Evidence: `decisions.ts:22` and `:128`, `config-cmd.ts:115`, `models.ts:56`, `jira.ts:50`, `self.ts` and `control.ts:113` and `:121` use plain `writeFileSync`. The control poll or a running instance can read a half-written decision or config. The reader then treats it as damaged, or it falls back to defaults.
+  Switch them to `writeFileAtomic`.
+  Test: after `answerDecision` and `config set`, no `.tmp` file remains and the readers return the new values. Existing tests stay green.
+  Done when `pnpm typecheck && pnpm test` pass.
+- [ ] IMP-73 README must describe what is built, not the old "M3 daemon" plan
+  Evidence: the README section "The goal: leave it on a VPS" says "The daemon that does the work is milestone M3 ... today the CLI, the config and the rules exist". The same README documents `roboto run`, `up`, `start`, `scripts/roboto.service` and Discord, so the text is stale.
+  Check `SPEC.md` section 14 and `scripts/roboto.service`. Then rewrite that paragraph to say what runs today and how to run it unattended. Link `scripts/roboto.service` and `docs/OWNER_CHECKS.md`. Do not touch `SPEC.md`.
+  Done when the paragraph matches the code and `pnpm typecheck && pnpm test && pnpm build` still pass. If `cli.test.ts` has a README command-table check, it stays green.
