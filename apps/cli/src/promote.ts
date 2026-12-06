@@ -87,13 +87,18 @@ export function promote(o: PromoteOptions): PromoteResult {
     rmSync(prev, { recursive: true, force: true });
     if (existsSync(o.runner)) renameSync(o.runner, prev);
     renameSync(next, o.runner);
-    writeFileAtomic(join(o.runner, "promoted.json"), JSON.stringify({ at: o.now().toISOString(), version: v.out.trim() }) + "\n");
   } catch (e) {
     // Put the old one back if the second rename failed.
     if (!existsSync(o.runner) && existsSync(prev)) renameSync(prev, o.runner);
     return fail("swap", e instanceof Error ? e.message : String(e));
   }
   say(`  … switched to version ${v.out.trim()}`);
+  // The new build is live now. A note that cannot be written must not turn that into a failed swap.
+  try {
+    writeFileAtomic(join(o.runner, "promoted.json"), JSON.stringify({ at: o.now().toISOString(), version: v.out.trim() }) + "\n");
+  } catch (e) {
+    say(`  … could not write promoted.json (the new version is still in place): ${e instanceof Error ? e.message : String(e)}`);
+  }
   if (o.bin && pointCommandAt(o.bin, o.runner)) say(`  … the roboto command now runs this version (${o.bin})`);
   return { ok: true, version: v.out.trim() };
 }
