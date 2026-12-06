@@ -561,7 +561,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `apps/cli/src/inbox.ts:14` appends with a plain `appendFileSync`. If a crash or an outside editor left `inbox.md` without a final newline, the next `roboto ask` or `!ask` line is glued to the old one. The result is one garbled task, or a lost `@reopen`. `appendJsonLine` in `store.ts` already handles this for the JSON files.
   Change: before appending, read only the last byte of the file. If the file is not empty and the byte is not `\n`, write a newline first. Reuse a small shared helper if one fits.
   Done when a new test in `apps/cli/test/` shows the following. Write `inbox.md` as `"a"` with no newline, call `appendInbox(dir, "b")`, then `takeInbox` returns two separate lines `a` and `b`. Appending to a missing or empty inbox still works. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-99 Test that two `appendInbox` calls in a row, including multi-line and blank text, each give exactly one inbox line (after: IMP-98)
+- [x] IMP-99 Test that two `appendInbox` calls in a row, including multi-line and blank text, each give exactly one inbox line (after: IMP-98)
   Evidence: `appendInbox` collapses whitespace but has no test for text that is blank, or that contains newlines or `\r\n`. A blank `text` currently writes an empty line, and `takeInbox` may turn that line into an empty task.
   Change: make `appendInbox` do nothing when the text is blank after trimming. Add tests for blank text, text with embedded newlines (stays one line), and `@reopen KEY`.
   Done when the new tests pass and `pnpm typecheck && pnpm test` passes.
