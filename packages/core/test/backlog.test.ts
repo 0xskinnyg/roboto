@@ -100,6 +100,23 @@ describe("insertAfterPriority", () => {
       "- [ ] ASK-1 First\n  Para one.\n- [ ] ASK-2 Second\n",
     );
   });
+
+  it("keeps CRLF line endings on every inserted line", () => {
+    const text = "- [ ] ASK-1 First\r\n  Body.\r\n- [ ] B1 Later\r\n";
+    const next = insertAfterPriority(text, ["- [ ] ASK-2 Second\n  Own body."]);
+    expect(next).toBe("- [ ] ASK-1 First\r\n  Body.\r\n- [ ] ASK-2 Second\r\n  Own body.\r\n- [ ] B1 Later\r\n");
+    expect(next.replace(/\r\n/g, "")).not.toMatch(/[\r\n]/);
+  });
+
+  it("does not double a \\r already in an entry, and ends a CRLF file with \\r\\n", () => {
+    const next = insertAfterPriority("- [x] D done\r\n", ["- [ ] ASK-1 First\r\n  Body.\r\n"]);
+    expect(next).toBe("- [x] D done\r\n- [ ] ASK-1 First\r\n  Body.\r\n");
+    expect(insertAfterPriority("- [x] D done\r\n- [x] E", ["- [ ] ASK-1 First"])).toBe("- [x] D done\r\n- [x] E\r\n- [ ] ASK-1 First\r\n");
+  });
+
+  it("leaves LF output unchanged", () => {
+    expect(insertAfterPriority("- [x] D done\n", ["- [ ] ASK-1 First\n  Body."])).toBe("- [x] D done\n- [ ] ASK-1 First\n  Body.\n");
+  });
 });
 
 describe("globs", () => {
