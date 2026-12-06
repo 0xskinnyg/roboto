@@ -27,8 +27,8 @@ export class Tail {
     const start = Math.max(0, size - bytes);
     const text = this.readRange(start, size);
     this.offset = size;
-    this.partial = "";
     const lines = text.split("\n");
+    this.partial = lines.pop() ?? "";
     if (start > 0) lines.shift();
     return lines.filter((l) => l.trim());
   }
