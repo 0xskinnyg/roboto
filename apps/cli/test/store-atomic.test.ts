@@ -226,3 +226,36 @@ describe("atomic writes at the call sites", () => {
     expect(noTmp(join(home, "instances"))).toEqual([]);
   });
 });
+
+describe("appending JSON lines", () => {
+  const lines = (file: string) => readFileSync(file, "utf8").split("\n");
+
+  it("events.jsonl and runs.jsonl: a record never glues onto an unfinished last line", () => {
+    const dir = temp();
+    const store = new FileStore(dir);
+    mkdirSync(store.dir, { recursive: true });
+    writeFileSync(join(store.dir, "events.jsonl"), '{"type":"half');
+    writeFileSync(join(store.dir, "runs.jsonl"), '{"at":"half');
+    store.appendActivity({ kind: "wait", text: "w" } as never);
+    store.appendRun({ at: "2026-11-28T10:00:00Z", taskKey: "T", merged: true, kind: "merged" });
+    const ev = lines(join(store.dir, "events.jsonl"));
+    expect(ev).toHaveLength(3);
+    expect(() => JSON.parse(ev[0]!)).toThrow();
+    expect(JSON.parse(ev[1]!).text).toBe("w");
+    const runs = lines(join(store.dir, "runs.jsonl"));
+    expect(runs).toHaveLength(3);
+    expect(JSON.parse(runs[1]!).taskKey).toBe("T");
+  });
+
+  it("a new file and an empty file get no leading blank line", () => {
+    const dir = temp();
+    const store = new FileStore(dir);
+    store.appendRun({ at: "2026-11-28T10:00:00Z", taskKey: "A", merged: false, kind: "idle" });
+    expect(lines(join(store.dir, "runs.jsonl"))).toHaveLength(2);
+    writeFileSync(join(store.dir, "events.jsonl"), "");
+    store.appendActivity({ kind: "wait", text: "w" } as never);
+    const ev = lines(join(store.dir, "events.jsonl"));
+    expect(ev).toHaveLength(2);
+    expect(JSON.parse(ev[0]!).text).toBe("w");
+  });
+});
