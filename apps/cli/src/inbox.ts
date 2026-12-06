@@ -10,9 +10,11 @@ let counter = 0;
 
 /** Adds one line to the inbox: a task for Roboto, or `@reopen KEY`. Several people and processes may append at once. */
 export function appendInbox(dir: string, text: string): void {
+  const line = text.replace(/\s+/g, " ").trim();
+  if (line === "") return;
   const state = join(resolve(dir), STATE_DIR);
   mkdirSync(state, { recursive: true });
-  appendLine(join(state, INBOX), text.replace(/\s+/g, " ").trim());
+  appendLine(join(state, INBOX), line);
 }
 
 /**
