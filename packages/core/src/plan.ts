@@ -30,15 +30,15 @@ export function stripLabelMarkup(text: string): string {
 /** The task limit to use: `n` when it is a whole number of at least 1, else `MAX_PLAN_TASKS`. */
 const planLimit = (n: number | undefined): number => (n !== undefined && Number.isInteger(n) && n >= 1 ? n : MAX_PLAN_TASKS);
 
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+
 /** A task key as the planner may have written it: one trailing `:` and a matching `**`, `__` or backtick wrapper (with a `:` inside it) are removed. `IMP-9:`, `**IMP-9**` and `**IMP-9:**` give `IMP-9`. Anything else is returned as is, so an invalid key stays invalid. Pure. */
-export function cleanKey(word: string): string {
+function cleanKey(word: string): string {
   let k = word.trim().replace(/:$/, "");
   const w = /^(\*\*|__|`)(.+)\1$/.exec(k);
   if (w) k = w[2]!.replace(/:$/, "");
   return k;
 }
-
-const oneLine =(s: string) => s.replace(/\s+/g, " ").trim();
 
 /**
  * Reads the planner's answer (agents/planner.md) and checks it. A plan that breaks a rule is refused whole:
