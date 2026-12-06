@@ -569,7 +569,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `apps/cli/src/inbox.ts` returns the raw merged text. Old inbox files, or files edited by hand, can hold blank lines. The caller would turn each one into a backlog task with an empty title.
   Change: drop lines that are empty after trimming, and keep the order of the others. Do this where the text is parsed into lines, or in the return of `takeInbox`.
   Done when a test writes an `inbox.md` of `"a\n\n   \nb\n"` and the lines that come out are only `a` and `b`. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-101 `SdkRunner.run` must stop at once when `req.signal` is already aborted
+- [x] IMP-101 `SdkRunner.run` must stop at once when `req.signal` is already aborted
   Evidence: `packages/sdk-runner/src/index.ts` line 179 only calls `addEventListener("abort", ...)`. If the signal was aborted before `run` starts, the event never fires, so the SDK query runs and spends money after a stop or a timeout.
   Change: check `req.signal?.aborted` before the query starts. If it is set, abort the controller and return the `aborted` result (`costUsd` 0) without calling `query`.
   Proof: add a test in `packages/sdk-runner/test/runner.test.ts` that passes an already-aborted signal and a `queryFn` spy. The result must be `aborted` and the spy must not be called. `pnpm typecheck && pnpm test` passes.
