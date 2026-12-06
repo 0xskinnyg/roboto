@@ -20,6 +20,14 @@ describe("lockState", () => {
   it("a heartbeat that cannot be read is stale", () => {
     expect(lockState(info("not a date"), NOW, alive).state).toBe("stale");
   });
+  it("a heartbeat far in the future is stale, and says so", () => {
+    expect(lockState(info("2026-11-27T13:00:00Z"), NOW, alive)).toMatchObject({ state: "stale", why: "heartbeat is 3600s in the future" });
+  });
+  it("a small clock skew ahead is still held; only more than two minutes ahead is stale", () => {
+    expect(lockState(info("2026-11-27T12:00:05Z"), NOW, alive).state).toBe("held");
+    expect(lockState(info("2026-11-27T12:02:00Z"), NOW, alive).state).toBe("held");
+    expect(lockState(info("2026-11-27T12:02:01Z"), NOW, alive).state).toBe("stale");
+  });
 });
 
 describe("lock file", () => {

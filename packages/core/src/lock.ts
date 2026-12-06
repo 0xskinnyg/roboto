@@ -18,6 +18,8 @@ export function lockState(info: LockInfo | null, now: Date, pidAlive: (pid: numb
   if (!info) return { state: "free" };
   if (!pidAlive(info.pid)) return { state: "stale", info, why: `process ${info.pid} is gone` };
   const age = (now.getTime() - Date.parse(info.heartbeatAt)) / 1000;
+  // A heartbeat far ahead of `now` (clock jump, hand-edited file) must not keep the lock alive.
+  if (age < -LOCK_STALE_SECONDS) return { state: "stale", info, why: `heartbeat is ${Math.round(-age)}s in the future` };
   if (!(age <= LOCK_STALE_SECONDS)) return { state: "stale", info, why: `no heartbeat for ${Math.round(age)}s` };
   return { state: "held", info };
 }
