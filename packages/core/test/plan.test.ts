@@ -54,6 +54,19 @@ describe("parsePlan", () => {
     if (!p.ok || p.done) throw new Error("expected a plan");
     expect(p.tasks.map((t) => [t.key, t.deps])).toEqual([["P1", []], ["P2", ["P1"]]]);
   });
+  it("keeps exactly the first two tasks of a three-task plan", () => {
+    const p = parsePlan("GOAL: g\n- [ ] P1 A\n- [ ] P2 B\n- [ ] P3 C", [], 2);
+    if (!p.ok || p.done) throw new Error("expected a plan");
+    expect(p.tasks.map((t) => t.key)).toEqual(["P1", "P2"]);
+  });
+  it("a kept task that waits for a cut task is refused: a cut task is not an earlier task", () => {
+    expect(parsePlan("GOAL: g\n- [ ] P1 A\n- [ ] P2 B (after: P3)\n- [ ] P3 C", [], 2)).toEqual({ ok: false, error: "P2 waits for P3, which is not an earlier task" });
+  });
+  it("a broken rule in a cut task does not refuse the plan", () => {
+    const p = parsePlan("GOAL: g\n- [ ] P1 A\n- [ ] P2 B\n- [ ] 1bad C\n- [x] P4 D\n- [ ] P1 E", [], 2);
+    if (!p.ok || p.done) throw new Error("expected a plan");
+    expect(p.tasks.map((t) => t.key)).toEqual(["P1", "P2"]);
+  });
   it("a broken rule inside the kept tasks still refuses the whole plan", () => {
     expect(parsePlan("GOAL: g\n- [ ] P1 A\n- [ ] P1 B\n- [ ] P3 C", [], 2)).toMatchObject({ ok: false, error: expect.stringContaining("P1 is already used") });
   });
@@ -160,8 +173,32 @@ describe("DROP: settling tasks that wait for a person", () => {
   it("a drop alone, with no plan, is accepted", () => {
     expect(parsePlan("DROP: H1 - gone", existing)).toMatchObject({ ok: true, done: true, drops: [{ key: "H1" }] });
   });
-  it("refuses a drop of a task that is open, done or unknown, or has no reason", () => {
-    for (const bad of ["DROP: T1 - x", "DROP: D1 - x", "DROP: Z9 - x", "DROP: H1"]) expect(parsePlan(`${bad}\nDONE: x`, existing).ok, bad).toBe(false);
+  const notWaiting = (key: string) => ({ ok: false, error: `DROP ${key}: that is not a task waiting for a person ([!])` });
+  it("refuses a drop of an open task", () => {
+    expect(parsePlan("DROP: T1 - x\nDONE: x", existing)).toEqual(notWaiting("T1"));
+  });
+  it("refuses a drop of a done task", () => {
+    expect(parsePlan("DROP: D1 - x\nDONE: x", existing)).toEqual(notWaiting("D1"));
+  });
+  it("refuses a drop of an unknown task", () => {
+    expect(parsePlan("DROP: Z9 - x\nDONE: x", existing)).toEqual(notWaiting("Z9"));
+  });
+  it("refuses a drop with no reason", () => {
+    expect(parsePlan("DROP: H1\nDONE: x", existing)).toEqual({ ok: false, error: "DROP H1 has no reason" });
+  });
+  const two = parseBacklog("- [!] H1 Stuck\n- [!] H2 Stuck too\n");
+  const settled = { ok: true, done: true, why: "settled H1, H2", drops: [{ key: "H1", why: "a" }, { key: "H2", why: "b" }] };
+  it("settles drops alone, with no DONE and no GOAL", () => {
+    expect(parsePlan("DROP: H1 - a\nDROP: H2 - b", two)).toEqual(settled);
+  });
+  it("settles drops followed by a GOAL with no tasks", () => {
+    expect(parsePlan("DROP: H1 - a\nDROP: H2 - b\nGOAL: g", two)).toEqual(settled);
+  });
+  it("a GOAL with no tasks and no drop is still refused", () => {
+    expect(parsePlan("GOAL: g", two)).toEqual({ ok: false, error: "the plan has a goal but no tasks" });
+  });
+  it("lists a task dropped twice once", () => {
+    expect(parsePlan("DROP: H1 - a\nDROP: H1 - again", two)).toEqual({ ok: true, done: true, why: "settled H1", drops: [{ key: "H1", why: "a" }] });
   });
   it("applyDrops closes the task and writes why under it, so what waited for it can run", () => {
     const text = applyDrops("- [!] H1 Stuck\n- [ ] T1 After (after: H1)\n", [{ key: "H1", why: "replaced" }]);
