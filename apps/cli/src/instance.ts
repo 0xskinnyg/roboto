@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { LOCK_HEARTBEAT_SECONDS, lockState, parseLock, renderLock, type LockInfo, type LockState } from "@roboto/core";
 import { STATE_DIR, UserError } from "./commands.js";
 import { PAUSE_FILE } from "./pause.js";
-import { writeFileAtomic } from "./store.js";
+import { sweepTmp, writeFileAtomic } from "./store.js";
 
 export const LOCK_FILE = "instance.lock";
 export type PidAlive = (pid: number) => boolean;
@@ -171,6 +171,7 @@ export function listInstances(home: string, alive: PidAlive): InstanceEntry[] {
   } catch {
     return [];
   }
+  sweepTmp(instancesDir(home));
   const live: InstanceEntry[] = [];
   for (const name of names.sort()) {
     const file = join(instancesDir(home), name);

@@ -1,4 +1,4 @@
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { dayKey, type StepEvent, type TokenUsage } from "@roboto/core";
@@ -20,6 +20,38 @@ export function writeFileAtomic(file: string, text: string, mode?: number): void
     rmSync(tmp, { force: true });
     throw e;
   }
+}
+
+/** A temp file must be this old before `sweepTmp` removes it, so a live writer between write and rename is safe. */
+export const TMP_MIN_AGE_MS = 60_000;
+
+/**
+ * Removes temp files that a crashed `writeFileAtomic` left in `dir` (`<file>.<pid>.<n>.tmp`).
+ * Only regular files matching that name and older than `minAgeMs` (by mtime) go; anything else is untouched.
+ * Never throws: a missing directory, a vanished file or one that cannot be removed is skipped.
+ * Returns how many files were removed.
+ */
+export function sweepTmp(dir: string, now: number = Date.now(), minAgeMs: number = TMP_MIN_AGE_MS): number {
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return 0;
+  }
+  let removed = 0;
+  for (const name of names) {
+    if (!/^.+\.\d+\.\d+\.tmp$/.test(name)) continue;
+    const file = join(dir, name);
+    try {
+      const st = lstatSync(file);
+      if (!st.isFile() || now - st.mtimeMs < minAgeMs) continue;
+      unlinkSync(file);
+      removed++;
+    } catch {
+      // vanished or not removable: skip
+    }
+  }
+  return removed;
 }
 
 export interface LedgerEntry {

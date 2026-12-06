@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { saveSecret } from "../src/secrets.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,10 +24,10 @@ import { init, loadConfig } from "../src/commands.js";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { writeDreamState } from "../src/dream.js";
-import { acquireLock, registerInstance } from "../src/instance.js";
+import { acquireLock, listInstances, readInstances, registerInstance } from "../src/instance.js";
 import { pause } from "../src/pause.js";
 import { stopCommand } from "../src/stop.js";
-import { FileStore, writeFileAtomic } from "../src/store.js";
+import { FileStore, sweepTmp, writeFileAtomic } from "../src/store.js";
 
 const temp = () => mkdtempSync(join(tmpdir(), "roboto-atomic-"));
 
@@ -87,6 +87,55 @@ describe("writeFileAtomic", () => {
     expect(() => writeFileAtomic(join(dir, "missing", "backlog.md"), "new")).toThrow();
     expect(readFileSync(file, "utf8")).toBe("old");
     expect(readdirSync(dir)).toEqual(["backlog.md"]);
+  });
+});
+
+describe("sweepTmp", () => {
+  const OLD = new Date("2026-01-01T00:00:00Z");
+  const age = (file: string, at: Date) => utimesSync(file, at, at);
+
+  it("removes stale temp files and leaves real files, odd names and fresh temp files alone", () => {
+    const dir = temp();
+    const stale = ["a.json.123.0.tmp", "b.json.4567.12.tmp"];
+    for (const n of stale) {
+      writeFileSync(join(dir, n), "x");
+      age(join(dir, n), OLD);
+    }
+    writeFileSync(join(dir, "a.json"), "{}");
+    writeFileSync(join(dir, "x.tmp"), "keep");
+    age(join(dir, "x.tmp"), OLD);
+    writeFileSync(join(dir, "fresh.json.1.2.tmp"), "live writer");
+    expect(sweepTmp(dir)).toBe(2);
+    expect(readdirSync(dir).sort()).toEqual(["a.json", "fresh.json.1.2.tmp", "x.tmp"]);
+  });
+
+  it("does not throw when the directory is missing, and skips a directory named like a temp file", () => {
+    const dir = temp();
+    expect(sweepTmp(join(dir, "nope"))).toBe(0);
+    mkdirSync(join(dir, "d.1.2.tmp"));
+    age(join(dir, "d.1.2.tmp"), OLD);
+    expect(sweepTmp(dir)).toBe(0);
+    expect(existsSync(join(dir, "d.1.2.tmp"))).toBe(true);
+  });
+
+  it("listInstances sweeps leftover temp files in the instances folder", () => {
+    const home = temp();
+    mkdirSync(join(home, "instances"));
+    const leftover = join(home, "instances", "abc.json.99.0.tmp");
+    writeFileSync(leftover, "{");
+    age(leftover, OLD);
+    expect(listInstances(home, () => true)).toEqual([]);
+    expect(existsSync(leftover)).toBe(false);
+  });
+
+  it("readInstances leaves temp files alone", () => {
+    const home = temp();
+    mkdirSync(join(home, "instances"));
+    const leftover = join(home, "instances", "abc.json.99.0.tmp");
+    writeFileSync(leftover, "{");
+    age(leftover, OLD);
+    readInstances(home);
+    expect(existsSync(leftover)).toBe(true);
   });
 });
 
