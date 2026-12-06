@@ -230,6 +230,13 @@ describe("DROP: settling tasks that wait for a person", () => {
     const p = parsePlan("DROP: H1 \u2014 wrong spec\nGOAL: g\n- [ ] IMP-1 New", existing);
     expect(p).toMatchObject({ ok: true, done: false, drops: [{ key: "H1", why: "wrong spec" }] });
   });
+  it("ignores a DROP-looking line inside a task description", () => {
+    const p = parsePlan("GOAL: g\n- [ ] IMP-1 New\n  Quote the TRIAGE rules:\n  DROP: X reason\n", existing);
+    expect(p).toMatchObject({ ok: true, done: false, drops: [], tasks: [{ key: "IMP-1" }] });
+  });
+  it("ignores a DROP line after the first task when there is no GOAL", () => {
+    expect(parsePlan("- [ ] IMP-1 New\n  DROP: X reason\n", existing)).toMatchObject({ ok: false, error: expect.stringContaining("no GOAL") });
+  });
   it("a drop alone, with no plan, is accepted", () => {
     expect(parsePlan("DROP: H1 - gone", existing)).toMatchObject({ ok: true, done: true, drops: [{ key: "H1" }] });
   });

@@ -31,8 +31,13 @@ const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 export function parsePlan(answer: string, existing: readonly Task[], maxTasks = MAX_PLAN_TASKS): Plan {
   const text = answer.replace(/^\s*```[a-z]*\s*$/gim, "");
   // DROP lines settle tasks that wait for a person. Only a [!] task can be dropped: never one that is open, being built or done.
+  // Only the header counts: the text before the first GOAL line, or before the first task line when there is no GOAL.
+  // A DROP-looking line inside a task description is just text.
+  const goalAt = /^\s*GOAL:/im.exec(text);
+  const cut = goalAt ? goalAt.index : /^- \[[ xX!]\] /m.exec(text)?.index;
+  const header = cut === undefined ? text : text.slice(0, cut);
   const drops: Drop[] = [];
-  for (const m of text.matchAll(DROP_LINE)) {
+  for (const m of header.matchAll(DROP_LINE)) {
     const key = m[1]!;
     const t = existing.find((x) => x.key === key);
     const why = oneLine(m[2] ?? "");
@@ -41,7 +46,6 @@ export function parsePlan(answer: string, existing: readonly Task[], maxTasks = 
     if (!drops.some((d) => d.key === key)) drops.push({ key, why });
   }
   const done = /^\s*DONE:\s*([\s\S]*?)\s*(?![\s\S])/im.exec(text);
-  const goalAt = /^\s*GOAL:/im.exec(text);
   if (done && (!goalAt || done.index < goalAt.index)) return { ok: true, done: true, why: oneLine(done[1]!.replace(DROP_LINE, "")) || "nothing left to do", drops };
   if (!goalAt) return drops.length ? { ok: true, done: true, why: `settled ${drops.map((d) => d.key).join(", ")}`, drops } : { ok: false, error: "the planner's answer has no GOAL line" };
 
