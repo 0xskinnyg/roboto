@@ -106,8 +106,21 @@ export async function executeStep(req: StepRequest, deps: StepRunDeps): Promise<
       emit(next.value);
     }
   } catch (e) {
-    result = { outcome: "error_during_execution", sessionId: null, numTurns: 0, costUsd: 0, text: null, errors: [(e as Error).message] };
+    result = { outcome: "error_during_execution", sessionId: null, numTurns: 0, costUsd: 0, text: null, errors: [errorText(e)] };
   }
   emit({ type: "step.finished", result });
   return result;
+}
+
+const NON_ERROR_TEXT = "runner threw a non-Error value";
+
+/** Text for anything a runner may throw. Never throws and is never empty. */
+function errorText(e: unknown): string {
+  let text: string;
+  try {
+    text = e instanceof Error ? e.message : String(e);
+  } catch {
+    return NON_ERROR_TEXT;
+  }
+  return text === "" ? NON_ERROR_TEXT : text;
 }
