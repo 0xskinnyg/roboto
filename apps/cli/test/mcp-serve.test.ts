@@ -5,7 +5,7 @@ import { PassThrough } from "node:stream";
 import { decisionFor } from "@roboto/core";
 import { describe, expect, it, vi } from "vitest";
 import { saveDecision } from "../src/decisions.js";
-import { serve } from "../src/mcp-serve.js";
+import { respond, serve } from "../src/mcp-serve.js";
 
 // Lets a test make the `status` tool's handler throw something that is not an Error.
 const boom = vi.hoisted(() => ({ active: false, value: undefined as unknown }));
@@ -55,6 +55,24 @@ describe("roboto mcp serve", () => {
     expect(r).toHaveLength(2);
     expect(r[0].result.serverInfo.name).toBe("roboto");
     expect(r[1].result.tools.map((t: { name: string }) => t.name)).toEqual(["status", "tasks", "ask", "answer_decision"]);
+  });
+
+  it("rejects a request whose id is not a string or a number", () => {
+    for (const id of [{ a: 1 }, [1], true, false]) {
+      expect(respond([], { jsonrpc: "2.0", id, method: "ping" })).toEqual({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32600, message: "invalid request: id must be a string or a number" },
+      });
+    }
+  });
+
+  it("still answers string and number ids (including 0 and '') and ignores notifications", () => {
+    for (const id of ["a", "", 7, 0]) {
+      expect(respond([], { jsonrpc: "2.0", id, method: "ping" })).toEqual({ jsonrpc: "2.0", id, result: {} });
+    }
+    expect(respond([], { jsonrpc: "2.0", method: "ping" })).toBeUndefined();
+    expect(respond([], { jsonrpc: "2.0", id: null, method: "ping" })).toBeUndefined();
   });
 
   it("initialize only echoes a string protocolVersion", async () => {
