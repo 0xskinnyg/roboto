@@ -1,11 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { RESTART_EXIT, type AgentRunner, type StepRequest } from "@roboto/core";
 import { DemoAgent } from "../src/demo-agent.js";
+import { promote } from "../src/promote.js";
 import { runCommand } from "../src/run.js";
+import type { Sh } from "../src/self.js";
 
 const git = (cwd: string, ...a: string[]) => execFileSync("git", a, { cwd, encoding: "utf8" }).trim();
 
@@ -37,6 +39,33 @@ function touching(path: string): AgentRunner {
 
 const run = (dir: string, runner: AgentRunner, afterCodeMerge: (f: string[]) => Promise<"restart" | "continue">, ctl = new AbortController()) =>
   runCommand({ dir, once: false, fake: true, now: () => new Date("2026-11-28T12:00:00Z"), sleep: async () => void 0, runner, signal: ctl.signal, afterCodeMerge }, { line: () => {} });
+
+describe("promote swap failure", () => {
+  it("puts the old runner back and removes .prev when the second rename fails", () => {
+    const root = mkdtempSync(join(tmpdir(), "roboto-swap-"));
+    const dev = join(root, "dev");
+    const runner = join(root, "runner");
+    mkdirSync(join(dev, "apps", "cli", "dist"), { recursive: true });
+    mkdirSync(join(dev, "agents"), { recursive: true });
+    writeFileSync(join(dev, "apps", "cli", "dist", "roboto.mjs"), "// new\n");
+    writeFileSync(join(dev, "apps", "cli", "package.json"), "{}");
+    mkdirSync(runner, { recursive: true });
+    writeFileSync(join(runner, "old.txt"), "old runner");
+
+    // Everything passes, but the new folder vanishes after verification, so the second rename (next -> runner) fails.
+    const sh: Sh = (cmd, args) => {
+      if (cmd === "node" && args[1] === "status") rmSync(`${runner}.next`, { recursive: true, force: true });
+      return { code: 0, out: args[1] === "--version" ? "9.9.9\n" : "" };
+    };
+    const r = promote({ dev, runner, sh, now: () => new Date("2026-11-28T12:00:00Z") });
+
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.step).toBe("swap");
+    expect(readFileSync(join(runner, "old.txt"), "utf8")).toBe("old runner");
+    expect(existsSync(`${runner}.prev`)).toBe(false);
+    rmSync(root, { recursive: true, force: true });
+  });
+});
 
 describe("Roboto updating itself after a merge", () => {
   it("asks to switch versions when a merge changed code, and exits so it can be restarted", async () => {
