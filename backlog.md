@@ -750,3 +750,17 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `checkGit` in `packages/sdk-runner/src/bash-guard.ts` only handles `config`, `push` and `branch -d/-D`. `git update-ref -d refs/heads/main`, `git branch -M main other` and `git branch -f main HEAD~5` destroy or move the base branch locally and are allowed. Deny `update-ref` with `-d`/`--delete` on a base ref. Deny `branch` with `-m`/`-M`/`-f`/`--move`/`--force` when a base branch is named. Add tests for each, plus an allowed case such as `git branch -f feature HEAD~1`. Done when `pnpm typecheck && pnpm test` passes.
 - [x] IMP-166 The Bash guard must deny reading `secrets.env` by a relative path after `cd ~/.roboto` (after: IMP-165)
   Evidence: `SECRET_PATH` in `packages/sdk-runner/src/bash-guard.ts` only matches a home-prefixed path. `cd ~/.roboto && cat secrets.env` and `cat ./secrets.env` pass. Deny any word whose basename is exactly `secrets.env`, and keep `secrets.env.example` and `mysecrets.env` allowed. Add tests in `packages/sdk-runner/test/bash-guard.test.ts` for the denied and allowed cases. Done when `pnpm typecheck && pnpm test` passes.
+- [ ] IMP-167 The Bash guard must deny `git -c` options that run commands or move hooks
+  Evidence: `checkGit` in `packages/sdk-runner/src/bash-guard.ts` skips `-c k=v` and `--config-env` values without looking at them. It only denies the `config` subcommand. So `git -c core.sshCommand=... push`, `git -c core.hooksPath=/tmp/x commit` and `git -c alias.p='!git push -f' p` get past the guard.
+  Change: deny a `-c` or `--config-env` value whose key starts with `alias.` or is `core.sshCommand`, `core.hooksPath`, `core.fsmonitor`, `core.pager`, `core.editor`, `credential.helper` or `include.path` (case-insensitive). Other keys such as `user.name` stay allowed.
+  Done when new tests in `packages/sdk-runner/test/bash-guard.test.ts` cover each denied key and one allowed key, and `pnpm typecheck && pnpm test` pass.
+- [ ] IMP-168 The Bash guard must deny `git filter-branch`, `git reflog expire` and `git gc --prune=now`
+  Evidence: `checkGit` in `packages/sdk-runner/src/bash-guard.ts` has no rule for history-destroying subcommands. `git filter-branch`, `git reflog expire --expire=now --all`, `git reflog delete`, and `git gc` or `git prune` with `--prune=now` are irreversible. A `git filter-repo` call is the same kind of risk.
+  Change: return a denial reason for these. Plain `git gc` and `git reflog` (show) stay allowed.
+  Done when tests in `packages/sdk-runner/test/bash-guard.test.ts` cover each denied form, the allowed forms, and a form behind `git -C dir`. `pnpm typecheck && pnpm test` pass.
+  (after: IMP-167)
+- [ ] IMP-169 The Bash guard must deny `find -delete` and `find -exec rm` aimed outside the working directory
+  Evidence: `checkRm` in `packages/sdk-runner/src/bash-guard.ts` only guards `rm -rf`. `find / -delete`, `find ~ -name x -delete` and `find ~ -exec rm -rf {} +` do the same damage and pass the guard.
+  Change: in `checkSegment`, for `find`, if any starting path (the leading non-flag words) is outside the cwd per `outside()` and the args contain `-delete`, or `-exec`/`-execdir`/`-ok` followed by `rm`, deny it. A `find .` inside the cwd stays allowed.
+  Done when tests in `packages/sdk-runner/test/bash-guard.test.ts` cover the denied and allowed cases, including a `find` behind `sudo`. `pnpm typecheck && pnpm test` pass.
+  (after: IMP-168)
