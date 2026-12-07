@@ -2,7 +2,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 
 const BASE_BRANCHES = new Set(["main", "master"]);
-const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ash", "ksh", "fish", "csh", "tcsh"]);
 const WRAPPERS = new Set(["sudo", "command", "env", "nohup", "time", "exec", "xargs", "nice"]);
 /** Wrapper options that take a separate value. The value is not the command. */
 const WRAPPER_VALUE_FLAGS: Record<string, Set<string>> = {

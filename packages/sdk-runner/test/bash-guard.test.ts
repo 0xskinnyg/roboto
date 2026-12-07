@@ -66,6 +66,10 @@ describe("checkBashCommand", () => {
     for (const c of ["echo hi && git push -f", "ls; npm publish", "ls | git config x", "echo a\ngit push --force", "bash -c 'git push -f'", "sudo rm -rf /", "FOO=1 git push -f", "(git push -f)", "echo $(git push -f)"]) denied(c);
     allowed("echo 'a && git push -f'");
   });
+  it("sees inside ash, ksh, fish, csh and tcsh like sh and bash", () => {
+    for (const c of ["ksh -c 'git push -f'", 'fish -c "rm -rf /"', "ash -c 'git push --force'", "csh -c 'git push -f'", "tcsh -c 'npm publish'", "/bin/ksh -c 'git push -f'"]) denied(c);
+    allowed("ksh -c 'echo hi'");
+  });
 });
 
 describe("bashGuardHook", () => {
