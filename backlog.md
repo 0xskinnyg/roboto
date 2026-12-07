@@ -856,3 +856,15 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `logsCommand` in `apps/cli/src/logs.ts` never checks the folder. A mistyped path prints "no events yet.", and with `-f` it waits forever.
   Fix: when the folder has neither the config file nor `.roboto/events.jsonl`, fail with the same message `pause` and `ask` use (`requireConfigFile`), with or without `-f`. A folder with recorded events still prints them, and a workspace with no events still says "no events yet.".
   Done when: tests in `apps/cli/test/logs.test.ts` cover the non-workspace folder (with and without follow) and the empty workspace. `pnpm typecheck && pnpm test` passes.
+- [ ] IMP-193 `roboto decide` in a folder that is not a Roboto workspace must say so instead of "no open decisions."
+  Evidence: `decideCommand` in apps/cli/src/decisions.ts lists open decisions without checking for `roboto.toml`. In the wrong folder it prints "no open decisions.", so the owner thinks nothing is waiting. `roboto decide <id> <answer>` there says "no decision <id>", which is also misleading.
+  Fix: call `requireConfigFile` for the resolved folder before listing, showing or answering, as `pause` in apps/cli/src/pause.ts does.
+  Done when: tests in apps/cli/test/decide.test.ts show that list, show and answer in a plain temp folder each fail with the "Run: roboto init" message and create no files, the existing tests still pass, and `pnpm typecheck && pnpm test && pnpm build` succeeds.
+- [ ] IMP-194 `roboto jira setup` must offer every project, not only the first 50
+  Evidence: `projects()` in packages/backlog-worker/src/rest-client.ts requests `/rest/api/3/project/search?maxResults=50&orderBy=name` once and ignores further pages. An account with more than 50 projects cannot pick a later one from the menu in apps/cli/src/jira.ts.
+  Fix: follow the pages with `startAt` until the reply has `isLast: true` or has no values. Put a fixed upper limit on the number of pages so a bad server cannot loop forever.
+  Done when: tests in packages/backlog-worker/test/rest-client.test.ts with a fake fetch show that two pages are both returned in order, that a reply without `isLast` followed by an empty page ends the loop, and that a server which never ends stops at the limit. `pnpm typecheck && pnpm test` passes.
+- [ ] IMP-195 An answer given through MCP `answer_decision` must say what the answer did
+  Evidence: `answer_decision` in apps/cli/src/mcp-serve.ts returns only "answered <id>: <text>". `roboto decide` (`decideCommand`) and the Discord reply (IMP-191) also say what happens next, using `followUp` in apps/cli/src/decisions.ts. An MCP client cannot tell whether the task was reopened or the answer was only recorded.
+  Fix: append the same `followUp` line to the tool's reply, reusing that function rather than copying it.
+  Done when: a test in apps/cli/test/mcp-serve.test.ts answers a decision and checks that the reply holds both the answer and the follow-up line that `decideCommand` prints for the same decision. `pnpm typecheck && pnpm test` passes.
