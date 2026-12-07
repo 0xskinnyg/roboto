@@ -555,7 +555,9 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
     .action((text: string[], o: { dir: string }) => {
       const dir = resolve(o.dir);
       requireConfigFile(dir);
-      appendInbox(dir, text.join(" "));
+      const task = text.join(" ").trim();
+      if (task === "") throw new UserError("Say what to do: `roboto ask <text>`");
+      appendInbox(dir, task);
       out.line("queued. A running `roboto run` adds it to the backlog before its next run.");
     });
 

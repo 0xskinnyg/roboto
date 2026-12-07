@@ -79,11 +79,11 @@ describe("appendInbox", () => {
 });
 
 describe("roboto ask", () => {
-  const ask = async () => {
+  const ask = async (...words: string[]) => {
     const out: string[] = [];
     const err: string[] = [];
     const io: Env = { stdout: { write: (s) => out.push(s) }, stderr: { write: (s) => err.push(s) }, env: {}, now: () => new Date("2026-11-27T12:00:00Z") };
-    const code = await run(["ask", "-d", dir, "add", "a", "README"], io);
+    const code = await run(["ask", "-d", dir, ...(words.length ? words : ["add", "a", "README"])], io);
     return { code, out: out.join(""), err: err.join("") };
   };
 
@@ -93,6 +93,15 @@ describe("roboto ask", () => {
     expect(r.err).toContain(`no roboto.toml in ${dir}. Run: roboto init ${dir}`);
     expect(r.out).not.toContain("queued");
     expect(existsSync(join(dir, STATE_DIR))).toBe(false);
+  });
+
+  it.each([["  "], [""], [" ", "\t\n"]])("refuses blank text and queues nothing: %j", async (...words) => {
+    writeFileSync(join(dir, "roboto.toml"), "");
+    const r = await ask(...words);
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain("Say what to do: `roboto ask <text>`");
+    expect(r.out).not.toContain("queued");
+    expect(existsSync(inboxFile())).toBe(false);
   });
 
   it("queues the line in a workspace", async () => {
