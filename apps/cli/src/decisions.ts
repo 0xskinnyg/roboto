@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { applyAnswer, parseBacklog, setStatus, type TaskStatus } from "@roboto/core";
 import type { Decision } from "@roboto/shared";
 import { writeFileAtomic } from "./store.js";
-import { STATE_DIR, UserError, loadConfig, type Out } from "./commands.js";
+import { STATE_DIR, UserError, loadConfig, requireConfigFile, type Out } from "./commands.js";
 import { formatDecision } from "@roboto/core";
 
 const DIR = "decisions";
@@ -172,6 +172,7 @@ export function followUp(dir: string, d: StoredDecision): string {
 
 /** `roboto decide [dir]` lists open questions; `roboto decide <id> <answer>` answers one. */
 export function decideCommand(dir: string, id: string | undefined, answer: string | undefined, who: string, now: Date, out: Out): void {
+  requireConfigFile(resolve(dir));
   const warn = () => {
     for (const b of damagedDecisions(dir)) out.line(`warning: damaged decision file ${b.file}: ${b.reason}`);
   };
