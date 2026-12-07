@@ -3,7 +3,9 @@ import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 
 const BASE_BRANCHES = new Set(["main", "master"]);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ash", "ksh", "fish", "csh", "tcsh"]);
-const WRAPPERS = new Set(["sudo", "command", "env", "nohup", "time", "exec", "xargs", "nice"]);
+const WRAPPERS = new Set(["sudo", "command", "env", "nohup", "time", "exec", "xargs", "nice", "timeout", "setsid", "doas", "stdbuf", "ionice"]);
+/** Wrappers whose first non-flag word is a value, not the command (`timeout 10 cmd`). */
+const WRAPPER_POSITIONALS: Record<string, number> = { timeout: 1 };
 /** Wrapper options that take a separate value. The value is not the command. */
 const WRAPPER_VALUE_FLAGS: Record<string, Set<string>> = {
   sudo: new Set(["-u", "-g", "-C", "-h", "-p", "--user", "--group", "--close-from", "--host", "--prompt"]),
@@ -11,6 +13,10 @@ const WRAPPER_VALUE_FLAGS: Record<string, Set<string>> = {
   xargs: new Set(["-I", "-n", "-P", "-d", "-L", "--max-args", "--max-procs", "--delimiter", "--max-lines"]),
   nice: new Set(["-n", "--adjustment"]),
   time: new Set(["-f", "-o", "--format", "--output"]),
+  timeout: new Set(["-s", "-k", "--signal", "--kill-after"]),
+  doas: new Set(["-u", "-C"]),
+  stdbuf: new Set(["-i", "-o", "-e", "--input", "--output", "--error"]),
+  ionice: new Set(["-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid", "--pgid", "--uid"]),
 };
 const SECRET_PATH = /(~[^/\s]*|\$\{?HOME\}?|\/(Users|home)\/[^/\s]+|\/root)\/((\.ssh|\.config\/gh)(\/|$)|\.roboto\/secrets\.env(?![\w.-]))/;
 
@@ -114,6 +120,10 @@ const WRAPPER_PLAIN_FLAGS: Record<string, Set<string>> = {
   xargs: new Set(["-0", "-t", "-r", "-x", "-o"]),
   time: new Set(["-p", "-v", "-a"]),
   command: new Set(["-p", "-v", "-V"]),
+  timeout: new Set(["--foreground", "--preserve-status", "-v", "--verbose"]),
+  setsid: new Set(["-c", "-f", "-w", "--ctty", "--fork", "--wait"]),
+  doas: new Set(["-n", "-s"]),
+  ionice: new Set(["-t", "--ignore"]),
 };
 
 /** True when `flag` is understood: `--`, a no-value flag, or a value flag with the value attached (`-n1`, `--user=root`). */
@@ -132,12 +142,17 @@ function checkSegment(words: string[], cwd: string, depth: number): string | nul
   let i = 0;
   let wrapper = "";
   let unsure = false;
+  let positionals = 0;
   const inner: string[] = [];
   while (i < words.length) {
     const w = words[i] as string;
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) i++;
     else if (WRAPPERS.has(w)) {
       wrapper = w;
+      positionals = WRAPPER_POSITIONALS[w] ?? 0;
+      i++;
+    } else if (positionals > 0 && !isFlag(w)) {
+      positionals--;
       i++;
     } else if (i > 0 && isFlag(w)) {
       if (WRAPPER_VALUE_FLAGS[wrapper]?.has(w)) {
