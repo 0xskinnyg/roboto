@@ -79,8 +79,10 @@ describe("mergeInbox", () => {
     expect(mergeInbox("# Backlog\n", "hello").text).toBe("# Backlog\n- [ ] ASK-1 hello\n");
     expect(mergeInbox(BACKLOG, " \n\n").text).toBe(BACKLOG);
   });
-  it("caps a very long ask", () => {
-    expect(mergeInbox("", "x".repeat(2000)).text.length).toBeLessThan(600);
+  it("caps the title of a very long ask and keeps the rest", () => {
+    const { text } = mergeInbox("", "x".repeat(2000));
+    expect(text.split("\n")[0]!.length).toBeLessThan(600);
+    expect(text.match(/x/g)).toHaveLength(2000);
   });
 });
 
