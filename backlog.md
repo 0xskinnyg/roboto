@@ -741,6 +741,6 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
 - [x] IMP-162 The Bash guard must deny `git branch -D refs/heads/main`
   Evidence: in `checkGit` (`packages/sdk-runner/src/bash-guard.ts`), the `branch` case tests `BASE_BRANCHES.has(a)`, but the `push` case uses `isBase`, which also accepts `refs/heads/<name>`. Use `isBase` in both places. Test in `bash-guard.test.ts`: `git branch -D refs/heads/main` and `git branch -d refs/heads/master` are denied, and `git branch -D feature/x` is still allowed. Done when the tests pass.
   (after: IMP-161)
-- [ ] IMP-163 The Bash guard must look inside `ash`, `ksh`, `fish`, `csh` and `tcsh` like it does inside `sh` and `bash`
+- [x] IMP-163 The Bash guard must look inside `ash`, `ksh`, `fish`, `csh` and `tcsh` like it does inside `sh` and `bash`
   Evidence: the `SHELLS` set in `packages/sdk-runner/src/bash-guard.ts` only has sh, bash, zsh and dash, so `ksh -c 'git push --force'` is not checked. Add the other shells to the set. Test in `bash-guard.test.ts`: `ksh -c 'git push -f'` and `fish -c "rm -rf /"` are denied, and `ksh -c 'echo hi'` is allowed. Done when the tests pass.
   (after: IMP-162)
