@@ -764,7 +764,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Change: in `checkSegment`, for `find`, if any starting path (the leading non-flag words) is outside the cwd per `outside()` and the args contain `-delete`, or `-exec`/`-execdir`/`-ok` followed by `rm`, deny it. A `find .` inside the cwd stays allowed.
   Done when tests in `packages/sdk-runner/test/bash-guard.test.ts` cover the denied and allowed cases, including a `find` behind `sudo`. `pnpm typecheck && pnpm test` pass.
   (after: IMP-168)
-- [ ] IMP-170 The Bash guard must deny `rm -r` outside the working directory when `-f` is not given
+- [x] IMP-170 The Bash guard must deny `rm -r` outside the working directory when `-f` is not given
   Evidence: `checkRm` in `packages/sdk-runner/src/bash-guard.ts` returns null unless both a recursive and a force flag are present. `rm -r ~/projects` and `rm -R /tmp/other` run without a prompt on writable files, so the guard misses them.
   Change `checkRm` to deny any recursive `rm` (`-r`, `-R`, `--recursive`) with a target outside the cwd, with or without `-f`.
   Done when new cases in `packages/sdk-runner/test/bash-guard.test.ts` pass: `rm -r ~/x` and `rm -R /etc/foo` are denied, `rm -r ./build` and plain `rm ../file` are allowed, and `pnpm typecheck && pnpm test` passes.
