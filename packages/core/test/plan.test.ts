@@ -446,6 +446,18 @@ describe("DROP: settling tasks that wait for a person", () => {
   it("ignores a DROP line after the first task when there is no GOAL", () => {
     expect(parsePlan("- [ ] IMP-1 New\n  DROP: X reason\n", existing)).toMatchObject({ ok: false, error: expect.stringContaining("no GOAL") });
   });
+  it("reads a DROP line before the first task line when there is no GOAL", () => {
+    const ex = parseBacklog("- [!] P1 Stuck\n");
+    expect(parsePlan("DROP: P1 - reason\n- [!] P2 New\n", ex)).toEqual({ ok: true, done: true, why: "settled P1", drops: [{ key: "P1", why: "reason" }] });
+  });
+  it("ignores a DROP line below the first task line when there is no GOAL, and does not refuse it as a drop", () => {
+    const ex = parseBacklog("- [!] P1 Stuck\n");
+    const p = parsePlan("- [!] P2 New\nDROP: P1 - reason\n", ex);
+    expect(p).toMatchObject({ ok: false, error: expect.stringContaining("no GOAL") });
+    if (!p.ok) expect(p.error).not.toContain("DROP");
+    // Even a DROP that would be refused (an open task) is not read there.
+    expect(parsePlan("- [!] P2 New\nDROP: T1 - reason\n", existing)).toMatchObject({ ok: false, error: expect.stringContaining("no GOAL") });
+  });
   it("a drop alone, with no plan, is accepted", () => {
     expect(parsePlan("DROP: H1 - gone", existing)).toMatchObject({ ok: true, done: true, drops: [{ key: "H1" }] });
   });
