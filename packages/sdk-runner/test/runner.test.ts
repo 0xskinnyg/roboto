@@ -217,8 +217,8 @@ describe("SdkRunner.run with a fake query", () => {
   const success = msg({ type: "result", subtype: "success", result: "done", session_id: "s1", num_turns: 2, total_cost_usd: 0.1, errors: [] });
 
   /** Runs the step to its end and returns the result, or the error it threw. */
-  async function drive(queryFn: QueryFn, signal: AbortSignal) {
-    const gen = new SdkRunner({}, [], queryFn).run(req("", { signal }));
+  async function drive(queryFn: QueryFn, signal: AbortSignal, prices = {}, unpricedStepUsd?: number) {
+    const gen = new SdkRunner({}, [], queryFn, prices, unpricedStepUsd).run(req("", { signal }));
     try {
       for (;;) {
         const n = await gen.next();
@@ -283,5 +283,58 @@ describe("SdkRunner.run with a fake query", () => {
     }, ctl.signal);
     expect(out.error).toBe(err);
     listenerRemoved();
+  });
+
+  const usage = { input_tokens: 1000, output_tokens: 200, cache_read_input_tokens: 4000, cache_creation_input_tokens: 500 };
+  const said = (id: string, u: object | undefined = usage) =>
+    msg({ type: "assistant", session_id: "s1", message: { id, usage: u, content: [{ type: "text", text: "Working." }] } });
+  const price = { sonnet: { input_per_mtok: 10, output_per_mtok: 50, cached_input_per_mtok: 1 } };
+
+  /** A query that yields `messages`, aborts, then throws or just ends. */
+  const stopped = (ctl: AbortController, messages: SDKMessage[], end: "throws" | "ends"): QueryFn =>
+    async function* () {
+      yield* messages;
+      ctl.abort();
+      if (end === "throws") throw new Error("aborted by user");
+    };
+
+  for (const end of ["throws", "ends"] as const) {
+    it(`charges nothing for an abort before any message (stream ${end})`, async () => {
+      const ctl = new AbortController();
+      const out = await drive(stopped(ctl, [msg({ type: "system", subtype: "init", session_id: "s1" })], end), ctl.signal, price);
+      expect(out.result).toEqual({ outcome: "aborted", sessionId: null, numTurns: 0, costUsd: 0, text: null, errors: [] });
+    });
+
+    it(`estimates the cost of an abort after an assistant message (stream ${end})`, async () => {
+      const ctl = new AbortController();
+      const out = await drive(stopped(ctl, [said("m1")], end), ctl.signal, price);
+      // 1000 fresh + 500 cache write at $10, 4000 cached at $1, 200 out at $50, per million.
+      expect(out.result).toEqual({
+        outcome: "aborted", sessionId: "s1", numTurns: 1, costUsd: 0.029, estimated: true, text: null, errors: [],
+        usage: { inputTokens: 1000, cachedInputTokens: 4000, cacheWriteInputTokens: 500, outputTokens: 200, reasoningOutputTokens: 0 },
+      });
+    });
+  }
+
+  it("counts a message split across several blocks once", async () => {
+    const ctl = new AbortController();
+    const out = await drive(stopped(ctl, [said("m1"), said("m1"), said("m2")], "throws"), ctl.signal, price);
+    expect(out.result).toMatchObject({ numTurns: 2, costUsd: 0.058, usage: { inputTokens: 2000, outputTokens: 400 } });
+  });
+
+  it("charges a flat amount, no higher than the step cap, when there is no price or no usage", async () => {
+    // `req` caps the step at $0.25.
+    const cases = [
+      { prices: {}, flat: undefined, message: said("m1"), cost: 0.25 },
+      { prices: {}, flat: 0.1, message: said("m1"), cost: 0.1 },
+      { prices: {}, flat: 0, message: said("m1"), cost: 0.25 },
+      { prices: price, flat: 0.1, message: said("m1", {}), cost: 0.1 },
+      { prices: price, flat: 0.1, message: msg({ type: "assistant", session_id: "s1", message: { id: "m1", content: [] } }), cost: 0.1 },
+    ];
+    for (const c of cases) {
+      const ctl = new AbortController();
+      const out = await drive(stopped(ctl, [c.message], "ends"), ctl.signal, c.prices, c.flat);
+      expect(out.result).toMatchObject({ outcome: "aborted", costUsd: c.cost, estimated: true });
+    }
   });
 });

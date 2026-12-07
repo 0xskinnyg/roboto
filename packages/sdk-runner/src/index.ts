@@ -2,7 +2,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 import type { HookCallback, ModelUsage, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { bashGuardHook } from "./bash-guard.js";
 import type { McpServerConfig } from "@roboto/shared";
-import { clip, matchesAny, type AgentRunner, type StepEventBody, type StepRequest, type StepResult, type TokenUsage } from "@roboto/core";
+import { clip, estimateCost, matchesAny, type AgentRunner, type Price, type StepEventBody, type StepRequest, type StepResult, type TokenUsage } from "@roboto/core";
 
 type Body = Exclude<StepEventBody, { type: "step.started" | "step.finished" }>;
 
@@ -159,6 +159,23 @@ export function resultFrom(msg: Extract<SDKMessage, { type: "result" }>): StepRe
   return { ...base, outcome: msg.subtype, text: null, errors: msg.errors };
 }
 
+type AssistantUsage = Extract<SDKMessage, { type: "assistant" }>["message"]["usage"];
+
+/** The tokens on the assistant messages seen so far, in the same convention as `usageFrom`. */
+function usageSoFar(all: readonly AssistantUsage[]): TokenUsage | undefined {
+  const known = all.filter(Boolean);
+  if (known.length === 0) return undefined;
+  const sum = (f: (u: AssistantUsage) => number | null | undefined) => known.reduce((n, u) => n + (f(u) ?? 0), 0);
+  return {
+    inputTokens: sum((u) => u.input_tokens),
+    cachedInputTokens: sum((u) => u.cache_read_input_tokens),
+    cacheWriteInputTokens: sum((u) => u.cache_creation_input_tokens),
+    outputTokens: sum((u) => u.output_tokens),
+    // Claude counts thinking inside the output tokens.
+    reasoningOutputTokens: 0,
+  };
+}
+
 /** The part of the SDK's `query` that `SdkRunner` uses. */
 export type QueryFn = (params: { prompt: string; options: Options }) => AsyncIterable<SDKMessage>;
 
@@ -169,7 +186,23 @@ export class SdkRunner implements AgentRunner {
     private readonly mcp: readonly McpServerConfig[] = [],
     /** The SDK's `query`. Tests pass a fake; by default it is loaded on first use. */
     private readonly queryFn?: QueryFn,
+    /** Used only to estimate the cost of an aborted step, which the SDK never reports. */
+    private readonly prices: Readonly<Record<string, Price>> = {},
+    private readonly unpricedStepUsd = 1,
   ) {}
+
+  /** The result of a stopped step. `seen` holds the usage of each assistant message, by message id. */
+  private aborted(req: StepRequest, sessionId: string | null, seen: ReadonlyMap<string, AssistantUsage>): StepResult {
+    const base = { outcome: "aborted" as const, sessionId, numTurns: seen.size, text: null, errors: [] };
+    if (seen.size === 0) return { ...base, costUsd: 0 };
+    const usage = usageSoFar([...seen.values()]);
+    // `estimateCost` wants cache reads inside the input tokens; Claude reports them apart.
+    const billed = usage ? { ...usage, inputTokens: usage.inputTokens + usage.cachedInputTokens } : null;
+    const priced = estimateCost(req.spec.model, billed, this.prices, 0).costUsd;
+    // The agent has worked, so the step is never free.
+    const costUsd = priced > 0 ? priced : Math.min(this.unpricedStepUsd || 1, req.maxBudgetUsd);
+    return { ...base, costUsd, estimated: true, ...(usage ? { usage } : {}) };
+  }
 
   async *run(req: StepRequest): AsyncGenerator<Body, StepResult> {
     // Loaded on first use, so commands that never run an agent do not need the SDK.
@@ -177,19 +210,27 @@ export class SdkRunner implements AgentRunner {
     // An already-aborted signal never fires "abort", so stop before the query can spend anything.
     if (req.signal?.aborted) {
       abort.abort();
-      return { outcome: "aborted", sessionId: null, numTurns: 0, costUsd: 0, text: null, errors: [] };
+      return this.aborted(req, null, new Map());
     }
     const query = this.queryFn ?? (await import("@anthropic-ai/claude-agent-sdk")).query;
     const onAbort = () => abort.abort();
     req.signal?.addEventListener("abort", onAbort, { once: true });
+    let sessionId: string | null = null;
+    // Keyed by message id: one message arrives once per content block, each time with the same usage.
+    const seen = new Map<string, AssistantUsage>();
     try {
       for await (const msg of query({ prompt: req.prompt, options: buildOptions(req, abort, this.env, this.mcp) })) {
         if (msg.type === "result") return resultFrom(msg);
+        if (msg.type === "assistant") {
+          sessionId = msg.session_id;
+          seen.set(msg.message.id, msg.message.usage);
+        }
         yield* eventsFrom(msg);
       }
+      if (abort.signal.aborted) return this.aborted(req, sessionId, seen);
       return { outcome: "error_during_execution", sessionId: null, numTurns: 0, costUsd: 0, text: null, errors: ["the SDK ended without a result"] };
     } catch (e) {
-      if (abort.signal.aborted) return { outcome: "aborted", sessionId: null, numTurns: 0, costUsd: 0, text: null, errors: [] };
+      if (abort.signal.aborted) return this.aborted(req, sessionId, seen);
       throw e;
     } finally {
       req.signal?.removeEventListener("abort", onAbort);

@@ -6,7 +6,7 @@ export async function realRunner(cfg: RobotoConfig, env: NodeJS.ProcessEnv = pro
   const { SdkRunner } = await import("@roboto/sdk-runner");
   const { CodexRunner } = await import("@roboto/codex-runner");
   return new RoutingRunner({
-    claude: () => new SdkRunner(env, cfg.mcp.server),
+    claude: () => new SdkRunner(env, cfg.mcp.server, undefined, cfg.pricing, cfg.unpriced_step_usd),
     codex: () => new CodexRunner({ env, prices: cfg.pricing, unpricedStepUsd: cfg.unpriced_step_usd }),
   });
 }
