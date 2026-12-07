@@ -73,6 +73,23 @@ describe("changing roboto.toml in place", () => {
     expect(out.match(/\[budget\]/g)).toHaveLength(1);
   });
 
+  it("replaces a value in a CRLF file, with and without a trailing comment", () => {
+    expect(setTomlValue("[budget]\r\ndaily_usd = 5 # cap\r\nenforce = true\r\n", "budget.daily_usd", "9")).toBe("[budget]\r\ndaily_usd = 9 # cap\r\nenforce = true\r\n");
+    expect(setTomlValue("[budget]\r\ndaily_usd = 5\r\nenforce = true\r\n", "budget.daily_usd", "9")).toBe("[budget]\r\ndaily_usd = 9\r\nenforce = true\r\n");
+  });
+
+  it("adds a key to a CRLF file with CRLF endings", () => {
+    expect(setTomlValue("[budget]\r\nenforce = true\r\n", "budget.daily_usd", "9")).toBe("[budget]\r\nenforce = true\r\ndaily_usd = 9\r\n");
+    expect(setTomlValue("[budget]\r\nenforce = true\r\n\r\n[checks]\r\nx = 1\r\n", "budget.daily_usd", "9")).toBe("[budget]\r\nenforce = true\r\ndaily_usd = 9\r\n\r\n[checks]\r\nx = 1\r\n");
+    expect(setTomlValue("a = 1\r\n[checks]\r\nx = 1\r\n", "tick_seconds", "30")).toBe("a = 1\r\ntick_seconds = 30\r\n[checks]\r\nx = 1\r\n");
+  });
+
+  it("adds a new table to a CRLF file with CRLF endings", () => {
+    expect(setTomlValue("a = 1\r\n", "budget.daily_usd", "9")).toBe("a = 1\r\n\r\n[budget]\r\ndaily_usd = 9\r\n");
+    expect(setTomlValue("a = 1\r\n\r\n\r\n", "budget.daily_usd", "9")).toBe("a = 1\r\n\r\n[budget]\r\ndaily_usd = 9\r\n");
+    expect(setTomlValue("a = 1\r\nb = 2", "budget.daily_usd", "9")).toBe("a = 1\r\nb = 2\r\n\r\n[budget]\r\ndaily_usd = 9\r\n");
+  });
+
   it("understands times, and refuses nonsense", () => {
     expect(toTomlValue("step_delay_seconds", "now")).toBe("0");
     expect(toTomlValue("step_delay_seconds", "30m")).toBe("1800");
