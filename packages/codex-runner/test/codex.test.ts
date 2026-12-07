@@ -88,7 +88,7 @@ describe("CodexRunner", () => {
   it("runs a step, reports the session, and prices the tokens from roboto.toml", async () => {
     const f = fakeCodex(GOOD);
     const runner = new CodexRunner({ load: f.load, env: { PATH: "/bin", OPENAI_API_KEY: "sk-test" }, prices: { "gpt-example": { input_per_mtok: 2, output_per_mtok: 10 } } });
-    const { seen, result } = await drain(runner.run(req()));
+    const { seen, result } = await drain(runner.run(req(undefined, { maxBudgetUsd: 5 })));
     expect(seen).toEqual([{ type: "assistant.text", text: "CHANGED: a.ts" }]);
     expect(result).toMatchObject({ outcome: "success", sessionId: "thr_1", numTurns: 1, text: "CHANGED: a.ts", estimated: true });
     expect(result.costUsd).toBeCloseTo(2 + 1, 6);
@@ -129,6 +129,33 @@ describe("CodexRunner", () => {
     const silent = await drain(new CodexRunner({ load: fakeCodex([{ type: "turn.started" }, { type: "turn.completed", usage }]).load, env: {} }).run(req()));
     expect(silent.result).toMatchObject({ outcome: "error_during_execution", errors: ["Codex finished without an answer"] });
     expect(silent.result.costUsd).toBe(1); // it used tokens: that is paid for
+  });
+
+  const prices = { "gpt-example": { input_per_mtok: 2, output_per_mtok: 10 } }; // GOOD costs $3
+  const capped = (maxBudgetUsd: number) => req("tools: [Edit]", { maxBudgetUsd });
+
+  it("a step that cost more than its cap ends as over budget, and is still paid for", async () => {
+    const { result } = await drain(new CodexRunner({ load: fakeCodex(GOOD).load, env: {}, prices }).run(capped(2.5)));
+    expect(result).toMatchObject({ outcome: "error_max_budget_usd", sessionId: "thr_1", costUsd: 3, estimated: true, text: null, errors: ["estimated cost $3 is over the step cap of $2.5"] });
+    expect(result.usage).toMatchObject({ inputTokens: 1_000_000, outputTokens: 100_000 });
+  });
+
+  it("a step that cost exactly its cap succeeds", async () => {
+    const { result } = await drain(new CodexRunner({ load: fakeCodex(GOOD).load, env: {}, prices }).run(capped(3)));
+    expect(result).toMatchObject({ outcome: "success", costUsd: 3, errors: [] });
+  });
+
+  it("a flat charge above the cap does not fail the step", async () => {
+    const noUsage = GOOD.filter((e) => e.type !== "turn.completed");
+    const cases: { events: ThreadEvent[]; prices: Record<string, { input_per_mtok: number; output_per_mtok: number }> }[] = [
+      { events: GOOD, prices: { "gpt-other": prices["gpt-example"] } }, // unpriced model
+      { events: noUsage, prices }, // no usage reported
+      { events: GOOD, prices: { "gpt-example": { input_per_mtok: NaN, output_per_mtok: 10 } } }, // invalid price
+    ];
+    for (const c of cases) {
+      const { result } = await drain(new CodexRunner({ load: fakeCodex(c.events).load, env: {}, prices: c.prices, unpricedStepUsd: 0.6 }).run(capped(0.5)));
+      expect(result).toMatchObject({ outcome: "success", costUsd: 0.6, errors: [] });
+    }
   });
 
   it("is aborted when the step is stopped", async () => {
