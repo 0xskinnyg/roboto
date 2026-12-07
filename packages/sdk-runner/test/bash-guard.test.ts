@@ -62,6 +62,27 @@ describe("checkBashCommand", () => {
   it("allows git -c with other keys", () => {
     for (const c of ["git -c user.name=x commit -m m", "git -c user.email=a@b.c commit", "git --config-env user.name=NAME commit", "git -C d -c color.ui=always status"]) allowed(c);
   });
+  it("denies history-destroying git subcommands", () => {
+    for (const c of [
+      "git filter-branch --all",
+      "git filter-repo --path x",
+      "git reflog expire --expire=now --all",
+      "git reflog delete HEAD@{1}",
+      "git gc --prune=now",
+      "git gc --aggressive --prune=all",
+      "git prune --prune=now",
+      "git -C dir filter-branch --all",
+      "git -C dir filter-repo --force",
+      "git -C dir reflog expire --expire=now --all",
+      "git -C dir reflog delete HEAD@{1}",
+      "git -C dir gc --prune=now",
+      "git -C dir prune --prune=now",
+    ])
+      denied(c);
+  });
+  it("allows plain git gc and git reflog", () => {
+    for (const c of ["git gc", "git reflog", "git reflog show", "git reflog show HEAD", "git -C dir gc", "git -C dir reflog", "git gc --prune=2.weeks.ago"]) allowed(c);
+  });
   it("denies git config", () => {
     for (const c of ["git config user.name x", "git config --global x y", "git -c a=b config --list"]) denied(c);
     for (const c of ["git commit -m 'document git config'", "git status"]) allowed(c);
