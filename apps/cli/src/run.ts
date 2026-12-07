@@ -233,9 +233,11 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
       note(`  … roboto.toml changed but is not valid, so the old settings stay: ${e instanceof Error ? e.message : String(e)}`, "info", "roboto.toml is not valid: keeping the old settings");
     }
   };
-  /** Something a person did that should end a rest now: a settings change, `roboto config set`, a stop, a pause or a resume. */
+  /** The pid that took this workspace's lock from us. Once set it stays: this instance is on its way out. */
+  let lostTo: number | null = null;
+  /** What should end a rest now: a lost lock, or something a person did (a settings change, `roboto config set`, a stop, a pause or a resume). */
   const nudged = (pausedThen: boolean) =>
-    stamp() !== seen || existsSync(join(dir, STATE_DIR, WAKE_FILE)) || existsSync(join(dir, STATE_DIR, STOP_FILE)) || existsSync(join(dir, STATE_DIR, PAUSE_FILE)) !== pausedThen;
+    lostTo !== null || stamp() !== seen || existsSync(join(dir, STATE_DIR, WAKE_FILE)) || existsSync(join(dir, STATE_DIR, STOP_FILE)) || existsSync(join(dir, STATE_DIR, PAUSE_FILE)) !== pausedThen;
   /** Rests, and says until when, so a watcher can show it asleep with a countdown. A change from a person ends the rest at once. */
   const nap = async (seconds: number, why: string, quiet = false) => {
     if (seconds <= 0) return; // no rest at all: nothing to show, nothing to wait for
@@ -274,7 +276,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   const startedIso = opts.now().toISOString();
   /** Best-effort: being listed by `roboto ps` must never stop a run. */
   const listed = () => {
-    if (!opts.home) return;
+    if (!opts.home || lostTo !== null) return; // the entry for this path is the new holder's now
     try {
       registerInstance(opts.home, { path: dir, pid, started: startedIso, heartbeat: opts.now().toISOString(), task: currentTask, spentUsd: store.spentOn(dayKey(opts.now())) });
     } catch {
@@ -290,8 +292,17 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     }
   };
   listed();
+  /** Refreshes the lock, and says once when another Roboto has taken it. True when it is lost. */
+  const heartbeat = (): boolean => {
+    if (lostTo !== null) return true;
+    lostTo = lock.beat(opts.now());
+    if (lostTo === null) return false;
+    const text = `this workspace is now held by pid ${lostTo}: this instance is stopping`;
+    note(`  … ${text}`, "result", text);
+    return true;
+  };
   const beat = setInterval(() => {
-    lock.beat(opts.now());
+    heartbeat();
     listed();
   }, heartbeatEveryMs);
   beat.unref();
@@ -330,6 +341,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
         out.line("stopped.");
         return 0;
       }
+      if (heartbeat()) return 0; // before anything touches the repository, the stop file or the inbox
       if (clearStop(dir)) {
         out.line("stopped by `roboto stop`.");
         note("  … stopped by `roboto stop`", "result", "stopped by `roboto stop`");
@@ -348,6 +360,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
 
       const headBefore = headSha(dir);
       const ran = await runOnce(deps);
+      const lost = heartbeat(); // before `listed()`; the finished task is still reported below
       // A used-up usage window is not a failure of the task: wait for it quietly (and it never counts toward a stall).
       const limit = ran.kind === "stopped" && ran.code === "sdk_error" ? usageLimitText(ran.message.slice(STOPS.sdk_error.message.length)) : null; // the notice follows the stop's own sentence
       const outcome: RunOutcome = limit ? { kind: "idle", reason: `usage limit reached (${limit}). Waiting.` } : ran;
@@ -366,6 +379,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
         kind: outcome.kind,
         code: outcome.kind === "stopped" ? outcome.code : undefined,
       });
+      if (lost) return 0; // no dream, promotion or rest: the repository is the new holder's
       if (outcome.kind === "merged") {
         noteMerge(dir);
         try {

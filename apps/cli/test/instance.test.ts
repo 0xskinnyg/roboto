@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import type { AgentRunner } from "@roboto/core";
+import { describe, expect, it, vi } from "vitest";
 import { DemoAgent } from "../src/demo-agent.js";
 import { acquireLock, instanceView, readInstances, registerInstance } from "../src/instance.js";
 import { run, type Env } from "../src/main.js";
@@ -11,6 +12,7 @@ import { runCommand } from "../src/run.js";
 const NOW = new Date("2026-11-27T12:00:00Z");
 const git = (cwd: string, ...a: string[]) => execFileSync("git", a, { cwd, encoding: "utf8" }).trim();
 const lockFile = (dir: string) => join(dir, ".roboto", "instance.lock");
+const otherLock = JSON.stringify({ pid: 300, startedAt: NOW.toISOString(), heartbeatAt: NOW.toISOString() }) + "\n";
 
 function repo() {
   const dir = mkdtempSync(join(tmpdir(), "roboto-inst-"));
@@ -94,8 +96,25 @@ describe("the workspace lock", () => {
   it("a heartbeat rewrites the time", () => {
     const dir = repo();
     const a = acquireLock(dir, NOW, 100, () => true);
-    a.beat(new Date("2026-11-27T12:00:30Z"));
+    expect(a.beat(new Date("2026-11-27T12:00:30Z"))).toBeNull();
     expect(JSON.parse(readFileSync(lockFile(dir), "utf8")).heartbeatAt).toBe("2026-11-27T12:00:30.000Z");
+  });
+  it("a heartbeat leaves a lock someone else took over unchanged, and reports who holds it", () => {
+    const dir = repo();
+    const a = acquireLock(dir, NOW, 100, () => true);
+    writeFileSync(lockFile(dir), otherLock);
+    expect(a.beat(new Date("2026-11-27T12:05:00Z"))).toBe(300);
+    expect(readFileSync(lockFile(dir), "utf8")).toBe(otherLock);
+  });
+  it("a heartbeat writes a missing or damaged lock again", () => {
+    const dir = repo();
+    const a = acquireLock(dir, NOW, 100, () => true);
+    unlinkSync(lockFile(dir));
+    expect(a.beat(NOW)).toBeNull();
+    expect(JSON.parse(readFileSync(lockFile(dir), "utf8")).pid).toBe(100);
+    writeFileSync(lockFile(dir), "not json");
+    expect(a.beat(NOW)).toBeNull();
+    expect(JSON.parse(readFileSync(lockFile(dir), "utf8")).pid).toBe(100);
   });
 });
 
@@ -121,6 +140,70 @@ describe("roboto run and the lock", () => {
     writeFileSync(join(dir, "roboto.toml"), "this is not = valid [");
     await expect(runCommand(base(dir), out)).rejects.toThrow();
     expect(existsSync(lockFile(dir))).toBe(false);
+  });
+});
+
+describe("roboto run when another Roboto takes its lock", () => {
+  const HELD = /this workspace is now held by pid 300: this instance is stopping/g;
+  const start = (extra: object) => {
+    const dir = repo();
+    writeFileSync(join(dir, "roboto.toml"), "push_after_merge = false\nstep_delay_seconds = 60\n"); // a rest after each merge
+    git(dir, "commit", "-q", "-am", "chore: rest between tasks");
+    const home = mkdtempSync(join(tmpdir(), "roboto-home-"));
+    const lines: string[] = [];
+    const opts = { dir, home, once: false, fake: true, now: () => NOW, sleep: async () => {}, runner: new DemoAgent(), signal: new AbortController().signal, pid: 100, ...extra };
+    return { dir, home, lines, opts, out: { line: (l: string) => void lines.push(l) } };
+  };
+  const takeOver = (dir: string, home: string) => {
+    writeFileSync(lockFile(dir), otherLock);
+    registerInstance(home, { path: dir, pid: 300, started: NOW.toISOString(), heartbeat: NOW.toISOString() });
+  };
+
+  it("finishes the task in hand, starts no other and exits cleanly", async () => {
+    const h = start({});
+    const demo = new DemoAgent();
+    let executed = 0;
+    const runner: AgentRunner = {
+      run: (req) => {
+        if (req.role === "executor" && ++executed === 1) takeOver(h.dir, h.home);
+        return demo.run(req);
+      },
+    };
+    expect(await runCommand({ ...h.opts, runner }, h.out)).toBe(0);
+    expect(executed).toBe(1);
+    expect(h.lines.join("\n").match(HELD)).toHaveLength(1);
+    expect(h.lines.join("\n")).toContain("✓ merged T1");
+    expect(readFileSync(join(h.dir, "backlog.md"), "utf8")).toContain("- [ ] T2");
+    expect(readFileSync(lockFile(h.dir), "utf8")).toBe(otherLock);
+    expect(readInstances(h.home)).toMatchObject([{ pid: 300, heartbeat: NOW.toISOString() }]);
+  });
+
+  it("notices a takeover during a rest before it starts the next task", async () => {
+    const h = start({});
+    const sleep = async () => takeOver(h.dir, h.home);
+    expect(await runCommand({ ...h.opts, sleep }, h.out)).toBe(0);
+    expect(h.lines.join("\n").match(HELD)).toHaveLength(1);
+    expect(h.lines.join("\n")).not.toContain("merged T2");
+    expect(readFileSync(lockFile(h.dir), "utf8")).toBe(otherLock);
+  });
+
+  it("the timed heartbeat ends a rest and leaves the registry entry alone", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const h = start({});
+      let woke = false;
+      const sleep = async (_ms: number, signal: AbortSignal) => {
+        takeOver(h.dir, h.home);
+        vi.advanceTimersByTime(60_000);
+        woke = signal.aborted;
+      };
+      expect(await runCommand({ ...h.opts, sleep }, h.out)).toBe(0);
+      expect(woke).toBe(true);
+      expect(h.lines.join("\n").match(HELD)).toHaveLength(1);
+      expect(readInstances(h.home)).toMatchObject([{ pid: 300 }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
