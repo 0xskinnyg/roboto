@@ -759,7 +759,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Change: return a denial reason for these. Plain `git gc` and `git reflog` (show) stay allowed.
   Done when tests in `packages/sdk-runner/test/bash-guard.test.ts` cover each denied form, the allowed forms, and a form behind `git -C dir`. `pnpm typecheck && pnpm test` pass.
   (after: IMP-167)
-- [ ] IMP-169 The Bash guard must deny `find -delete` and `find -exec rm` aimed outside the working directory
+- [x] IMP-169 The Bash guard must deny `find -delete` and `find -exec rm` aimed outside the working directory
   Evidence: `checkRm` in `packages/sdk-runner/src/bash-guard.ts` only guards `rm -rf`. `find / -delete`, `find ~ -name x -delete` and `find ~ -exec rm -rf {} +` do the same damage and pass the guard.
   Change: in `checkSegment`, for `find`, if any starting path (the leading non-flag words) is outside the cwd per `outside()` and the args contain `-delete`, or `-exec`/`-execdir`/`-ok` followed by `rm`, deny it. A `find .` inside the cwd stays allowed.
   Done when tests in `packages/sdk-runner/test/bash-guard.test.ts` cover the denied and allowed cases, including a `find` behind `sudo`. `pnpm typecheck && pnpm test` pass.
