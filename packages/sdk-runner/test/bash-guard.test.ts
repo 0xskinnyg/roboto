@@ -49,6 +49,10 @@ describe("checkBashCommand", () => {
     for (const c of ["cat ~/.ssh/id_rsa", "ls $HOME/.ssh", "cat ${HOME}/.ssh/id", "cat /Users/bob/.ssh/id_rsa", "cat ~/.config/gh/hosts.yml", "cat < ~/.ssh/x"]) denied(c);
     for (const c of ["cat ./.ssh-notes", "ls ~/projects", "cat .config/gh.json"]) allowed(c);
   });
+  it("denies reading Roboto's secrets.env", () => {
+    for (const c of ["cat ~/.roboto/secrets.env", "cat $HOME/.roboto/secrets.env", "bash -c 'cat ~/.roboto/secrets.env'", 'cat "$HOME/.roboto/secrets.env"', "cat '/Users/bob/.roboto/secrets.env'", "cat /root/.roboto/secrets.env"]) denied(c);
+    for (const c of ["cat ./secrets.env.example", "cat ~/.roboto/dev/README.md", "cat ~/.roboto/secrets.env.example"]) allowed(c);
+  });
   it("sees the real command behind wrapper options", () => {
     for (const c of ["sudo -u root git push -f", "env -u FOO git push --force", "xargs -n1 git push -f", "xargs -n 1 git push -f", "sudo -u root rm -rf /", "env -C /tmp git push -f", "nice -n 5 git push -f", "env -S 'git push -f'", "sudo --user root git push -f", "sudo --unknown x git push -f", "sudo -r role git push -f", "xargs -E x git push -f", "sudo -T 5 rm -rf /", "sudo -r role bash -c 'git push -f'", "sudo -r role npm publish"]) denied(c);
     for (const c of ["sudo -E ls", "xargs -0 echo", "sudo -E git push", "sudo -r role ls", "sudo -u root ls", "env -u FOO ls", "xargs -n1 echo", "xargs -I {} echo {}", "nice -n 5 ls", "sudo -u root git push", "env -u FOO git status"]) allowed(c);

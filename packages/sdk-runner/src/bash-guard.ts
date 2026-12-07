@@ -12,7 +12,7 @@ const WRAPPER_VALUE_FLAGS: Record<string, Set<string>> = {
   nice: new Set(["-n", "--adjustment"]),
   time: new Set(["-f", "-o", "--format", "--output"]),
 };
-const SECRET_PATH = /(~[^/\s]*|\$\{?HOME\}?|\/(Users|home)\/[^/\s]+|\/root)\/(\.ssh|\.config\/gh)(\/|$)/;
+const SECRET_PATH = /(~[^/\s]*|\$\{?HOME\}?|\/(Users|home)\/[^/\s]+|\/root)\/((\.ssh|\.config\/gh)(\/|$)|\.roboto\/secrets\.env(?![\w.-]))/;
 
 /** Splits a command into simple commands, each a list of words. Quotes group words; `& ; |`, parentheses, backticks and newlines separate commands. */
 export function splitCommand(command: string): string[][] {
@@ -126,7 +126,7 @@ function knownFlag(wrapper: string, flag: string): boolean {
 }
 
 function checkSegment(words: string[], cwd: string, depth: number): string | null {
-  for (const w of words) if (SECRET_PATH.test(w)) return "reading ~/.ssh or ~/.config/gh is not allowed";
+  for (const w of words) if (SECRET_PATH.test(w)) return "reading ~/.ssh, ~/.config/gh or ~/.roboto/secrets.env is not allowed";
   // Drop `VAR=value` prefixes and wrappers such as `sudo` or `env`, with their flags.
   // A flag that takes a separate value (`sudo -u root`) skips that value too.
   let i = 0;
