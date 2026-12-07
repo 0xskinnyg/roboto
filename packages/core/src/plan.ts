@@ -186,7 +186,11 @@ export function compactBacklog(text: string, max: number): string {
 /** The next free `IMP-n` task id: improvement tasks are numbered on from the highest one the backlog has. */
 export function nextImproveKey(backlog: string): string {
   let max = 0;
-  for (const m of backlog.matchAll(/\bIMP-(\d+)\b/g)) max = Math.max(max, Number(m[1]));
+  // Only task lines at column 0 count; an IMP-n mentioned in prose must not move the sequence.
+  for (const line of backlog.split(/\r?\n/)) {
+    const m = /^- \[[ x!]\] IMP-(\d+)\b/.exec(line);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
   return `IMP-${max + 1}`;
 }
 

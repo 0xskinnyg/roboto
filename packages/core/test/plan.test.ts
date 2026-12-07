@@ -336,6 +336,18 @@ describe("keep improving", () => {
     expect(nextImproveKey("")).toBe("IMP-1");
     expect(nextImproveKey(ctx.backlog)).toBe("IMP-8");
   });
+  it("ignores an IMP id mentioned in the goal or in an indented description", () => {
+    const tasks = Array.from({ length: 12 }, (_, i) => `- [x] IMP-${i + 1} Task ${i + 1}\n  Settled by IMP-999.`).join("\n");
+    expect(nextImproveKey(`GOAL: see IMP-999\n${tasks}\n`)).toBe("IMP-13");
+    expect(nextImproveKey("GOAL: mentions IMP-999 only\n  - [ ] IMP-500 indented\n")).toBe("IMP-1");
+  });
+  it("counts [ ], [x] and [!] tasks", () => {
+    expect(nextImproveKey("- [ ] IMP-3 a\n- [x] IMP-9 b\n- [!] IMP-5 c\n")).toBe("IMP-10");
+    expect(nextImproveKey("- [!] IMP-20 c\n- [ ] IMP-3 a\n")).toBe("IMP-21");
+  });
+  it("counts task keys in a CRLF backlog", () => {
+    expect(nextImproveKey("GOAL: x\r\n- [x] IMP-4 a\r\n  IMP-99 note\r\n- [ ] IMP-6 b\r\n")).toBe("IMP-7");
+  });
   it("asks for an audit, never repeating tasks, with the recent problems", () => {
     const p = planPrompt({ ...ctx, improve: true, signals: ["T3 stopped with guard at 10:00"] });
     expect(p).toContain("KEEP IMPROVING");
