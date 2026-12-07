@@ -68,6 +68,8 @@ export interface PipelineConfig {
 }
 
 const DEFAULT_STEP_TIMEOUT_MS = 30 * 60_000;
+/** The longest delay a timer holds. A longer one fires almost at once, or makes `AbortSignal.timeout` throw. */
+const MAX_TIMER_MS = 2_147_483_647;
 
 /** Files no executor may change, whatever the config says: Roboto's own state. SPEC.md section 7, rail 2. */
 export const ALWAYS_PROTECTED = [".git/**", ".roboto/**", "roboto.toml"] as const;
@@ -156,7 +158,7 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
     const left = budget();
     if (!left.ok) return { blocked: true as const };
     let stepId = "";
-    const timeout = AbortSignal.timeout(cfg.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS);
+    const timeout = AbortSignal.timeout(Math.min(cfg.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS, MAX_TIMER_MS));
     const signal = deps.signal ? AbortSignal.any([deps.signal, timeout]) : timeout;
     const result = await executeStep(
       { role, spec, prompt, cwd, maxBudgetUsd: stepCap(spec.maxBudgetUsd, left.remainingUsd), resume, signal },
