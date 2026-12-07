@@ -856,7 +856,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `logsCommand` in `apps/cli/src/logs.ts` never checks the folder. A mistyped path prints "no events yet.", and with `-f` it waits forever.
   Fix: when the folder has neither the config file nor `.roboto/events.jsonl`, fail with the same message `pause` and `ask` use (`requireConfigFile`), with or without `-f`. A folder with recorded events still prints them, and a workspace with no events still says "no events yet.".
   Done when: tests in `apps/cli/test/logs.test.ts` cover the non-workspace folder (with and without follow) and the empty workspace. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-193 `roboto decide` in a folder that is not a Roboto workspace must say so instead of "no open decisions."
+- [x] IMP-193 `roboto decide` in a folder that is not a Roboto workspace must say so instead of "no open decisions."
   Evidence: `decideCommand` in apps/cli/src/decisions.ts lists open decisions without checking for `roboto.toml`. In the wrong folder it prints "no open decisions.", so the owner thinks nothing is waiting. `roboto decide <id> <answer>` there says "no decision <id>", which is also misleading.
   Fix: call `requireConfigFile` for the resolved folder before listing, showing or answering, as `pause` in apps/cli/src/pause.ts does.
   Done when: tests in apps/cli/test/decide.test.ts show that list, show and answer in a plain temp folder each fail with the "Run: roboto init" message and create no files, the existing tests still pass, and `pnpm typecheck && pnpm test && pnpm build` succeeds.
