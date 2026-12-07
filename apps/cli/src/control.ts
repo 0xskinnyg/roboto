@@ -129,8 +129,8 @@ export async function pollOnce(d: PollDeps): Promise<number> {
     const target = msg.message_reference?.message_id;
     const asked = target ? listAll(d.dir).find((x) => x.discordMessageId === target) : undefined;
     try {
-      if (asked) {
-        // A reply to a posted decision answers it. A second reply changes nothing.
+      if (asked && !isCommand) {
+        // A reply to a posted decision answers it, unless it is a `!command`, which runs as usual. A second answer changes nothing.
         if (asked.status !== "open") reply = `Decision ${asked.id} is already ${asked.status}.`;
         else {
           const done = answerDecision(d.dir, asked.id, msg.content, `discord:${msg.author.id}`, d.now());
