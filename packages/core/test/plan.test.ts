@@ -63,6 +63,16 @@ describe("parsePlan", () => {
     }
   });
 
+  it("reads a DROP key in a matching pair of markers, and not one in mismatched or one-sided markers", () => {
+    const ex = parseBacklog("- [!] IMP-3 Stuck\n");
+    for (const key of ["**IMP-3**", "__IMP-3__", "`IMP-3`"]) {
+      expect(parsePlan(`DROP: ${key} - why\nDONE: x`, ex)).toMatchObject({ ok: true, done: true, drops: [{ key: "IMP-3", why: "why" }] });
+    }
+    for (const key of ["**IMP-3`", "**IMP-3", "IMP-3**", "__IMP-3**"]) {
+      expect(parsePlan(`DROP: ${key} - why\nDONE: x`, ex)).toMatchObject({ ok: true, done: true, drops: [] });
+    }
+  });
+
   it("reads a DROP key followed by a colon, with or without a space before the reason", () => {
     const ex = parseBacklog("- [!] IMP-5 Stuck\n");
     for (const line of ["DROP: IMP-5: why", "DROP: IMP-5:why", "DROP: **IMP-5:** why", "DROP: **IMP-5**: why", "DROP: `IMP-5:` why"]) {
