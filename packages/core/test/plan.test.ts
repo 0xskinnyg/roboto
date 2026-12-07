@@ -552,6 +552,20 @@ describe("DROP: settling tasks that wait for a person", () => {
     expect(text).toContain("- [x] H1 Stuck\n  Roboto: settled by the audit without a person: replaced");
     expect(ready(parseBacklog(text)).map((t) => t.key)).toEqual(["T1"]);
   });
+  it("applyDrops keeps every CRLF ending and writes the note line", () => {
+    const text = applyDrops("# Backlog\r\n- [!] H1 Stuck\r\n- [ ] T1 After (after: H1)\r\n", [{ key: "H1", why: "replaced" }]);
+    expect(text).toBe("# Backlog\r\n- [x] H1 Stuck\r\n  Roboto: settled by the audit without a person: replaced\r\n- [ ] T1 After (after: H1)\r\n");
+    expect(text.replace(/\r\n/g, "")).not.toContain("\n");
+  });
+  it("applyDrops settles two tasks in one call, each with its own note", () => {
+    const text = applyDrops("- [!] H1 A\n- [!] H2 B\n", [{ key: "H1", why: "one" }, { key: "H2", why: "two" }]);
+    expect(text).toBe("- [x] H1 A\n  Roboto: settled by the audit without a person: one\n- [x] H2 B\n  Roboto: settled by the audit without a person: two\n");
+  });
+  it("applyDrops replaces an older Roboto note instead of doubling it", () => {
+    const text = applyDrops("- [!] H1 A\n  Roboto: old reason\n- [ ] T1 B\n", [{ key: "H1", why: "new" }]);
+    expect(text).toBe("- [x] H1 A\n  Roboto: settled by the audit without a person: new\n- [ ] T1 B\n");
+    expect(text.match(/Roboto:/g)).toHaveLength(1);
+  });
   it("the planner is told to settle [!] tasks only when there are some, and only when improving", () => {
     const base = { readme: "", tree: [], commits: [], checks: [] };
     expect(planPrompt({ ...base, improve: true, backlog: "- [!] H1 x\n" })).toContain("TRIAGE");
