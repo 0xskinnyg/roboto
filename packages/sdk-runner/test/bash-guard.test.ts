@@ -46,6 +46,22 @@ describe("checkBashCommand", () => {
     for (const c of ["npm publish", "pnpm -r publish", "yarn publish", "cargo publish", "twine upload dist/*"]) denied(c);
     for (const c of ["npm run publish-docs", "npm run publish", "npm install", "cargo build", "twine check dist/*"]) allowed(c);
   });
+  it("denies git -c keys that run commands or move hooks", () => {
+    const keys = ["alias.p", "core.sshCommand", "core.hooksPath", "core.fsmonitor", "core.pager", "core.editor", "credential.helper", "include.path", "ALIAS.x", "CORE.SSHCOMMAND"];
+    for (const k of keys) {
+      denied(`git -c ${k}=x push origin feature`);
+      denied(`git -c ${k}=x commit -m m`);
+      denied(`git -c${k}=x commit -m m`);
+      denied(`git --config-env ${k}=ENV commit -m m`);
+      denied(`git --config-env=${k}=ENV commit -m m`);
+    }
+    denied("git -c alias.p='!git push -f' p");
+    denied("git -c user.name=x -c core.hooksPath=/tmp/x commit");
+    denied("git -C d -c core.sshCommand=ssh push");
+  });
+  it("allows git -c with other keys", () => {
+    for (const c of ["git -c user.name=x commit -m m", "git -c user.email=a@b.c commit", "git --config-env user.name=NAME commit", "git -C d -c color.ui=always status"]) allowed(c);
+  });
   it("denies git config", () => {
     for (const c of ["git config user.name x", "git config --global x y", "git -c a=b config --list"]) denied(c);
     for (const c of ["git commit -m 'document git config'", "git status"]) allowed(c);
