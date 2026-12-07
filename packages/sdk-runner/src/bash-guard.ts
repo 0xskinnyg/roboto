@@ -76,10 +76,31 @@ const isBase = (name: string) => BASE_BRANCHES.has(name.replace(/^refs\/heads\//
 /** Git global options that take their value as the next word (`--opt=value` stays one word). */
 const GIT_VALUE_OPTIONS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"]);
 
+/** Config keys that run commands or move hooks; `git -c` must not set them. */
+const DANGEROUS_CONFIG_KEYS = new Set(["core.sshcommand", "core.hookspath", "core.fsmonitor", "core.pager", "core.editor", "credential.helper", "include.path"]);
+
+/** A denial reason when `spec` (`key=value`) sets a dangerous config key, else null. */
+function configKeyDenial(spec: string | undefined): string | null {
+  if (spec === undefined) return null;
+  const eq = spec.indexOf("=");
+  const key = (eq < 0 ? spec : spec.slice(0, eq)).trim();
+  const lower = key.toLowerCase();
+  if (lower.startsWith("alias.") || DANGEROUS_CONFIG_KEYS.has(lower)) return `git -c ${key} can run commands or move hooks and is not allowed`;
+  return null;
+}
+
 function checkGit(args: string[]): string | null {
   // Skip global options: `git -C dir -c k=v --git-dir .git push`.
   let i = 0;
-  while (i < args.length && isFlag(args[i] as string)) i += GIT_VALUE_OPTIONS.has(args[i] as string) ? 2 : 1;
+  while (i < args.length && isFlag(args[i] as string)) {
+    const a = args[i] as string;
+    let denial: string | null = null;
+    if (a === "-c" || a === "--config-env") denial = configKeyDenial(args[i + 1]);
+    else if (a.startsWith("--config-env=")) denial = configKeyDenial(a.slice("--config-env=".length));
+    else if (a.startsWith("-c") && a.length > 2 && !a.startsWith("--")) denial = configKeyDenial(a.slice(2));
+    if (denial) return denial;
+    i += GIT_VALUE_OPTIONS.has(a) ? 2 : 1;
+  }
   const sub = args[i];
   const rest = args.slice(i + 1);
   if (sub === "config") return "git config is not allowed";
