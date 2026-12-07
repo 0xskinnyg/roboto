@@ -165,6 +165,14 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
   };
   const config = pipelineConfig(cfg, dir);
   const git = new GitCli(dir, join(dir, STATE_DIR, "worktrees"));
+  const othersSpentToday = (): number => {
+    if (!opts.home) return 0;
+    try {
+      return machineSpentToday(readInstances(opts.home), opts.now(), resolve(dir));
+    } catch {
+      return 0;
+    }
+  };
   const deps: PipelineDeps = {
     config,
     specs,
@@ -181,14 +189,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     checks: new ShellChecks(),
     backlog,
     spentToday: () => store.spentOn(dayKey(opts.now())),
-    othersSpentToday: () => {
-      if (!opts.home) return 0;
-      try {
-        return machineSpentToday(readInstances(opts.home), opts.now(), resolve(dir));
-      } catch {
-        return 0;
-      }
-    },
+    othersSpentToday,
     recentRuns: () => stallWindow(store.recentRuns(200), stallFrom, cfg.stall_runs),
     record: ({ role, stepId, result, provider, model }) =>
       store.appendLedger({ at: opts.now().toISOString(), stepId, role, ...(provider ? { provider } : {}), ...(model ? { model } : {}), outcome: result.outcome, costUsd: result.costUsd, ...(result.estimated ? { estimated: true } : {}), ...(result.usage ? { usage: result.usage } : {}) }),
@@ -368,7 +369,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
       if (outcome.kind === "merged") {
         noteMerge(dir);
         try {
-          const d = await maybeDream({ dir, cfg, runner: baseRunner, now: opts.now, agentsDir: opts.agentsDir, signal: opts.signal, log: (l) => note(l, "info") });
+          const d = await maybeDream({ dir, cfg, runner: baseRunner, now: opts.now, agentsDir: opts.agentsDir, signal: opts.signal, log: (l) => note(l, "info"), othersSpentToday });
           if (d.kind === "dreamed") note(`  … dreamed: memory is ${d.bytes} bytes`, "info", "memory updated");
           else if (d.kind === "rejected") note(`  … the dream was not used: ${d.reason}`, "info", "the dream was not used");
         } catch (e) {

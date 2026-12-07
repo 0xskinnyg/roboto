@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { checkBudget, dayKey, dreamDue, dreamPrompt, executeStep, memoryBlock, parseMemory, stepCap, validateMemory, type AgentRunner, type StepRequest } from "@roboto/core";
+import { checkBudgets, dayKey, dreamDue, dreamPrompt, executeStep, memoryBlock, parseMemory, stepCap, validateMemory, type AgentRunner, type StepRequest } from "@roboto/core";
 import type { RobotoConfig } from "@roboto/shared";
 import { FileStore, writeFileAtomic } from "./store.js";
 import { bundledAgentsDir, loadAgent } from "./step.js";
@@ -89,6 +89,8 @@ export interface DreamOptions {
   /** Dream even if it is not due. */
   force?: boolean;
   log?: (s: string) => void;
+  /** What the other instances on this machine spent today, for the machine-wide cap. */
+  othersSpentToday?: () => number;
 }
 
 export type DreamResult = { kind: "skipped" } | { kind: "dreamed"; bytes: number; costUsd: number } | { kind: "rejected"; reason: string };
@@ -104,7 +106,12 @@ export async function maybeDream(o: DreamOptions): Promise<DreamResult> {
   if (!due && !o.force) return { kind: "skipped" };
 
   const day = dayKey(o.now());
-  const verdict = checkBudget({ spentTodayUsd: store.spentOn(day), capUsd: cfg.budget.daily_usd });
+  const verdict = checkBudgets({
+    spentTodayUsd: store.spentOn(day),
+    capUsd: cfg.budget.daily_usd,
+    othersSpentTodayUsd: o.othersSpentToday?.() ?? 0,
+    globalCapUsd: cfg.budget.global_daily_usd,
+  });
   if (!verdict.ok) return { kind: "skipped" };
 
   const spec = loadAgent("dreamer", [o.agentsDir ?? join(stateDir(dir), "agents"), bundledAgentsDir()], cfg.roles);

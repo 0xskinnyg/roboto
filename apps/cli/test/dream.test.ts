@@ -74,6 +74,50 @@ describe("the dream worker", () => {
     expect(await maybeDream({ dir, cfg: cfg(), runner: say(GOOD), now: () => NOW })).toEqual({ kind: "skipped" });
   });
 
+  const spend = (dir: string, costUsd: number) =>
+    new FileStore(dir).appendLedger({ at: NOW.toISOString(), stepId: "x", role: "executor", provider: "claude", model: "m", outcome: "success", costUsd });
+  const capped = (global: number | undefined) => {
+    const c = cfg();
+    return { ...c, budget: { ...c.budget, daily_usd: 100, global_daily_usd: global as number } };
+  };
+
+  it("does not dream when others' spend reaches the machine cap", async () => {
+    const dir = proj();
+    merges(dir, 5);
+    const before = readDreamState(dir);
+    const a = say(GOOD);
+    expect(await maybeDream({ dir, cfg: capped(8), runner: a, now: () => NOW, othersSpentToday: () => 8 })).toEqual({ kind: "skipped" });
+    expect(a.requests).toHaveLength(0);
+    expect(readDreamState(dir)).toEqual(before);
+  });
+
+  it("adds its own spend to others' spend for the machine cap", async () => {
+    const dir = proj();
+    merges(dir, 5);
+    spend(dir, 5);
+    const a = say(GOOD);
+    expect(await maybeDream({ dir, cfg: capped(8), runner: a, now: () => NOW, othersSpentToday: () => 3 })).toEqual({ kind: "skipped" });
+    expect(a.requests).toHaveLength(0);
+  });
+
+  it("limits the step to what remains of the machine cap", async () => {
+    const dir = proj();
+    merges(dir, 5);
+    spend(dir, 1);
+    const a = say(GOOD);
+    await maybeDream({ dir, cfg: capped(8), runner: a, now: () => NOW, othersSpentToday: () => 6.99 });
+    expect(a.requests[0]!.maxBudgetUsd).toBe(0.01);
+  });
+
+  it("has no machine cap when it is 0 or unset", async () => {
+    for (const global of [0, undefined]) {
+      const dir = proj();
+      merges(dir, 5);
+      const r = await maybeDream({ dir, cfg: capped(global), runner: say(GOOD), now: () => NOW, othersSpentToday: () => 999 });
+      expect(r.kind).toBe("dreamed");
+    }
+  });
+
   it("a failed dream step changes nothing", async () => {
     const dir = proj();
     merges(dir, 5);
