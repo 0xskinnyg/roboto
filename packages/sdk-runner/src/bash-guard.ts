@@ -94,6 +94,12 @@ function checkGit(args: string[]): string | null {
   if (sub === "branch") {
     const deleting = rest.some((a) => a === "--delete" || hasShort(a, "d") || hasShort(a, "D"));
     if (deleting && rest.some((a) => isBase(a))) return "deleting the base branch is not allowed";
+    const moving = rest.some((a) => a === "--move" || a === "--force" || hasShort(a, "m") || hasShort(a, "M") || hasShort(a, "f"));
+    if (moving && rest.some((a) => !isFlag(a) && isBase(a))) return "moving, renaming or force-resetting the base branch is not allowed";
+  }
+  if (sub === "update-ref") {
+    const deleting = rest.some((a) => a === "--delete" || hasShort(a, "d"));
+    if (deleting && rest.some((a) => !isFlag(a) && isBase(a))) return "deleting the base branch ref is not allowed";
   }
   return null;
 }
