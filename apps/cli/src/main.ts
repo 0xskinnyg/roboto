@@ -164,6 +164,7 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
       const home = robotoHome(io.env);
       const detach = io.detach ?? detachRun;
       const ok = up(dirs, { home, alive: io.pidAlive ?? realPidAlive, detach: (dir) => {
+        requireConfigFile(dir);
         const runner = isSelfDir(home, dir) ? readSelf(home)?.runner : undefined;
         detach({ dir, fake: false, ...(runner ? { entry: entryOf(runner), supervise: true } : {}) });
       } }, out);
