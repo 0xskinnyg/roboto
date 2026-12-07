@@ -6,6 +6,10 @@ const denied = (c: string) => expect(checkBashCommand(c, CWD), c).not.toBeNull()
 const allowed = (c: string) => expect(checkBashCommand(c, CWD), c).toBeNull();
 
 describe("checkBashCommand", () => {
+  it("denies find -delete and find -exec rm outside the working directory", () => {
+    for (const c of ["find / -delete", "find ~ -name x -delete", "find ~ -exec rm -rf {} +", "find /tmp -execdir rm {} \\;", "sudo find / -delete", "find ../x -ok /bin/rm {} \\;", "find -L /tmp -delete", "find . /tmp -delete", "find $HOME -delete"]) denied(c);
+    for (const c of ["find . -delete", "find src -name '*.tmp' -delete", "find -delete", "find / -name x", "find ~ -exec grep x {} +", "sudo find . -exec rm {} +", "find /tmp -exec ls {} \\;"]) allowed(c);
+  });
   it("denies force pushes, allows plain pushes", () => {
     for (const c of ["git push --force", "git push -f origin x", "git push origin x --force-with-lease", "git push -fu origin x", "git push origin +x", "git -C sub push -f"]) denied(c);
     for (const c of ["git push", "git push origin feature", "git push -u origin feature", "git push origin HEAD:feature"]) allowed(c);
