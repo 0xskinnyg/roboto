@@ -57,14 +57,16 @@ export function toTomlValue(key: string, value: string): string {
 export function setTomlValue(text: string, key: string, raw: string): string {
   const cut = key.lastIndexOf(".");
   const [table, name] = cut >= 0 ? ([key.slice(0, cut), key.slice(cut + 1)] as [string, string]) : [null, key];
-  const lines = text.split("\n");
+  // The regexes below see line content only; the file's own ending is put back when joining.
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(/\r?\n/);
   let start = 0;
   let end = lines.findIndex((l) => /^\s*\[/.test(l));
   if (end < 0) end = lines.length;
   if (table) {
     const header = new RegExp(`^\\s*\\[\\s*${table.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\]\\s*(#.*)?$`);
     const h = lines.findIndex((l) => header.test(l));
-    if (h < 0) return text.replace(/\n*$/, "\n") + `\n[${table}]\n${name} = ${raw}\n`;
+    if (h < 0) return text.replace(/(\r?\n)*$/, eol) + [``, `[${table}]`, `${name} = ${raw}`, ``].join(eol);
     start = h + 1;
     const next = lines.findIndex((l, i) => i > h && /^\s*\[/.test(l));
     end = next < 0 ? lines.length : next;
@@ -74,13 +76,13 @@ export function setTomlValue(text: string, key: string, raw: string): string {
     const m = re.exec(lines[i]!);
     if (m) {
       lines[i] = `${m[1]}${raw}${m[3] ?? ""}`;
-      return lines.join("\n");
+      return lines.join(eol);
     }
   }
   let at = end;
   while (at > start && lines[at - 1]!.trim() === "") at--;
   lines.splice(at, 0, `${name} = ${raw}`);
-  return lines.join("\n");
+  return lines.join(eol);
 }
 
 const valueOf = (cfg: ReturnType<typeof loadConfig>, key: string): string => {
