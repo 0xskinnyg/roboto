@@ -772,7 +772,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `checkFind` only treats `-exec rm` as a delete, where the first word after `-exec` is the basename `rm`. `find ~ -exec sh -c 'rm -rf {}' \;`, `find / -exec env rm -rf {} +` and `find ~ -exec shred {} \;` are not denied.
   Change `checkFind` so that, for a starting path outside the cwd, it denies `-exec`, `-execdir`, `-ok` or `-okdir` whose command, up to `;` or `+`, is a shell `-c` string or a wrapper that resolves to `rm`, or is `shred` or `unlink`.
   Done when new cases in `packages/sdk-runner/test/bash-guard.test.ts` pass: those three commands are denied, and `find . -exec sh -c 'echo {}' \;` and `find ~ -exec grep foo {} \;` are allowed.
-- [ ] IMP-172 The Bash guard must deny `xargs rm -r` whose targets come from stdin, as in `find / | xargs rm -rf` (after: IMP-170)
+- [x] IMP-172 The Bash guard must deny `xargs rm -r` whose targets come from stdin, as in `find / | xargs rm -rf` (after: IMP-170)
   Evidence: for `xargs rm -rf`, `checkSegment` strips the `xargs` wrapper and `checkRm` then sees no operands. The targets are unknown, so the pipeline `find / -name '*.log' | xargs rm -rf` is allowed.
   Change the guard so that `xargs` running a recursive `rm` is denied when no operand follows the `rm` flags. Operands that are given must still go through the cwd check.
   Done when new cases in `packages/sdk-runner/test/bash-guard.test.ts` pass: `find / | xargs rm -rf` and `ls | xargs -0 rm -r` are denied, `xargs rm -rf ./tmp` is allowed, and `pnpm typecheck && pnpm test` passes.
