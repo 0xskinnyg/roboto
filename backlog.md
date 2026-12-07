@@ -812,7 +812,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `handleCommand` (apps/cli/src/control.ts) replies "Queued: X opens again before the next run" for any well-formed key. For a typo or wrong case, `applyInbox` (apps/cli/src/run.ts) only prints "no task X to reopen" to the run log, so the Discord user never learns that nothing happened.
   Change: `!reopen` reads the backlog as `!tasks` does. If no task has that key, reply that there is no such task and queue nothing. If a key differs only in case, name it in the reply. A known key behaves as now.
   Done when: tests for `handleCommand` show that an unknown key and a wrong-case key add nothing to the inbox and get the new reply, and that a known key is still queued. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-182 A very long rest such as `step_delay_seconds 30d` must wait, not run non-stop
+- [x] IMP-182 A very long rest such as `step_delay_seconds 30d` must wait, not run non-stop
   Evidence: `realSleep` in `apps/cli/src/run.ts` passes `seconds * 1000` straight to `setTimeout`. Node turns any delay above 2147483647 ms (about 24.8 days) into 1 ms. `roboto config set step_delay_seconds 30d` is accepted, so Roboto would then start tasks back to back and spend money. `tick_seconds` has the same path.
   Fix: make `realSleep` wait the full time in pieces no longer than 2147483647 ms, still ending at once when the signal aborts.
   Done when: a test with fake timers shows `realSleep` for 30 days is still pending after the first piece and resolves only after the full time, another shows an abort during a later piece resolves it, and `pnpm typecheck && pnpm test && pnpm build` passes.
