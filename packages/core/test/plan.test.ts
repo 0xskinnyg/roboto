@@ -47,6 +47,11 @@ describe("parsePlan", () => {
     expect(parsePlan("GOAL:\n- [ ] P1 Do it", [])).toMatchObject({ ok: false, error: expect.stringContaining("empty") });
     expect(parsePlan("", []).ok).toBe(false);
   });
+  it("refuses a GOAL line with no task lines and no DONE, with a clear reason, never a plan with zero tasks", () => {
+    for (const answer of ["GOAL: x", "GOAL: x\n", "GOAL: x\r\n", "Here is my plan:\nGOAL: x\nSome prose, no tasks."]) {
+      expect(parsePlan(answer, [])).toEqual({ ok: false, error: "the plan has a goal but no tasks" });
+    }
+  });
   it("accepts a GOAL label wrapped in bold or backticks, and a valid task after it", () => {
     for (const label of ["**GOAL:**", "**GOAL**:", "__GOAL:__", "`GOAL:`", "`GOAL`:"]) {
       expect(parsePlan(`${label} x\n- [ ] P1 Do it\n  Details.`, [])).toMatchObject({ ok: true, done: false, goal: "x", tasks: [{ key: "P1" }] });
