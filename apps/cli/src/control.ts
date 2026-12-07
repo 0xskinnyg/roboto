@@ -22,6 +22,12 @@ export interface ControlDeps {
   now: () => Date;
 }
 
+function readTasks(dir: string) {
+  const cfg = loadConfig(dir);
+  const file = join(resolve(dir), cfg.backlog);
+  return parseBacklog(existsSync(file) ? readFileSync(file, "utf8") : "");
+}
+
 /** What a command does, as text. Pure over the project folder: no network. */
 export function handleCommand(line: string, d: ControlDeps): string | null {
   const m = /^!(\w+)\s*([\s\S]*)$/.exec(line.trim());
@@ -36,9 +42,7 @@ export function handleCommand(line: string, d: ControlDeps): string | null {
       return "```\n" + lines.join("\n") + "\n```";
     }
     case "tasks": {
-      const cfg = loadConfig(d.dir);
-      const file = join(resolve(d.dir), cfg.backlog);
-      const tasks = parseBacklog(existsSync(file) ? readFileSync(file, "utf8") : "");
+      const tasks = readTasks(d.dir);
       const next = ready(tasks).slice(0, 8).map((t) => `• ${t.key} ${t.title}`.trimEnd());
       const human = tasks.filter((t) => t.status === "human").map((t) => `• ${t.key} ${t.title}`.trimEnd());
       return [`${tasks.filter((t) => t.status === "open").length} open, ${tasks.filter((t) => t.status === "done").length} done, ${human.length} need you`, next.length ? "Next:\n" + next.join("\n") : "Nothing is ready.", human.length ? "Needs you:\n" + human.join("\n") : ""].filter(Boolean).join("\n");
@@ -53,10 +57,16 @@ export function handleCommand(line: string, d: ControlDeps): string | null {
       if (!arg) return "Say what to do: `!ask <text>`";
       appendInbox(d.dir, arg);
       return "Queued. It becomes a task at the top of the backlog before the next run.";
-    case "reopen":
+    case "reopen": {
       if (!/^[\w.-]+$/.test(arg)) return "Name one task: `!reopen S2`";
+      const keys = readTasks(d.dir).map((t) => t.key);
+      if (!keys.includes(arg)) {
+        const close = keys.filter((k) => k.toLowerCase() === arg.toLowerCase()).map((k) => `\`${k}\``);
+        return `There is no task ${arg}. Nothing was queued.${close.length ? ` Did you mean ${close.join(" or ")}?` : ""}`;
+      }
       appendInbox(d.dir, `@reopen ${arg}`);
       return `Queued: ${arg} opens again before the next run.`;
+    }
     default:
       return `I do not know \`!${m[1]}\`. Try \`!help\`.`;
   }
