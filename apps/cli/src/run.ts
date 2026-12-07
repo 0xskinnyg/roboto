@@ -292,10 +292,25 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     }
   };
   listed();
-  /** Refreshes the lock, and says once when another Roboto has taken it. True when it is lost. */
+  /** Set by a failed lock write, cleared by a good one, so a lasting fault is reported once. */
+  let beatFailed = false;
+  /** Refreshes the lock, and says once when another Roboto has taken it. True when it is lost. A failed write is not a loss: the next beat tries again. */
   const heartbeat = (): boolean => {
     if (lostTo !== null) return true;
-    lostTo = lock.beat(opts.now());
+    try {
+      lostTo = lock.beat(opts.now());
+      beatFailed = false;
+    } catch (e) {
+      if (beatFailed) return false;
+      beatFailed = true;
+      const text = `could not refresh the workspace lock, will keep trying: ${e instanceof Error ? e.message : String(e)}`;
+      try {
+        note(`  … ${text}`, "info", text); // prints first, then logs
+      } catch {
+        /* what stopped the lock write (a full disk) can stop the activity log too */
+      }
+      return false;
+    }
     if (lostTo === null) return false;
     const text = `this workspace is now held by pid ${lostTo}: this instance is stopping`;
     note(`  … ${text}`, "result", text);
