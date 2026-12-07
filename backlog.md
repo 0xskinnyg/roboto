@@ -860,7 +860,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `decideCommand` in apps/cli/src/decisions.ts lists open decisions without checking for `roboto.toml`. In the wrong folder it prints "no open decisions.", so the owner thinks nothing is waiting. `roboto decide <id> <answer>` there says "no decision <id>", which is also misleading.
   Fix: call `requireConfigFile` for the resolved folder before listing, showing or answering, as `pause` in apps/cli/src/pause.ts does.
   Done when: tests in apps/cli/test/decide.test.ts show that list, show and answer in a plain temp folder each fail with the "Run: roboto init" message and create no files, the existing tests still pass, and `pnpm typecheck && pnpm test && pnpm build` succeeds.
-- [ ] IMP-194 `roboto jira setup` must offer every project, not only the first 50
+- [x] IMP-194 `roboto jira setup` must offer every project, not only the first 50
   Evidence: `projects()` in packages/backlog-worker/src/rest-client.ts requests `/rest/api/3/project/search?maxResults=50&orderBy=name` once and ignores further pages. An account with more than 50 projects cannot pick a later one from the menu in apps/cli/src/jira.ts.
   Fix: follow the pages with `startAt` until the reply has `isLast: true` or has no values. Put a fixed upper limit on the number of pages so a bad server cannot loop forever.
   Done when: tests in packages/backlog-worker/test/rest-client.test.ts with a fake fetch show that two pages are both returned in order, that a reply without `isLast` followed by an empty page ends the loop, and that a server which never ends stops at the limit. `pnpm typecheck && pnpm test` passes.
