@@ -538,6 +538,23 @@ describe("failures", () => {
     expect(out.message).toContain("time limit");
   });
 
+  it.each([3e9, 1e12])("does not abort a step when the time limit (%d ms) is longer than a timer holds", async (stepTimeoutMs) => {
+    let aborted: boolean | undefined;
+    const slow: AgentRunner = {
+      // eslint-disable-next-line require-yield
+      async *run(req: StepRequest): AsyncGenerator<never, StepResult> {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        aborted = req.signal?.aborted;
+        return { outcome: aborted ? "aborted" : "success", sessionId: null, numTurns: 1, costUsd: 0, text: "TASK: none", errors: [] };
+      },
+    };
+    const w = world({}, { runner: slow, config: { ...CFG, stepTimeoutMs } });
+    const out = await runOnce(w.deps);
+    expect(aborted).toBe(false);
+    expect(w.records[0]?.result.outcome).toBe("success");
+    expect(out).not.toMatchObject({ code: "timeout" });
+  });
+
   it("still stops with `paused` when the person aborts, not the timeout", async () => {
     const ctl = new AbortController();
     const w = world({}, { runner: hung, config: { ...CFG, stepTimeoutMs: 60_000 }, signal: ctl.signal });
