@@ -53,6 +53,37 @@ describe("ShellChecks", () => {
     expect(r.ok).toBe(false);
     expect(r.output).toContain("timed out");
   });
+  it.each([
+    { end: "echo ok", ok: true, says: "\nok\n" },
+    { end: "exit 1", ok: false, says: "exit code 1" },
+  ])("does not wait for a background process once the shell has exited ($end)", async ({ end, ok, says }) => {
+    const d = dir();
+    const started = Date.now();
+    const r = await new ShellChecks(60_000).run(d, [`sleep 30 & echo $! > pid; ${end}`]);
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(r.ok).toBe(ok);
+    expect(r.output).toContain(says);
+    expect(r.output).not.toContain("timed out");
+    const pid = Number(readFileSync(join(d, "pid"), "utf8"));
+    await until(() => !alive(pid));
+  });
+  it("does not wait for a background process that left the process group", async () => {
+    const d = dir();
+    // The sleeper starts its own session and holds on to the output, so the group kill cannot reach it.
+    const escape = `perl -MPOSIX -e 'if (my $p = fork) { open F, ">", "pid"; print F $p; close F; print "ok\\n"; exit } POSIX::setsid(); exec "sleep", "30"'`;
+    const started = Date.now();
+    const r = await new ShellChecks(60_000).run(d, [escape]);
+    const pid = Number(readFileSync(join(d, "pid"), "utf8"));
+    try {
+      expect(Date.now() - started).toBeLessThan(5000);
+      expect(r.ok).toBe(true);
+      expect(r.output).toContain("\nok\n");
+      expect(r.output).not.toContain("timed out");
+      expect(alive(pid)).toBe(true);
+    } finally {
+      if (alive(pid)) process.kill(pid, "SIGKILL");
+    }
+  });
   it("on abort kills the command and what it started, and runs nothing more", async () => {
     const d = dir();
     const ctl = new AbortController();
