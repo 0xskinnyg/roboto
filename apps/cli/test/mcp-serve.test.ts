@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { decisionFor } from "@roboto/core";
+import type { Decision } from "@roboto/shared";
 import { describe, expect, it, vi } from "vitest";
 import { decideCommand, saveDecision } from "../src/decisions.js";
 import { handlers, respond, serve } from "../src/mcp-serve.js";
@@ -126,6 +127,41 @@ describe("roboto mcp serve", () => {
     expect(r.error).toBeUndefined();
     expect(r.result.isError).toBe(true);
     expect(r.result.content[0]!.text).toContain("roboto.toml");
+  });
+
+  /** A guard decision `d1` with its options rearranged. */
+  function withOptions(arrange: (options: Decision["options"]) => Decision["options"]) {
+    const dir = setup(true);
+    const d = decisionFor({ code: "guard", message: "Msg.", task: "T1" }, { id: "d1", now: NOW })!;
+    saveDecision(dir, { ...d, options: arrange(d.options) });
+    return { dir, options: d.options };
+  }
+  const saved = (dir: string) => JSON.parse(readFileSync(join(dir, ".roboto", "decisions", "d1.json"), "utf8"));
+
+  it("tasks numbers the choices the way answer_decision reads them, with Other as 0", async () => {
+    const otherFirst = (o: Decision["options"]) => [o.at(-1)!, ...o.slice(0, -1)];
+    const { dir, options } = withOptions(otherFirst);
+    const [list] = await talk(dir, [call("tasks")]);
+    const listed = [...text(list).matchAll(/^ {4}(\d+)\. (.+)$/gm)].map((m) => ({ n: m[1]!, label: m[2]! }));
+    expect(listed.map((l) => l.n)).toEqual(["1", "2", "3", "0"]);
+    expect(listed.at(-1)!.label).toContain("0 <message>");
+
+    for (const { n, label } of listed.filter((l) => l.n !== "0")) {
+      const fresh = withOptions(otherFirst).dir;
+      const [r] = await talk(fresh, [call("answer_decision", { id: "d1", answer: n })]);
+      expect(r.result.isError).toBeUndefined();
+      expect(saved(fresh).answer.choice).toBe(options.find((o) => o.label === label)!.key);
+    }
+
+    await talk(dir, [call("answer_decision", { id: "d1", answer: "0 do it by hand" })]);
+    expect(saved(dir).answer).toMatchObject({ choice: options.find((o) => o.action === "other")!.key, text: "do it by hand" });
+  });
+
+  it("tasks does not offer 0 when a decision has no other option", async () => {
+    const { dir } = withOptions((o) => o.filter((x) => x.action !== "other"));
+    const [list] = await talk(dir, [call("tasks")]);
+    expect(text(list)).toContain("    1. ");
+    expect(text(list)).not.toMatch(/^ {4}0\. /m);
   });
 
   it("ask writes to the inbox", async () => {

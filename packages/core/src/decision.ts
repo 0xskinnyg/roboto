@@ -90,7 +90,7 @@ export interface Answer {
 }
 
 /** The choices a person picks by number. Other is not among them: it is `0`. */
-function numbered(d: Decision): DecisionOption[] {
+export function numbered(d: Decision): DecisionOption[] {
   return d.options.filter((o) => o.action !== "other");
 }
 
