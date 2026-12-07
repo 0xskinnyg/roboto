@@ -808,7 +808,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `applyAnswer` (packages/core/src/decision.ts) accepts only bare digits as a choice, while the menus show "1) label". A reply of "2)" or "2." becomes the "Other" action. `answerDecision` (apps/cli/src/decisions.ts) then reopens the task with the note "the owner says: 2)", even if choice 2 was to skip it.
   Change: treat digits followed by a single "." or ")" as that number, with the same errors for 0 and out-of-range values. Text such as "2 retries are enough" or "1.5" stays free text.
   Done when: tests in packages/core/test/decision.test.ts cover "2)", "2.", "0)", an out-of-range "9.", "1.5" and a sentence starting with a number. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-181 `!reopen` of a task that does not exist must say so instead of "Queued"
+- [x] IMP-181 `!reopen` of a task that does not exist must say so instead of "Queued"
   Evidence: `handleCommand` (apps/cli/src/control.ts) replies "Queued: X opens again before the next run" for any well-formed key. For a typo or wrong case, `applyInbox` (apps/cli/src/run.ts) only prints "no task X to reopen" to the run log, so the Discord user never learns that nothing happened.
   Change: `!reopen` reads the backlog as `!tasks` does. If no task has that key, reply that there is no such task and queue nothing. If a key differs only in case, name it in the reply. A known key behaves as now.
   Done when: tests for `handleCommand` show that an unknown key and a wrong-case key add nothing to the inbox and get the new reply, and that a known key is still queued. `pnpm typecheck && pnpm test` passes.
