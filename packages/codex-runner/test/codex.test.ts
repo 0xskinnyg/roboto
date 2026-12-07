@@ -42,7 +42,7 @@ describe("eventsFrom", () => {
 });
 
 /** A Codex that replays scripted events, and records how it was used. */
-function fakeCodex(events: ThreadEvent[], opts: { throws?: Error } = {}) {
+function fakeCodex(events: ThreadEvent[], opts: { throws?: Error; throwsAfter?: Error } = {}) {
   const log = { ctor: undefined as unknown, started: undefined as ThreadOptions | undefined, resumed: undefined as { id: string; options?: ThreadOptions } | undefined, input: undefined as unknown, signal: undefined as unknown };
   class FakeCodex {
     constructor(o?: unknown) {
@@ -54,7 +54,12 @@ function fakeCodex(events: ThreadEvent[], opts: { throws?: Error } = {}) {
           log.input = input;
           log.signal = turn?.signal;
           if (opts.throws) throw opts.throws;
-          return { events: (async function* () { yield* events; })() };
+          return {
+            events: (async function* () {
+              yield* events;
+              if (opts.throwsAfter) throw opts.throwsAfter;
+            })(),
+          };
         },
       };
     }
@@ -158,10 +163,33 @@ describe("CodexRunner", () => {
     }
   });
 
-  it("is aborted when the step is stopped", async () => {
+  const stopped = async (events: ThreadEvent[], opts: { throws?: Error; throwsAfter?: Error } = {}) => {
     const ctl = new AbortController();
     ctl.abort();
-    const { result } = await drain(new CodexRunner({ load: fakeCodex([], { throws: new Error("aborted") }).load, env: {} }).run(req("tools: [Edit]", { signal: ctl.signal })));
-    expect(result.outcome).toBe("aborted");
+    const runner = new CodexRunner({ load: fakeCodex(events, opts).load, env: {}, prices, unpricedStepUsd: 0.6 });
+    return (await drain(runner.run(req("tools: [Edit]", { signal: ctl.signal })))).result;
+  };
+  const endings = [{ throwsAfter: new Error("aborted") }, {}]; // the stream throws, or just ends
+
+  it("a step stopped before any turn started costs nothing", async () => {
+    for (const result of [await stopped([], { throws: new Error("aborted") }), ...(await Promise.all(endings.map((o) => stopped([{ type: "thread.started", thread_id: "thr_1" }], o))))]) {
+      expect(result).toMatchObject({ outcome: "aborted", costUsd: 0, numTurns: 0, text: null, errors: [] });
+    }
+  });
+
+  it("a step stopped after a turn started, with no usage yet, is charged the flat estimate", async () => {
+    for (const ending of endings) {
+      const result = await stopped(GOOD.filter((e) => e.type !== "turn.completed"), ending);
+      expect(result).toMatchObject({ outcome: "aborted", sessionId: "thr_1", numTurns: 1, costUsd: 0.6, estimated: true, text: null, errors: [] });
+      expect(result.usage).toBeUndefined();
+    }
+  });
+
+  it("a step stopped after its turn completed is charged for the tokens, and stays aborted", async () => {
+    for (const ending of endings) {
+      const result = await stopped(GOOD, ending); // $3, over the $1 cap
+      expect(result).toMatchObject({ outcome: "aborted", costUsd: 3, estimated: true, text: null, errors: [] });
+      expect(result.usage).toMatchObject({ inputTokens: 1_000_000, outputTokens: 100_000 });
+    }
   });
 });

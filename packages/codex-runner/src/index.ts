@@ -105,11 +105,23 @@ export class CodexRunner implements AgentRunner {
         yield* eventsFrom(e);
       }
     } catch (err) {
-      if (req.signal?.aborted) return { outcome: "aborted", sessionId, numTurns: turns, costUsd: 0, text: null, errors: [] };
-      errors.push((err as Error).message);
+      if (!req.signal?.aborted) errors.push((err as Error).message);
     }
 
     const est = estimateCost(req.spec.model, toUsage(usage), this.opts.prices ?? {}, this.opts.unpricedStepUsd ?? 1);
+    // Stopped, whether the stream threw or just ended. Once a turn has started, money was spent: never record it as free.
+    if (req.signal?.aborted) {
+      return {
+        outcome: "aborted",
+        sessionId,
+        numTurns: turns,
+        costUsd: turns === 0 ? 0 : est.costUsd,
+        ...(turns === 0 ? {} : { estimated: true }),
+        ...(usage ? { usage: toUsage(usage)! } : {}),
+        text: null,
+        errors: [],
+      };
+    }
     const failed = errors.length > 0 || text === null;
     // A flat charge is a guess, not a measure of the step: with 0 for it, only a cost priced from tokens can be over the cap.
     const priced = estimateCost(req.spec.model, toUsage(usage), this.opts.prices ?? {}, 0).costUsd;
