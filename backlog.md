@@ -852,7 +852,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `decideCommand` in `apps/cli/src/decisions.ts` prints `followUp(dir, d)` so the owner is not left with only the label. The Discord reply path in `apps/cli/src/control.ts` sends only `Answered <id>: <label>`. A Discord user is not told, for example, that the task stays [!] until they edit `roboto.toml`, or that the task was not found.
   Fix: add the `followUp` line to the Discord reply, keeping the whole reply within Discord's length limit when the free-text answer is long.
   Done when: tests in `apps/cli/test/discord-decisions.test.ts` show the follow-up line for a skip answer and for a missing task, and a long free-text answer still gets a reply that fits and includes the follow-up. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-192 `roboto logs` in a folder that is not a Roboto workspace must say so instead of "no events yet"
+- [x] IMP-192 `roboto logs` in a folder that is not a Roboto workspace must say so instead of "no events yet"
   Evidence: `logsCommand` in `apps/cli/src/logs.ts` never checks the folder. A mistyped path prints "no events yet.", and with `-f` it waits forever.
   Fix: when the folder has neither the config file nor `.roboto/events.jsonl`, fail with the same message `pause` and `ask` use (`requireConfigFile`), with or without `-f`. A folder with recorded events still prints them, and a workspace with no events still says "no events yet.".
   Done when: tests in `apps/cli/test/logs.test.ts` cover the non-workspace folder (with and without follow) and the empty workspace. `pnpm typecheck && pnpm test` passes.
