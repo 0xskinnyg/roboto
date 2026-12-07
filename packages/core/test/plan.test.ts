@@ -480,6 +480,18 @@ describe("DROP: settling tasks that wait for a person", () => {
   it("lists a task dropped twice once", () => {
     expect(parsePlan("DROP: H1 - a\nDROP: H1 - again", two)).toEqual({ ok: true, done: true, why: "settled H1", drops: [{ key: "H1", why: "a" }] });
   });
+  it("a key dropped twice, with another drop between and a plan after, gives one drop and keeps the first reason", () => {
+    const p = parsePlan("DROP: H1 - first\nDROP: H2 - b\nDROP: H1 - second\nGOAL: g\n- [ ] IMP-1 New", two);
+    expect(p).toMatchObject({ ok: true, done: false, drops: [{ key: "H1", why: "first" }, { key: "H2", why: "b" }] });
+    expect(p.ok && p.drops).toHaveLength(2);
+  });
+  it("a refused drop of an open or a done task names the key, even after a valid drop and with a plan", () => {
+    const mixed = parseBacklog("- [!] H1 Stuck\n- [ ] T1 Open\n- [x] D1 Done\n");
+    for (const key of ["T1", "D1"]) {
+      const p = parsePlan(`DROP: H1 - ok\nDROP: ${key} - no\nGOAL: g\n- [ ] IMP-1 New`, mixed);
+      expect(p).toMatchObject({ ok: false, error: expect.stringContaining(key) });
+    }
+  });
   it("applyDrops closes the task and writes why under it, so what waited for it can run", () => {
     const text = applyDrops("- [!] H1 Stuck\n- [ ] T1 After (after: H1)\n", [{ key: "H1", why: "replaced" }]);
     expect(text).toContain("- [x] H1 Stuck\n  Roboto: settled by the audit without a person: replaced");
