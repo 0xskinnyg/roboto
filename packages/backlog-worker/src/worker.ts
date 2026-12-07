@@ -43,10 +43,16 @@ export function startWorker(deps: WorkerDeps): Worker {
   let last: string | undefined;
   let running: Promise<void> | undefined;
   let again = false;
+  let forced = false; // a refresh or poll is waiting: the next pass syncs even if the backlog did not change
   let poll: unknown;
   const pollMs = deps.pollMs ?? 0;
 
   const pass = async (): Promise<void> => {
+    // Taken before the first await, so a pass already running cannot cancel a later request.
+    if (forced) {
+      forced = false;
+      last = undefined; // forget what was synced: the point is to look at Jira again
+    }
     try {
       const active = deps.activeTask?.();
       const tasks = parseTasks(await deps.readFile(deps.backlogPath)).map((t) => (active && t.key === active && t.status === "open" ? { ...t, active: true } : t));
@@ -88,7 +94,7 @@ export function startWorker(deps: WorkerDeps): Worker {
     poll = setTimer(() => {
       poll = undefined;
       if (stopped) return;
-      last = undefined; // forget what was synced: the point is to look at Jira again
+      forced = true;
       run();
       arm();
     }, pollMs);
@@ -99,7 +105,7 @@ export function startWorker(deps: WorkerDeps): Worker {
   return {
     refresh() {
       if (stopped) return;
-      last = undefined;
+      forced = true;
       run();
     },
     stop() {

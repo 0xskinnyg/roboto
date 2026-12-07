@@ -60,6 +60,33 @@ function rig(text: string, client = new FakeJira()) {
   };
 }
 
+/** A FakeJira whose first `listTickets` stays open until `release()`. `started` resolves once it is in flight. */
+function heldJira() {
+  const client = new FakeJira();
+  const list = client.listTickets.bind(client);
+  let release!: () => void;
+  let begun!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const started = new Promise<void>((r) => (begun = r));
+  let lists = 0;
+  client.listTickets = async () => {
+    const tickets = await list();
+    if (++lists === 1) {
+      begun();
+      await gate;
+    }
+    return tickets;
+  };
+  return {
+    client,
+    started,
+    release,
+    get lists() {
+      return lists;
+    },
+  };
+}
+
 const FULL = "# Goal\n- [ ] A-1 First\n  body one\n- [x] A-2 Second\n- [!] A-3 Third\n";
 
 describe("parseTasks / changedSince", () => {
@@ -133,6 +160,26 @@ describe("startWorker", () => {
     r.write(FULL);
     await r.fire();
     expect(client.tickets).toHaveLength(3);
+  });
+
+  it("does not sync on a file change that leaves the tasks unchanged", async () => {
+    const r = rig(FULL);
+    await r.worker.idle();
+    const calls = r.client.calls.length;
+    r.write(FULL);
+    expect(r.pending).toBe(1);
+    await r.fire();
+    expect(r.client.calls.length).toBe(calls);
+  });
+
+  it("keeps a refresh asked for while a sync is running", async () => {
+    const held = heldJira();
+    const r = rig(FULL, held.client);
+    await held.started;
+    r.worker.refresh();
+    held.release();
+    await r.worker.idle();
+    expect(held.lists).toBe(2);
   });
 
   it("stop() ends the watch and ignores later events", async () => {
@@ -223,6 +270,17 @@ describe("looking at Jira on a timer", () => {
     await r.tick();
     expect(r.file).toContain("From Jira");
     expect(r.timers).toHaveLength(1); // armed again
+  });
+
+  it("keeps a poll that fires while a sync is running", async () => {
+    const held = heldJira();
+    const r = polled(held.client);
+    await held.started;
+    const ticked = r.tick();
+    held.release();
+    await ticked;
+    expect(held.lists).toBe(2);
+    r.worker.stop();
   });
 
   it("stops polling when the worker stops, and never polls when pollMs is 0", async () => {
