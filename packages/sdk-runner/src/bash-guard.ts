@@ -144,16 +144,43 @@ function outside(target: string, cwd: string): boolean {
   return rel === ".." || rel.startsWith("../") || isAbsolute(rel);
 }
 
-function checkRm(args: string[], cwd: string): string | null {
+/** The words that are not flags or redirections (`2>/dev/null`, `< list`). */
+function withoutRedirects(args: string[]): string[] {
+  const operands: string[] = [];
+  for (let k = 0; k < args.length; k++) {
+    const redirect = /^\d*[<>]+(.*)$/.exec(args[k] as string);
+    if (!redirect) operands.push(args[k] as string);
+    else if (redirect[1] === "") k++; // the target is the next word
+  }
+  return operands.filter((a) => !isFlag(a));
+}
+
+/** `xargs` is null when `rm` does not run under xargs, else the replacement strings (`-I{}`) xargs fills from stdin. */
+function checkRm(args: string[], cwd: string, xargs: string[] | null): string | null {
   const flags = args.filter(isFlag);
   const recursive = flags.some((f) => f === "--recursive" || hasShort(f, "r") || hasShort(f, "R"));
   if (!recursive) return null;
+  if (xargs !== null) {
+    const operands = withoutRedirects(args);
+    if (operands.length === 0 || operands.some((o) => xargs.some((r) => o.includes(r))))
+      return "recursive rm of targets from stdin is not allowed";
+  }
   const bad = args.filter((a) => !isFlag(a)).find((t) => outside(t, cwd));
   return bad === undefined ? null : `recursive rm of ${bad} is outside the working directory`;
 }
 
-/** Finds where the real command starts in `words`. */
-function stripWrappers(words: string[]): { i: number; unsure: boolean; inner: string[] } {
+/** The replacement string an xargs option sets, and how many words the option takes; null for other options. */
+function xargsReplace(flag: string, next: string | undefined): { value: string | undefined; width: number } | null {
+  const long = /^--replace(?:=(.*))?$/.exec(flag);
+  if (long) return { value: long[1] || "{}", width: 1 };
+  const short = /^-[0oprtx]*([IJi])(.*)$/.exec(flag);
+  if (!short) return null;
+  if (short[2]) return { value: short[2], width: 1 };
+  return short[1] === "i" ? { value: "{}", width: 1 } : { value: next, width: 2 };
+}
+
+/** Finds where the real command starts in `words`. `xargs` is as in `checkRm`. */
+function stripWrappers(words: string[]): { i: number; unsure: boolean; inner: string[]; xargs: string[] | null } {
   // Drop `VAR=value` prefixes and wrappers such as `sudo` or `env`, with their flags.
   // A flag that takes a separate value (`sudo -u root`) skips that value too.
   let i = 0;
@@ -161,18 +188,24 @@ function stripWrappers(words: string[]): { i: number; unsure: boolean; inner: st
   let unsure = false;
   let positionals = 0;
   const inner: string[] = [];
+  let xargs: string[] | null = null;
   while (i < words.length) {
     const w = words[i] as string;
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) i++;
     else if (WRAPPERS.has(w)) {
       wrapper = w;
+      if (w === "xargs") xargs ??= [];
       positionals = WRAPPER_POSITIONALS[w] ?? 0;
       i++;
     } else if (positionals > 0 && !isFlag(w)) {
       positionals--;
       i++;
     } else if (i > 0 && isFlag(w)) {
-      if (WRAPPER_VALUE_FLAGS[wrapper]?.has(w)) {
+      const replace = wrapper === "xargs" ? xargsReplace(w, words[i + 1]) : null;
+      if (replace) {
+        if (replace.value) xargs?.push(replace.value);
+        i += replace.width;
+      } else if (WRAPPER_VALUE_FLAGS[wrapper]?.has(w)) {
         if (wrapper === "env" && (w === "-S" || w === "--split-string") && words[i + 1] !== undefined) inner.push(words[i + 1] as string);
         i += 2;
       } else {
@@ -181,7 +214,7 @@ function stripWrappers(words: string[]): { i: number; unsure: boolean; inner: st
       }
     } else break;
   }
-  return { i, unsure, inner };
+  return { i, unsure, inner, xargs };
 }
 
 /** The strings a shell with these arguments runs: the `-c` string and any here-strings. */
@@ -261,17 +294,20 @@ function knownFlag(wrapper: string, flag: string): boolean {
   return values.has(flag.slice(0, 2));
 }
 
-function checkSegment(words: string[], cwd: string, depth: number): string | null {
+function checkSegment(words: string[], cwd: string, depth: number, outerXargs: string[] | null): string | null {
   for (const w of words) if (SECRET_PATH.test(w) || isSecretsEnvWord(w)) return "reading ~/.ssh, ~/.config/gh or ~/.roboto/secrets.env is not allowed";
-  const { i, unsure, inner } = stripWrappers(words);
+  const stripped = stripWrappers(words);
+  const { i, unsure, inner } = stripped;
+  // An outer `xargs` still applies to nested commands and later suffixes.
+  const xargs = stripped.xargs === null ? outerXargs : [...(outerXargs ?? []), ...stripped.xargs];
   for (const s of inner) {
-    const reason = depth < 4 ? checkBashCommand(s, cwd, depth + 1) : null;
+    const reason = depth < 4 ? checkBashCommand(s, cwd, depth + 1, xargs) : null;
     if (reason) return reason;
   }
   if (unsure && depth < 4) {
     // Not sure where the real command starts: check every suffix of the words as if it were the command.
     for (let k = i; k < words.length; k++) {
-      const reason = checkSegment(words.slice(k), cwd, depth + 1);
+      const reason = checkSegment(words.slice(k), cwd, depth + 1, xargs);
       if (reason) return reason;
     }
   }
@@ -280,15 +316,15 @@ function checkSegment(words: string[], cwd: string, depth: number): string | nul
   if (SHELLS.has(cmd)) {
     if (depth >= 4) return null;
     for (const text of shellStrings(args)) {
-      const reason = checkBashCommand(text, cwd, depth + 1);
+      const reason = checkBashCommand(text, cwd, depth + 1, xargs);
       if (reason) return reason;
     }
     return null;
   }
   // `eval` runs its joined arguments as a new command line.
-  if (cmd === "eval") return args.length > 0 && depth < 4 ? checkBashCommand(args.join(" "), cwd, depth + 1) : null;
+  if (cmd === "eval") return args.length > 0 && depth < 4 ? checkBashCommand(args.join(" "), cwd, depth + 1, xargs) : null;
   if (cmd === "git") return checkGit(args);
-  if (cmd === "rm") return checkRm(args, cwd);
+  if (cmd === "rm") return checkRm(args, cwd, xargs);
   if (cmd === "find") return checkFind(args, cwd, depth);
   if (["npm", "pnpm", "yarn", "cargo"].includes(cmd) && args.some((a, k) => a === "publish" && args[k - 1] !== "run")) return "publishing packages is not allowed";
   if (cmd === "twine" && args.includes("upload")) return "publishing packages is not allowed";
@@ -296,9 +332,9 @@ function checkSegment(words: string[], cwd: string, depth: number): string | nul
 }
 
 /** The reason a Bash command must be denied, or `null` when it may run. Pure. */
-export function checkBashCommand(command: string, cwd: string, depth = 0): string | null {
+export function checkBashCommand(command: string, cwd: string, depth = 0, xargs: string[] | null = null): string | null {
   for (const words of splitCommand(command)) {
-    const reason = checkSegment(words, cwd, depth);
+    const reason = checkSegment(words, cwd, depth, xargs);
     if (reason) return reason;
   }
   return null;

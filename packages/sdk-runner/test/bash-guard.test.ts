@@ -114,6 +114,38 @@ describe("checkBashCommand", () => {
     for (const c of ["timeout 10 git status", "timeout -s KILL 10 ls", "doas ls", "setsid ls", "stdbuf -oL ls", "ionice -c 2 ls"]) allowed(c);
     for (const c of ["sudo -E ls", "xargs -0 echo", "sudo -E git push", "sudo -r role ls", "sudo -u root ls", "env -u FOO ls", "xargs -n1 echo", "xargs -I {} echo {}", "nice -n 5 ls", "sudo -u root git push", "env -u FOO git status"]) allowed(c);
   });
+  it("denies a recursive rm under xargs whose targets come from stdin", () => {
+    for (const c of [
+      "find / | xargs rm -rf",
+      "ls | xargs -0 rm -r",
+      "ls | sudo xargs rm -rf",
+      "ls | xargs -n 1 rm -r --",
+      "ls | xargs nice rm -rf",
+      "ls | xargs -E x rm -rf",
+      "find / | xargs rm -rf 2>/dev/null",
+      "xargs rm -rf < list.txt",
+      "find / | xargs rm -rf > log 2>&1",
+      "ls | xargs sh -c 'rm -rf'",
+      "ls | xargs sh -c 'rm -rf \"$@\"' sh",
+      "xargs rm -rf /etc",
+    ])
+      denied(c);
+    for (const c of ["xargs rm -rf ./tmp", "ls | xargs rm -f", "ls | xargs -0 rm", "rm -rf", "xargs rm -rf ./tmp 2>/dev/null"]) allowed(c);
+  });
+  it("denies a recursive rm of an xargs replacement string", () => {
+    for (const c of [
+      "ls / | xargs -I{} rm -rf {}",
+      "ls / | xargs -I {} rm -rf ./tmp/{}",
+      "ls / | xargs -I % rm -r %",
+      "ls / | xargs -J % rm -r %",
+      "ls / | xargs -0I{} rm -rf {}",
+      "ls / | xargs -i rm -rf {}",
+      "ls / | xargs --replace=X rm -rf X",
+      "ls / | xargs -I{} sh -c 'rm -rf {}'",
+    ])
+      denied(c);
+    for (const c of ["ls | xargs -I{} rm -rf ./tmp", "ls | xargs -I{} rm -f {}", "ls | xargs -I{} echo {}"]) allowed(c);
+  });
   it("sees through eval and shell here-strings", () => {
     for (const c of ['eval "git push -f"', "eval git push --force", 'eval eval "git push -f"', 'eval "echo hi; git push -f"', 'bash <<< "git push -f"', "sh <<<'git push --force'", 'bash <<<"git push -f"', 'sudo bash <<< "npm publish"', 'eval "bash <<< \'git push -f\'"']) denied(c);
     for (const c of ['eval "echo hi"', "eval", "eval eval", 'bash <<< "echo hi"', 'cat <<< "git push -f"', 'eval "git push origin feature"']) allowed(c);
