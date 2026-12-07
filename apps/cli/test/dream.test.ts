@@ -173,6 +173,79 @@ describe("pruneNotes", () => {
   });
 });
 
+describe("maybeDream pruning", () => {
+  const name = (i: number) => `2026-11-01T00-00-00-${String(i).padStart(3, "0")}.md`;
+  const seeded = () => {
+    const dir = proj();
+    const nd = join(dir, ".roboto", "notes");
+    mkdirSync(nd, { recursive: true });
+    for (let i = 0; i < 210; i++) writeFileSync(join(nd, name(i)), `note number ${i}.`);
+    return { dir, nd };
+  };
+  const newest = Array.from({ length: 200 }, (_, i) => name(i + 10));
+  const left = (nd: string) => readdirSync(nd).sort();
+
+  it("prunes when dreaming is disabled", async () => {
+    const { dir, nd } = seeded();
+    const a = say(GOOD);
+    expect(await maybeDream({ dir, cfg: cfg("[dream]\nenabled = false\n"), runner: a, now: () => NOW })).toEqual({ kind: "skipped" });
+    expect(a.requests).toHaveLength(0);
+    expect(left(nd)).toEqual(newest);
+  });
+
+  it("prunes after a rejected dream", async () => {
+    const { dir, nd } = seeded();
+    merges(dir, 5);
+    const r = await maybeDream({ dir, cfg: cfg(), runner: say("no memory"), now: () => NOW });
+    expect(r.kind).toBe("rejected");
+    expect(left(nd)).toEqual(newest);
+  });
+
+  it("prunes when the dream is not due", async () => {
+    const { dir, nd } = seeded();
+    const a = say(GOOD);
+    expect(await maybeDream({ dir, cfg: cfg(), runner: a, now: () => NOW })).toEqual({ kind: "skipped" });
+    expect(a.requests).toHaveLength(0);
+    expect(left(nd)).toEqual(newest);
+  });
+
+  it("prunes when the dream is skipped for budget", async () => {
+    const { dir, nd } = seeded();
+    merges(dir, 5);
+    new FileStore(dir).appendLedger({ at: NOW.toISOString(), stepId: "x", role: "executor", provider: "claude", model: "m", outcome: "success", costUsd: 999 });
+    const a = say(GOOD);
+    expect(await maybeDream({ dir, cfg: cfg(), runner: a, now: () => NOW })).toEqual({ kind: "skipped" });
+    expect(a.requests).toHaveLength(0);
+    expect(left(nd)).toEqual(newest);
+  });
+
+  it("prunes when the dream throws, and keeps the original error", async () => {
+    const { dir, nd } = seeded();
+    merges(dir, 5);
+    const othersSpentToday = () => { throw new Error("boom"); };
+    await expect(maybeDream({ dir, cfg: cfg(), runner: say(GOOD), now: () => NOW, othersSpentToday })).rejects.toThrow("boom");
+    expect(left(nd)).toEqual(newest);
+  });
+
+  it("does not fail when the notes cannot be listed", async () => {
+    const dir = proj();
+    mkdirSync(join(dir, ".roboto"), { recursive: true });
+    writeFileSync(join(dir, ".roboto", "notes"), "not a folder");
+    expect(await maybeDream({ dir, cfg: cfg("[dream]\nenabled = false\n"), runner: say(GOOD), now: () => NOW })).toEqual({ kind: "skipped" });
+  });
+
+  it("gives a running dream the newest notes, then prunes", async () => {
+    const { dir, nd } = seeded();
+    merges(dir, 5);
+    const a = say(GOOD);
+    expect((await maybeDream({ dir, cfg: cfg(), runner: a, now: () => NOW })).kind).toBe("dreamed");
+    for (let i = 204; i < 210; i++) expect(a.requests[0]!.prompt).toContain(`note number ${i}.`);
+    // the dream's own answer is saved as a note, and counts among the 200
+    expect(left(nd)).toHaveLength(200);
+    expect(left(nd).slice(0, 199)).toEqual(newest.slice(1));
+  });
+});
+
 describe("withMemory", () => {
   const drain = async (r: FakeAgent, role: string, dir: string) => {
     const wrapped = withMemory(r, dir);
