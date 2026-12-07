@@ -1,10 +1,26 @@
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ShellChecks } from "../src/checks.js";
 
 const dir = () => mkdtempSync(join(tmpdir(), "roboto-checks-"));
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const until = async (ready: () => boolean) => {
+  const end = Date.now() + 4000;
+  while (!ready()) {
+    if (Date.now() > end) throw new Error("waited too long");
+    await new Promise((r) => setTimeout(r, 10));
+  }
+};
 
 describe("ShellChecks", () => {
   it("runs commands in order and reports their output", async () => {
@@ -36,6 +52,41 @@ describe("ShellChecks", () => {
     expect(Date.now() - started).toBeLessThan(5000);
     expect(r.ok).toBe(false);
     expect(r.output).toContain("timed out");
+  });
+  it("on abort kills the command and what it started, and runs nothing more", async () => {
+    const d = dir();
+    const ctl = new AbortController();
+    const pidFile = join(d, "pids");
+    const running = new ShellChecks(60_000, undefined, ctl.signal).run(d, ["sleep 30 & echo $$ $! > tmp; mv tmp pids; sleep 30", "touch next-ran"]);
+    await until(() => existsSync(pidFile));
+    const started = Date.now();
+    ctl.abort();
+    const r = await running;
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(r.ok).toBe(false);
+    expect(r.output).toContain("stopped");
+    expect(r.output).not.toContain("timed out");
+    expect(existsSync(join(d, "next-ran"))).toBe(false);
+    const pids = readFileSync(pidFile, "utf8").trim().split(" ").map(Number);
+    expect(pids).toHaveLength(2);
+    await until(() => pids.every((pid) => !alive(pid)));
+  });
+  it("starts nothing when the signal is already aborted", async () => {
+    const d = dir();
+    const r = await new ShellChecks(60_000, undefined, AbortSignal.abort()).run(d, ["touch ran"]);
+    expect(r.ok).toBe(false);
+    expect(r.output).toContain("stopped");
+    expect(existsSync(join(d, "ran"))).toBe(false);
+  });
+  it("an abort is not a success, even when the shell had already exited 0", async () => {
+    const d = dir();
+    const ctl = new AbortController();
+    const running = new ShellChecks(60_000, undefined, ctl.signal).run(d, ["sleep 30 & echo $$ > tmp; mv tmp pid"]);
+    await until(() => existsSync(join(d, "pid")) && !alive(Number(readFileSync(join(d, "pid"), "utf8"))));
+    ctl.abort();
+    const r = await running;
+    expect(r.ok).toBe(false);
+    expect(r.output).toContain("stopped");
   });
   it("keeps the start and the end of a long output, and says how much was cut", async () => {
     const r = await new ShellChecks(60_000, 200).run(dir(), ["i=0; while [ $i -lt 500 ]; do echo line-$i; i=$((i+1)); done; echo FAILED-MARKER; exit 1"]);

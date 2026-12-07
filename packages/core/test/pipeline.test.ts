@@ -589,6 +589,30 @@ describe("failures", () => {
     expect(w.agent.of("executor")).toHaveLength(0);
   });
 
+  it.each([
+    ["setup", false],
+    ["setup", true],
+    ["checks", false],
+    ["checks", true],
+  ] as const)("an abort during %s (result ok: %s) is `paused` and leaves the task open", async (during, ok) => {
+    const ctl = new AbortController();
+    const checks: ChecksPort = {
+      async run() {
+        ctl.abort();
+        return { ok, output: "stopped" };
+      },
+    };
+    const config = { ...CFG, setup: during === "setup" ? ["pnpm install"] : [] };
+    const w = world({ dispatcher: [DISPATCH], observer: [APPROVE] }, { config, checks, signal: ctl.signal });
+    const out = stopped(await runOnce(w.deps));
+    expect(out.code).toBe("paused");
+    expect(w.agent.of("executor")).toHaveLength(during === "setup" ? 0 : 1);
+    expect(w.agent.of("observer")).toHaveLength(0);
+    expect(w.backlog.text).toBe(BACKLOG);
+    expect(w.git.calls).not.toContain("merge");
+    expect(w.git.calls).toContain("remove keep-branch");
+  });
+
   it("an unexpected error is a crash, and the worktree is still removed", async () => {
     const w = world({ dispatcher: [DISPATCH] });
     w.git.failCreate = true;
