@@ -864,7 +864,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `projects()` in packages/backlog-worker/src/rest-client.ts requests `/rest/api/3/project/search?maxResults=50&orderBy=name` once and ignores further pages. An account with more than 50 projects cannot pick a later one from the menu in apps/cli/src/jira.ts.
   Fix: follow the pages with `startAt` until the reply has `isLast: true` or has no values. Put a fixed upper limit on the number of pages so a bad server cannot loop forever.
   Done when: tests in packages/backlog-worker/test/rest-client.test.ts with a fake fetch show that two pages are both returned in order, that a reply without `isLast` followed by an empty page ends the loop, and that a server which never ends stops at the limit. `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-195 An answer given through MCP `answer_decision` must say what the answer did
+- [x] IMP-195 An answer given through MCP `answer_decision` must say what the answer did
   Evidence: `answer_decision` in apps/cli/src/mcp-serve.ts returns only "answered <id>: <text>". `roboto decide` (`decideCommand`) and the Discord reply (IMP-191) also say what happens next, using `followUp` in apps/cli/src/decisions.ts. An MCP client cannot tell whether the task was reopened or the answer was only recorded.
   Fix: append the same `followUp` line to the tool's reply, reusing that function rather than copying it.
   Done when: a test in apps/cli/test/mcp-serve.test.ts answers a decision and checks that the reply holds both the answer and the follow-up line that `decideCommand` prints for the same decision. `pnpm typecheck && pnpm test` passes.
