@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -6,6 +6,7 @@ import type { Decision } from "@roboto/shared";
 import type { Fetch } from "../src/channels.js";
 import { pollOnce, type PollDeps } from "../src/control.js";
 import { readDecision, saveDecision } from "../src/decisions.js";
+import { PAUSE_FILE } from "../src/pause.js";
 
 const decision: Decision = {
   id: "d1",
@@ -63,12 +64,41 @@ describe("decisions over Discord", () => {
     expect(t.posts.at(-1)!.message_reference?.message_id).toBe("501");
   });
 
+  it("a plain-text reply answers it as Other", async () => {
+    const t = setup();
+    await pollOnce(t.deps);
+    t.say(t.reply("501", "pause for now!"));
+    await pollOnce(t.deps);
+    expect(readDecision(t.dir, "d1")).toMatchObject({ status: "answered", answer: { action: "other", text: "pause for now!" } });
+  });
+
   it("free text is Other, with or without a leading 0", async () => {
     const t = setup();
     await pollOnce(t.deps);
     t.say(t.reply("501", "0 do it by hand"));
     await pollOnce(t.deps);
     expect(readDecision(t.dir, "d1")!.answer).toMatchObject({ action: "other", text: "do it by hand" });
+  });
+
+  it("a command sent as a reply runs, and leaves the decision open", async () => {
+    const t = setup();
+    await pollOnce(t.deps);
+    const backlog = readFileSync(join(t.dir, "backlog.md"), "utf8");
+    t.say(t.reply("501", " !pause "));
+    await pollOnce(t.deps);
+    expect(existsSync(join(t.dir, ".roboto", PAUSE_FILE))).toBe(true);
+    expect(readDecision(t.dir, "d1")!.status).toBe("open");
+    expect(readFileSync(join(t.dir, "backlog.md"), "utf8")).toBe(backlog);
+    expect(t.posts.at(-1)!.content).toContain("Paused");
+  });
+
+  it("a command replied by a stranger does not run", async () => {
+    const t = setup();
+    await pollOnce(t.deps);
+    t.say(t.reply("501", "!pause", "stranger"));
+    await pollOnce(t.deps);
+    expect(existsSync(join(t.dir, ".roboto", PAUSE_FILE))).toBe(false);
+    expect(readDecision(t.dir, "d1")!.status).toBe("open");
   });
 
   it("a reply from a stranger is ignored", async () => {
