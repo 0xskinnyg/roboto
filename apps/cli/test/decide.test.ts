@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decisionFor } from "@roboto/core";
 import type { StopCode } from "@roboto/shared";
 import { describe, expect, it } from "vitest";
-import { answerDecision, damagedDecisions, listAll, listOpen, readDecision, saveDecision } from "../src/decisions.js";
+import { answerDecision, damagedDecisions, decideCommand, listAll, listOpen, readDecision, saveDecision } from "../src/decisions.js";
 import { run, type Env } from "../src/main.js";
 
 const NOW = new Date("2026-11-28T12:00:00Z");
@@ -42,7 +42,23 @@ describe("roboto decide", () => {
   });
 
   it("says so when nothing is open", async () => {
-    expect((await decide([mkdtempSync(join(tmpdir(), "roboto-none-"))])).out).toContain("no open decisions");
+    const dir = mkdtempSync(join(tmpdir(), "roboto-none-"));
+    writeFileSync(join(dir, "roboto.toml"), "");
+    expect((await decide([dir])).out).toContain("no open decisions");
+  });
+
+  it("list, show and answer outside a workspace say to run init and create nothing", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "roboto-plain-"));
+    for (const r of [await decide([dir]), await runIn(dir, ["d1", "1"])]) {
+      expect(r.code).not.toBe(0);
+      expect(r.err).toContain("Run: roboto init");
+      expect(r.out).toBe("");
+    }
+    // The CLI reads a single argument as a folder, so showing one decision is only reachable directly.
+    const lines: string[] = [];
+    expect(() => decideCommand(dir, "d1", undefined, "ana", NOW, { line: (s = "") => lines.push(s) })).toThrow("Run: roboto init");
+    expect(lines).toEqual([]);
+    expect(readdirSync(dir)).toEqual([]);
   });
 
   it("skip marks the task for a human and closes the question", async () => {
