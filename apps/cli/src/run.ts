@@ -328,8 +328,8 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
       }
       if (stamp() !== seen) reload();
       await applyInbox();
-      // Tickets the Jira worker imported are appended to the backlog; commit them here so the tree is clean for the next task.
-      if (await git.commitIfDirty([cfg.backlog], "chore(backlog): tasks from outside (Jira)", cfg.base_branch)) out.line("  backlog: committed tasks that arrived from outside (Jira)");
+      // Decision answers, hand edits and Jira imports change the backlog without committing; commit them here so the tree is clean for the next task.
+      if (await git.commitIfDirty([cfg.backlog], "chore(backlog): changes made outside a run", cfg.base_branch)) out.line("  backlog: committed changes made outside a run");
       if (existsSync(join(dir, STATE_DIR, PAUSE_FILE))) {
         out.line("paused (roboto resume to continue).");
         if (opts.once) return 0;

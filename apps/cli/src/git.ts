@@ -136,7 +136,7 @@ export class GitCli implements GitPort {
     must(git(["commit", "-q", "-m", message, "--", ...files], this.root), "git commit");
   }
 
-  /** Commits `files` when they have uncommitted changes and the checkout is on `base`. For text that arrived from outside, such as tickets imported from Jira. */
+  /** Commits `files` when they have uncommitted changes and the checkout is on `base`. For changes made outside a run, such as a decision answer, a hand edit or a Jira import. */
   async commitIfDirty(files: string[], message: string, base: string): Promise<boolean> {
     if (git(["rev-parse", "--abbrev-ref", "HEAD"], this.root).stdout !== base) return false;
     if (git(["status", "--porcelain", "--", ...files], this.root).stdout === "") return false;
