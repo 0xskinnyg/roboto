@@ -111,14 +111,18 @@ export class CodexRunner implements AgentRunner {
 
     const est = estimateCost(req.spec.model, toUsage(usage), this.opts.prices ?? {}, this.opts.unpricedStepUsd ?? 1);
     const failed = errors.length > 0 || text === null;
+    // A flat charge is a guess, not a measure of the step: with 0 for it, only a cost priced from tokens can be over the cap.
+    const priced = estimateCost(req.spec.model, toUsage(usage), this.opts.prices ?? {}, 0).costUsd;
+    const overCap = !failed && priced > req.maxBudgetUsd;
+    if (overCap) errors.push(`estimated cost $${priced} is over the step cap of $${req.maxBudgetUsd}`);
     return {
-      outcome: failed ? "error_during_execution" : "success",
+      outcome: failed ? "error_during_execution" : overCap ? "error_max_budget_usd" : "success",
       sessionId,
       numTurns: Math.max(1, turns),
       costUsd: failed && usage === null ? 0 : est.costUsd,
       estimated: true,
       ...(usage ? { usage: toUsage(usage)! } : {}),
-      text: failed ? null : text,
+      text: failed || overCap ? null : text,
       errors: failed && errors.length === 0 ? ["Codex finished without an answer"] : errors,
     };
   }
