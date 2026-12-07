@@ -630,6 +630,15 @@ describe("never idle behind a task that waits for a person", () => {
     expect(w.git.committed[0]?.message).toBe("chore(backlog): settle H1");
   });
 
+  it("a plan that settles a task makes the task behind it ready, and the same run builds it", async () => {
+    const w = plannerWorld({ dispatcher: [{ text: "TASK: T1 Waits on it" }], planner: [{ text: "DROP: H1 - the spec conflicts with the code\nDONE: x" }], observer: [APPROVE] });
+    const out = await runOnce(w.deps);
+    expect(w.records.map((r) => r.role)).toEqual(expect.arrayContaining(["planner", "dispatcher", "executor"]));
+    expect(w.agent.of("executor")).toHaveLength(1);
+    expect(out).toMatchObject({ kind: "merged", task: "T1" });
+    expect(w.git.committed[0]?.message).toBe("chore(backlog): settle H1");
+  });
+
   it("when the dispatcher asks for a person, the planner settles what it can first, and the loop goes on", async () => {
     const text = "# Backlog\n- [!] H1 Old\n- [ ] A1 Manual check left\n";
     const w = plannerWorld({ dispatcher: [{ text: "TASK: human\nQUESTION: which one?" }], planner: [{ text: "DROP: H1 - only a manual check was left\nDONE: nothing else" }] }, text);
