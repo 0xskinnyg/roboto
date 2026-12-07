@@ -876,7 +876,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: in `apps/cli/src/models.ts`, `header` matches only `[roles.x]` at column 0. With `[ roles.executor ]` or an indented header, `withRole` appends a second table. `save` then lets a raw `ConfigError` escape, whereas `setConfig` in `config-cmd.ts` reports "not saved: ...". `withRole` also writes LF lines into a CRLF file.
   Change: accept the same header spellings as `setTomlValue`, keep the file's line ending, and turn a `ConfigError` in `save` into a `UserError` starting "not saved:".
   Prove it in `apps/cli/test/models.test.ts`: set and reset work on spaced and indented headers; a CRLF file stays CRLF only; a model name containing `"` throws a `UserError` and leaves the file unchanged.
-- [ ] IMP-198 `roboto ask` with only blank text must not say "queued"
+- [x] IMP-198 `roboto ask` with only blank text must not say "queued"
   Evidence: the `ask` action in `apps/cli/src/main.ts` calls `appendInbox`, which silently returns for blank text (`apps/cli/src/inbox.ts`), then prints "queued. A running `roboto run` adds it...". So `roboto ask "   "`, or an empty shell variable, reports success and nothing is queued.
   Change: refuse blank text with a `UserError` that shows the usage, as Discord's `!ask` does.
   Prove it with a CLI test using a temp workspace: `roboto ask "  "` fails with that message and creates no `.roboto/inbox.md`, and a normal `ask` still queues.
