@@ -492,6 +492,15 @@ describe("DROP: settling tasks that wait for a person", () => {
     // Even a DROP that would be refused (an open task) is not read there.
     expect(parsePlan("- [!] P2 New\nDROP: T1 - reason\n", existing)).toMatchObject({ ok: false, error: expect.stringContaining("no GOAL") });
   });
+  it("keeps a [!] task in a new plan, and a dependency on a task that the same answer drops", () => {
+    const ex = parseBacklog("- [!] H1 Stuck\n");
+    const p = parsePlan("DROP: H1 - why\nGOAL: g\n- [!] P1 Pick a name\n- [ ] P2 Build (after: H1, P1)", ex);
+    expect(p.ok).toBe(true);
+    if (!p.ok || p.done) return;
+    expect(p.tasks).toHaveLength(2);
+    expect(p.tasks[0]).toMatchObject({ key: "P1", status: "human" });
+    expect(p.drops.map((d) => d.key)).toEqual(["H1"]);
+  });
   it("a drop alone, with no plan, is accepted", () => {
     expect(parsePlan("DROP: H1 - gone", existing)).toMatchObject({ ok: true, done: true, drops: [{ key: "H1" }] });
   });
