@@ -1,7 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { StepEvent } from "@roboto/core";
-import { STATE_DIR, type Out } from "./commands.js";
+import { requireConfigFile, STATE_DIR, type Out } from "./commands.js";
 import { show } from "./step.js";
 import { Tail } from "./watch.js";
 
@@ -44,8 +44,11 @@ function lastEvents(tail: Tail, file: string, count: number, windowBytes: number
 
 /** roboto logs: the last events in `.roboto/events.jsonl`, in the format `roboto step` prints. */
 export async function logsCommand(o: LogsOptions, out: Out): Promise<void> {
-  const tail = new Tail(join(resolve(o.dir), STATE_DIR, "events.jsonl"));
-  const file = join(resolve(o.dir), STATE_DIR, "events.jsonl");
+  const root = resolve(o.dir);
+  const file = join(root, STATE_DIR, "events.jsonl");
+  // Recorded events are enough to read; without them the folder must be a workspace.
+  if (!existsSync(file)) requireConfigFile(root);
+  const tail = new Tail(file);
   const events = lastEvents(tail, file, o.count, o.windowBytes ?? LOGS_WINDOW_BYTES);
   if (events.length === 0 && !o.follow) {
     out.line("no events yet.");
