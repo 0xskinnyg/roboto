@@ -200,6 +200,23 @@ describe("parsePlan", () => {
       expect(parsePlan(`GOAL: g\n- [ ] ${id} A`, [])).toEqual({ ok: false, error: `"${id}" is not a usable task id` });
     }
   });
+  it("refuses a task line whose key starts with a digit, naming the key", () => {
+    expect(parsePlan("GOAL: g\n- [ ] 9IMP-1 A", [])).toEqual({ ok: false, error: `"9IMP-1" is not a usable task id` });
+  });
+  it("refuses a task line whose key is longer than 16 characters, naming the key, and accepts 16", () => {
+    const long = "P" + "x".repeat(16);
+    expect(long).toHaveLength(17);
+    expect(parsePlan(`GOAL: g\n- [ ] ${long} A`, [])).toEqual({ ok: false, error: `"${long}" is not a usable task id` });
+    expect(parsePlan(`GOAL: g\n- [ ] ${long.slice(1)} A`, [])).toMatchObject({ ok: true });
+  });
+  it("refuses a key with a space, naming the key", () => {
+    // A task line key ends at the first space (`IMP 1 A` is key IMP, title "1 A"), so a key with a space
+    // can only arrive in `after:`, where it is refused by name.
+    expect(parsePlan("GOAL: g\n- [ ] P1 A (after: IMP 1)", [])).toEqual({ ok: false, error: "P1 waits for IMP 1, which is not an earlier task" });
+    expect(KEY.test("IMP 1")).toBe(false);
+    // A wrapper that is split by the space leaves a broken key, which is refused by name.
+    expect(parsePlan("GOAL: g\n- [ ] **IMP 1** A", [])).toEqual({ ok: false, error: `"**IMP" is not a usable task id` });
+  });
   it("only lets a task wait for earlier tasks or tasks already in the backlog", () => {
     expect(parsePlan("GOAL: g\n- [ ] P1 A (after: P2)\n- [ ] P2 B", [])).toMatchObject({ ok: false, error: expect.stringContaining("P1 waits for P2") });
     expect(parsePlan("GOAL: g\n- [ ] P1 A (after: NOPE)", [])).toMatchObject({ ok: false });
