@@ -35,8 +35,8 @@ function readLockText(file: string): string | null {
 }
 
 export interface Held {
-  /** Refresh the heartbeat. Called on a timer, and by tests. */
-  beat(now: Date): void;
+  /** Refresh the heartbeat. Returns null, or the pid that has taken the lock over, in which case nothing is written. */
+  beat(now: Date): number | null;
   release(): void;
 }
 
@@ -54,7 +54,13 @@ export function acquireLock(dir: string, now: Date, pid: number, alive: PidAlive
       writeSync(fd, renderLock(mine));
       closeSync(fd);
       return {
-        beat: (at) => writeFileAtomic(file, renderLock({ ...mine, heartbeatAt: at.toISOString() })),
+        beat: (at) => {
+          const text = readLockText(file);
+          const holder = text === null ? null : parseLock(text);
+          if (holder && holder.pid !== pid) return holder.pid; // taken over while we were not beating (a sleeping machine)
+          writeFileAtomic(file, renderLock({ ...mine, heartbeatAt: at.toISOString() }));
+          return null;
+        },
         release: () => {
           const now = existsSync(file) ? parseLock(readFileSync(file, "utf8")) : null;
           if (now?.pid === pid) unlinkSync(file); // never remove a lock someone else took over
