@@ -449,6 +449,34 @@ describe("the loop", () => {
     expect(readFileSync(join(dir, "backlog.md"), "utf8")).toBe("# Backlog\n- [x] T1 Done\n");
   });
 
+  it("a setting edited during a run (improve) takes effect on the next round", async () => {
+    const config = "push_after_merge = false\nstep_delay_seconds = 100\n";
+    const { dir } = project({ config: `${config}improve = false\n`, backlog: "# Backlog\n- [ ] T1 First task\n" });
+    const home = mkdtempSync(join(tmpdir(), "roboto-home-"));
+    const ctl = new AbortController();
+    const out: string[] = [];
+    let waits = 0;
+    await runCommand(
+      {
+        dir,
+        home,
+        once: false,
+        fake: true,
+        now: () => new Date("2026-11-27T12:00:00Z"),
+        signal: ctl.signal,
+        sleep: async () => {
+          if (++waits > 1) return ctl.abort();
+          expect(out.join("\n")).not.toContain("auditing the project");
+          writeFileSync(join(dir, "roboto.toml"), `${config}improve = true\n`);
+          git(dir, "commit", "-q", "-am", "chore: improve on"); // a dirty tree would stop the next round
+        },
+      },
+      { line: (s = "") => void out.push(s) },
+    );
+    expect(out.join("\n")).toContain("settings reloaded");
+    expect(out.join("\n")).toContain("auditing the project for what to improve");
+  });
+
   it("waits for the budget to reset, then carries on", async () => {
     const { dir } = project({ config: "push_after_merge = false\n[budget]\ndaily_usd = 0.01\n" });
     let now = new Date("2026-11-27T22:00:00Z");

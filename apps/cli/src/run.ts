@@ -94,6 +94,26 @@ function readReadme(dir: string): string {
   return "";
 }
 
+/** The pipeline's settings as roboto.toml gives them: used at the start and on every reload, so the two cannot differ. */
+function pipelineConfig(cfg: ReturnType<typeof loadConfig>, dir: string): PipelineConfig {
+  return {
+    baseBranch: cfg.base_branch,
+    maxReviewRounds: cfg.max_review_rounds,
+    stallRuns: cfg.stall_runs,
+    improve: cfg.improve,
+    improveEveryMs: Math.round(cfg.improve_pause_minutes * 60_000),
+    maxPlanTasks: cfg.improve ? cfg.improve_tasks : undefined,
+    dailyUsd: cfg.budget.daily_usd,
+    globalDailyUsd: cfg.budget.global_daily_usd,
+    pushAfterMerge: cfg.push_after_merge,
+    setup: cfg.checks.setup,
+    checks: cfg.checks.commands,
+    protectedGlobs: cfg.guard.protected,
+    stepTimeoutMs: Math.round(cfg.step_timeout_minutes * 60_000),
+    cwd: dir,
+  };
+}
+
 /** roboto run: develop the repository from its backlog, one task at a time, until stopped. Returns the exit code. */
 const IDLE_FLOOR_SECONDS = 5;
 const LIMIT_WAIT_SECONDS = 15 * 60; // the usage window is hours long: look again every quarter of an hour
@@ -135,22 +155,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
     read: () => (existsSync(backlogFile) ? readFileSync(backlogFile, "utf8") : ""),
     write: (t) => writeFileAtomic(backlogFile, t),
   };
-  const config: PipelineConfig = {
-    baseBranch: cfg.base_branch,
-    maxReviewRounds: cfg.max_review_rounds,
-    stallRuns: cfg.stall_runs,
-    improve: cfg.improve,
-    improveEveryMs: Math.round(cfg.improve_pause_minutes * 60_000),
-    maxPlanTasks: cfg.improve ? cfg.improve_tasks : undefined,
-    dailyUsd: cfg.budget.daily_usd,
-    globalDailyUsd: cfg.budget.global_daily_usd,
-    pushAfterMerge: cfg.push_after_merge,
-    setup: cfg.checks.setup,
-    checks: cfg.checks.commands,
-    protectedGlobs: cfg.guard.protected,
-    stepTimeoutMs: Math.round(cfg.step_timeout_minutes * 60_000),
-    cwd: dir,
-  };
+  const config = pipelineConfig(cfg, dir);
   const git = new GitCli(dir, join(dir, STATE_DIR, "worktrees"));
   const deps: PipelineDeps = {
     config,
@@ -212,16 +217,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
       const next = loadConfig(dir);
       const before = `${cfg.step_delay_seconds}s rest, ${Number.isFinite(cfg.budget.daily_usd) ? "$" + cfg.budget.daily_usd + "/day" : "no spending limit"}`;
       cfg = next;
-      Object.assign(config, {
-        maxReviewRounds: cfg.max_review_rounds,
-        stallRuns: cfg.stall_runs,
-        dailyUsd: cfg.budget.daily_usd,
-        globalDailyUsd: cfg.budget.global_daily_usd,
-        pushAfterMerge: cfg.push_after_merge,
-        setup: cfg.checks.setup,
-        checks: cfg.checks.commands,
-        protectedGlobs: cfg.guard.protected,
-      });
+      Object.assign(config, pipelineConfig(cfg, dir)); // in place: `deps` holds this object
       Object.assign(specs, loadSpecs());
       note(`  … settings reloaded (${before} → ${cfg.step_delay_seconds}s rest, ${Number.isFinite(cfg.budget.daily_usd) ? "$" + cfg.budget.daily_usd + "/day" : "no spending limit"})`, "info", "settings reloaded from roboto.toml");
     } catch (e) {
