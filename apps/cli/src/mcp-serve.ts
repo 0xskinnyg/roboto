@@ -1,7 +1,7 @@
 import { createInterface } from "node:readline";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { parseBacklog } from "@roboto/core";
+import { numbered, parseBacklog } from "@roboto/core";
 import { UserError, loadConfig } from "./commands.js";
 import { handleCommand } from "./control.js";
 import { answerDecision, followUp, listOpen } from "./decisions.js";
@@ -39,7 +39,12 @@ export function handlers(d: McpDeps): Tool[] {
       run: () => {
         const file = join(resolve(d.dir), loadConfig(d.dir).backlog);
         const tasks = parseBacklog(existsSync(file) ? readFileSync(file, "utf8") : "");
-        const open = listOpen(d.dir).map((q) => `• ${q.id} ${q.question}\n${q.options.map((o, i) => `    ${i + 1}. ${o.label}`).join("\n")}`);
+        const open = listOpen(d.dir).map((q) => {
+          const choices = numbered(q).map((o, i) => `    ${i + 1}. ${o.label}`);
+          const other = q.options.find((o) => o.action === "other");
+          if (other) choices.push(`    0. ${other.label} (answer with: 0 <message>)`);
+          return [`• ${q.id} ${q.question}`, ...choices].join("\n");
+        });
         return [handleCommand("!tasks", d) ?? `${tasks.length} tasks`, open.length ? "Open questions:\n" + open.join("\n") : "No open questions."].join("\n");
       },
     },
