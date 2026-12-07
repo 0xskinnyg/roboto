@@ -2,8 +2,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentRunner, StepEventBody, StepRequest, StepResult } from "@roboto/core";
+import { decisionFor, type AgentRunner, type StepEventBody, type StepRequest, type StepResult } from "@roboto/core";
 import { describe, expect, it } from "vitest";
+import { answerDecision, saveDecision } from "../src/decisions.js";
 import { DemoAgent } from "../src/demo-agent.js";
 import { run, type Env } from "../src/main.js";
 import { runCommand } from "../src/run.js";
@@ -512,15 +513,31 @@ describe("the demo agent", () => {
   });
 });
 
-describe("tasks that arrive from outside (Jira)", () => {
+describe("backlog changes made outside a run", () => {
+  it("a decision answer is committed without being blamed on Jira", async () => {
+    const { dir } = project({ config: "push_after_merge = false\n", backlog: "# Backlog\n- [!] T1 First task\n" });
+    writeFileSync(join(dir, ".git", "info", "exclude"), ".roboto/\n");
+    const now = new Date("2026-11-27T12:00:00Z");
+    saveDecision(dir, decisionFor({ code: "review_block", message: "Msg.", task: "T1" }, { id: "d1", now })!);
+    answerDecision(dir, "d1", "1", "ana", now); // retry with feedback: reopens T1
+    expect(git(dir, "status", "--porcelain")).toContain("backlog.md");
+    const h = harness({ env: { ROBOTO_HOME: mkdtempSync(join(tmpdir(), "roboto-home-")) } });
+    expect(await run(["run", dir, "--once", "--fake"], h.io)).toBe(0);
+    expect(h.out()).toContain("backlog: committed changes made outside a run");
+    expect(h.out()).not.toContain("Jira");
+    const subjects = git(dir, "log", "--format=%s");
+    expect(subjects).toContain("chore(backlog): changes made outside a run");
+    expect(subjects).not.toContain("Jira");
+  });
+
   it("are committed before the next task, so the tree is clean and the run does not stop on dirty_tree", async () => {
     const { dir } = project({ config: "push_after_merge = false\n", backlog: "# Backlog\n- [x] T1 Done\n" });
     writeFileSync(join(dir, "backlog.md"), "# Backlog\n- [x] T1 Done\n- [ ] J1 From Jira\n"); // what the worker's append leaves behind
     const h = harness();
     expect(await run(["run", dir, "--once", "--fake"], h.io)).toBe(0);
-    expect(h.out()).toContain("committed tasks that arrived from outside (Jira)");
+    expect(h.out()).toContain("committed changes made outside a run");
     expect(h.out()).not.toContain("dirty_tree");
-    expect(git(dir, "log", "--format=%s")).toContain("chore(backlog): tasks from outside (Jira)");
+    expect(git(dir, "log", "--format=%s")).toContain("chore(backlog): changes made outside a run");
     expect(git(dir, "status", "--porcelain")).toBe("");
   });
 
