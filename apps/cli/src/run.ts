@@ -67,10 +67,18 @@ export interface RunOptions {
   afterCodeMerge?: (files: string[]) => Promise<"restart" | "continue">;
 }
 
+/** The longest delay one timer can hold; Node turns anything longer into 1 ms. */
+const MAX_TIMER_MS = 2_147_483_647;
+
 export const realSleep = (ms: number, signal: AbortSignal) =>
   new Promise<void>((done) => {
     if (signal.aborted) return done();
-    const t = setTimeout(done, ms);
+    let t: NodeJS.Timeout;
+    const wait = (left: number) => {
+      const piece = Math.min(left, MAX_TIMER_MS);
+      t = setTimeout(() => (left > piece ? wait(left - piece) : done()), piece);
+    };
+    wait(ms);
     signal.addEventListener("abort", () => (clearTimeout(t), done()), { once: true });
   });
 
