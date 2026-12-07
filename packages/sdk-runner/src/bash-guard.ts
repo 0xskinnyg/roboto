@@ -147,10 +147,9 @@ function outside(target: string, cwd: string): boolean {
 function checkRm(args: string[], cwd: string): string | null {
   const flags = args.filter(isFlag);
   const recursive = flags.some((f) => f === "--recursive" || hasShort(f, "r") || hasShort(f, "R"));
-  const force = flags.some((f) => f === "--force" || hasShort(f, "f"));
-  if (!recursive || !force) return null;
+  if (!recursive) return null;
   const bad = args.filter((a) => !isFlag(a)).find((t) => outside(t, cwd));
-  return bad === undefined ? null : `rm -rf ${bad} is outside the working directory`;
+  return bad === undefined ? null : `recursive rm of ${bad} is outside the working directory`;
 }
 
 /** Denies `find` that deletes (`-delete`, `-exec rm`) from a starting path outside the working directory. */
