@@ -152,52 +152,8 @@ function checkRm(args: string[], cwd: string): string | null {
   return bad === undefined ? null : `recursive rm of ${bad} is outside the working directory`;
 }
 
-/** Denies `find` that deletes (`-delete`, `-exec rm`) from a starting path outside the working directory. */
-function checkFind(args: string[], cwd: string): string | null {
-  // Leading words that do not start an expression are starting paths; `-H`, `-L`, `-P` and `-D x` come first.
-  let i = 0;
-  while (i < args.length && /^-[HLPO]/.test(args[i] as string)) i++;
-  if (args[i] === "-D") i += 2;
-  const paths: string[] = [];
-  for (; i < args.length; i++) {
-    const a = args[i] as string;
-    if (a.startsWith("-") || a.startsWith("(") || a.startsWith("!") || a.startsWith(")")) break;
-    paths.push(a);
-  }
-  const bad = (paths.length === 0 ? ["."] : paths).find((p) => outside(p, cwd));
-  if (bad === undefined) return null;
-  const deletes = args.some((a, k) => {
-    if (a === "-delete") return true;
-    if (a !== "-exec" && a !== "-execdir" && a !== "-ok" && a !== "-okdir") return false;
-    return (args[k + 1] ?? "").split("/").pop() === "rm";
-  });
-  return deletes ? `find ${bad} with -delete or -exec rm is outside the working directory` : null;
-}
-
-/** Wrapper options known to take no value. */
-const WRAPPER_PLAIN_FLAGS: Record<string, Set<string>> = {
-  sudo: new Set(["-E", "-H", "-n", "-S", "-i", "-s", "-b", "-k", "-A"]),
-  env: new Set(["-i", "-0", "-v"]),
-  xargs: new Set(["-0", "-t", "-r", "-x", "-o"]),
-  time: new Set(["-p", "-v", "-a"]),
-  command: new Set(["-p", "-v", "-V"]),
-  timeout: new Set(["--foreground", "--preserve-status", "-v", "--verbose"]),
-  setsid: new Set(["-c", "-f", "-w", "--ctty", "--fork", "--wait"]),
-  doas: new Set(["-n", "-s"]),
-  ionice: new Set(["-t", "--ignore"]),
-};
-
-/** True when `flag` is understood: `--`, a no-value flag, or a value flag with the value attached (`-n1`, `--user=root`). */
-function knownFlag(wrapper: string, flag: string): boolean {
-  if (flag === "--" || WRAPPER_PLAIN_FLAGS[wrapper]?.has(flag)) return true;
-  const values = WRAPPER_VALUE_FLAGS[wrapper];
-  if (!values) return false;
-  if (flag.startsWith("--")) return flag.includes("=") && values.has(flag.slice(0, flag.indexOf("=")));
-  return values.has(flag.slice(0, 2));
-}
-
-function checkSegment(words: string[], cwd: string, depth: number): string | null {
-  for (const w of words) if (SECRET_PATH.test(w) || isSecretsEnvWord(w)) return "reading ~/.ssh, ~/.config/gh or ~/.roboto/secrets.env is not allowed";
+/** Finds where the real command starts in `words`. */
+function stripWrappers(words: string[]): { i: number; unsure: boolean; inner: string[] } {
   // Drop `VAR=value` prefixes and wrappers such as `sudo` or `env`, with their flags.
   // A flag that takes a separate value (`sudo -u root`) skips that value too.
   let i = 0;
@@ -225,6 +181,89 @@ function checkSegment(words: string[], cwd: string, depth: number): string | nul
       }
     } else break;
   }
+  return { i, unsure, inner };
+}
+
+/** The strings a shell with these arguments runs: the `-c` string and any here-strings. */
+function shellStrings(args: string[]): string[] {
+  const strings: string[] = [];
+  const c = args.findIndex((a) => hasShort(a, "c"));
+  const script = c >= 0 ? args[c + 1] : undefined;
+  if (script !== undefined) strings.push(script);
+  // A here-string (`bash <<< "git push -f"`) is run as a command line.
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k] as string;
+    if (!a.startsWith("<<<")) continue;
+    const text = a.length > 3 ? a.slice(3) : args[k + 1];
+    if (text !== undefined) strings.push(text);
+  }
+  return strings;
+}
+
+/** True when the command deletes: `rm`, `shred` or `unlink`, directly or through wrappers, shell strings or `eval`. */
+function runsDelete(words: string[], depth: number): boolean {
+  const { i, unsure, inner } = stripWrappers(words);
+  const cmd = (words[i] ?? "").split("/").pop() ?? "";
+  if (cmd === "rm" || cmd === "shred" || cmd === "unlink") return true;
+  if (depth >= 4) return false;
+  const args = words.slice(i + 1);
+  const strings = [...inner];
+  if (SHELLS.has(cmd)) strings.push(...shellStrings(args));
+  if (cmd === "eval") strings.push(args.join(" "));
+  if (strings.some((s) => splitCommand(s).some((w) => runsDelete(w, depth + 1)))) return true;
+  // Not sure where the real command starts: try every later word.
+  return unsure && words.slice(i + 1).some((_, k) => runsDelete(words.slice(i + 1 + k), depth + 1));
+}
+
+/** Denies `find` that deletes (`-delete`, or `-exec` of a delete command) from a starting path outside the working directory. */
+function checkFind(args: string[], cwd: string, depth: number): string | null {
+  // Leading words that do not start an expression are starting paths; `-H`, `-L`, `-P` and `-D x` come first.
+  let i = 0;
+  while (i < args.length && /^-[HLPO]/.test(args[i] as string)) i++;
+  if (args[i] === "-D") i += 2;
+  const paths: string[] = [];
+  for (; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a.startsWith("-") || a.startsWith("(") || a.startsWith("!") || a.startsWith(")")) break;
+    paths.push(a);
+  }
+  const bad = (paths.length === 0 ? ["."] : paths).find((p) => outside(p, cwd));
+  if (bad === undefined) return null;
+  const deletes = args.some((a, k) => {
+    if (a === "-delete") return true;
+    if (a !== "-exec" && a !== "-execdir" && a !== "-ok" && a !== "-okdir") return false;
+    // The command ends at `;`, or at the `+` that follows `{}`.
+    const end = args.findIndex((w, j) => j > k && (w === ";" || (w === "+" && args[j - 1] === "{}")));
+    return runsDelete(args.slice(k + 1, end < 0 ? args.length : end), depth);
+  });
+  return deletes ? `find ${bad} with -delete or an -exec that deletes is outside the working directory` : null;
+}
+
+/** Wrapper options known to take no value. */
+const WRAPPER_PLAIN_FLAGS: Record<string, Set<string>> = {
+  sudo: new Set(["-E", "-H", "-n", "-S", "-i", "-s", "-b", "-k", "-A"]),
+  env: new Set(["-i", "-0", "-v"]),
+  xargs: new Set(["-0", "-t", "-r", "-x", "-o"]),
+  time: new Set(["-p", "-v", "-a"]),
+  command: new Set(["-p", "-v", "-V"]),
+  timeout: new Set(["--foreground", "--preserve-status", "-v", "--verbose"]),
+  setsid: new Set(["-c", "-f", "-w", "--ctty", "--fork", "--wait"]),
+  doas: new Set(["-n", "-s"]),
+  ionice: new Set(["-t", "--ignore"]),
+};
+
+/** True when `flag` is understood: `--`, a no-value flag, or a value flag with the value attached (`-n1`, `--user=root`). */
+function knownFlag(wrapper: string, flag: string): boolean {
+  if (flag === "--" || WRAPPER_PLAIN_FLAGS[wrapper]?.has(flag)) return true;
+  const values = WRAPPER_VALUE_FLAGS[wrapper];
+  if (!values) return false;
+  if (flag.startsWith("--")) return flag.includes("=") && values.has(flag.slice(0, flag.indexOf("=")));
+  return values.has(flag.slice(0, 2));
+}
+
+function checkSegment(words: string[], cwd: string, depth: number): string | null {
+  for (const w of words) if (SECRET_PATH.test(w) || isSecretsEnvWord(w)) return "reading ~/.ssh, ~/.config/gh or ~/.roboto/secrets.env is not allowed";
+  const { i, unsure, inner } = stripWrappers(words);
   for (const s of inner) {
     const reason = depth < 4 ? checkBashCommand(s, cwd, depth + 1) : null;
     if (reason) return reason;
@@ -239,19 +278,8 @@ function checkSegment(words: string[], cwd: string, depth: number): string | nul
   const cmd = (words[i] ?? "").split("/").pop() ?? "";
   const args = words.slice(i + 1);
   if (SHELLS.has(cmd)) {
-    const c = args.findIndex((a) => hasShort(a, "c"));
-    const inner = c >= 0 ? args[c + 1] : undefined;
     if (depth >= 4) return null;
-    if (inner !== undefined) {
-      const reason = checkBashCommand(inner, cwd, depth + 1);
-      if (reason) return reason;
-    }
-    // A here-string (`bash <<< "git push -f"`) is run as a command line.
-    for (let k = 0; k < args.length; k++) {
-      const a = args[k] as string;
-      if (!a.startsWith("<<<")) continue;
-      const text = a.length > 3 ? a.slice(3) : args[k + 1];
-      if (text === undefined) continue;
+    for (const text of shellStrings(args)) {
       const reason = checkBashCommand(text, cwd, depth + 1);
       if (reason) return reason;
     }
@@ -261,7 +289,7 @@ function checkSegment(words: string[], cwd: string, depth: number): string | nul
   if (cmd === "eval") return args.length > 0 && depth < 4 ? checkBashCommand(args.join(" "), cwd, depth + 1) : null;
   if (cmd === "git") return checkGit(args);
   if (cmd === "rm") return checkRm(args, cwd);
-  if (cmd === "find") return checkFind(args, cwd);
+  if (cmd === "find") return checkFind(args, cwd, depth);
   if (["npm", "pnpm", "yarn", "cargo"].includes(cmd) && args.some((a, k) => a === "publish" && args[k - 1] !== "run")) return "publishing packages is not allowed";
   if (cmd === "twine" && args.includes("upload")) return "publishing packages is not allowed";
   return null;
