@@ -156,11 +156,31 @@ describe("jira setup, status, remove", () => {
     expect(existsSync(f)).toBe(true);
     jiraRemove(r.dir, r.home, r.out);
     expect(existsSync(f)).toBe(false);
+    expect(loadSecrets(r.home).ROBOTO_JIRA_TOKEN).toBeUndefined();
     expect(readJiraConfig(r.dir)).toBeNull();
     expect(jiraLine(r.dir)).toMatch(/^off/);
     r.lines.length = 0;
     jiraRemove(r.dir, r.home, r.out);
     expect(r.lines.join("\n")).toContain("Jira was not set up");
+  });
+
+  it("remove in a folder that is not a workspace fails and keeps the saved token", () => {
+    const r = rig();
+    const empty = mkdtempSync(join(tmpdir(), "roboto-jira-empty-"));
+    dirs.push(empty);
+    saveSecret(r.home, "ROBOTO_JIRA_TOKEN", TOKEN);
+    expect(() => jiraRemove(empty, r.home, r.out)).toThrow("no roboto.toml");
+    expect(loadSecrets(r.home).ROBOTO_JIRA_TOKEN).toBe(TOKEN);
+    expect(r.lines).toEqual([]);
+  });
+
+  it("remove still works where jira.json is left but roboto.toml is gone", async () => {
+    const r = rig();
+    await jiraSetup({ dir: r.dir, home: r.home, out: r.out, fetch: jira().fetch, ...SETUP, token: TOKEN, prompt: prompt([]) });
+    rmSync(join(r.dir, "roboto.toml"));
+    jiraRemove(r.dir, r.home, r.out);
+    expect(existsSync(join(r.dir, STATE_DIR, JIRA_FILE))).toBe(false);
+    expect(loadSecrets(r.home).ROBOTO_JIRA_TOKEN).toBeUndefined();
   });
 
   it("sync before setup, or with the token gone, says what to do", async () => {

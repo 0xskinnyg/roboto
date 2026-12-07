@@ -5,7 +5,7 @@ import { JiraError, JiraRestClient, parseTasks, syncOnce, type HttpFetch, type J
 import { listOpen } from "./decisions.js";
 import { readInstances } from "./instance.js";
 import { startBacklogSync, type BacklogSyncOptions } from "./backlog-watch.js";
-import { STATE_DIR, UserError, loadConfig, type Out } from "./commands.js";
+import { STATE_DIR, UserError, loadConfig, requireConfigFile, type Out } from "./commands.js";
 import type { Prompter } from "./discord-setup.js";
 import { loadSecrets, saveSecret, withSecrets } from "./secrets.js";
 import { timedFetch } from "./timed-fetch.js";
@@ -192,6 +192,7 @@ export function jiraLine(dir: string): string {
 export function jiraRemove(dir: string, home: string, out: Out): void {
   const f = jiraFile(dir);
   const had = existsSync(f);
+  if (!had) requireConfigFile(resolve(dir)); // the token serves every project on the machine: a wrong folder must not delete it
   if (had) rmSync(f, { force: true });
   saveSecret(home, JIRA_TOKEN_VAR, null);
   out.line(had ? "Jira is off and the token is removed. The tickets in Jira stay. Revoke the token in your Atlassian account if anyone else may have seen it." : "Jira was not set up. Any saved token is removed.");
