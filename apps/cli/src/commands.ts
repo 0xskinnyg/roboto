@@ -19,9 +19,15 @@ export class UserError extends Error {
 /** Settings that belong to this machine, not to the repository: Discord channel and owners. Never committed. */
 export const LOCAL_FILE = "local.toml";
 
-export function loadConfig(dir: string): RobotoConfig {
+/** The path of roboto.toml in `dir`, or a UserError when there is none. Does not read it. */
+export function requireConfigFile(dir: string): string {
   const file = join(dir, CONFIG_FILE);
   if (!existsSync(file)) throw new UserError(`no ${CONFIG_FILE} in ${dir}. Run: roboto init ${dir}`);
+  return file;
+}
+
+export function loadConfig(dir: string): RobotoConfig {
+  const file = requireConfigFile(dir);
   try {
     const local = join(dir, STATE_DIR, LOCAL_FILE);
     return parseConfig(readFileSync(file, "utf8"), existsSync(local) ? readFileSync(local, "utf8") : undefined);

@@ -4,11 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentRunner, StepEventBody, StepRequest, StepResult } from "@roboto/core";
 import { describe, expect, it } from "vitest";
-import type { Out } from "../src/commands.js";
+import { UserError, loadConfig, type Out } from "../src/commands.js";
 import { run, type Env } from "../src/main.js";
 import { PAUSE_FILE, pause, resume } from "../src/pause.js";
 
 const tmp = (p: string) => mkdtempSync(join(tmpdir(), p));
+const workspace = () => {
+  const dir = tmp("roboto-pause-");
+  writeFileSync(join(dir, "roboto.toml"), "");
+  return dir;
+};
 const pauseFile = (dir: string) => join(dir, ".roboto", PAUSE_FILE);
 
 function fakeOut() {
@@ -28,7 +33,7 @@ class CountingAgent implements AgentRunner {
 
 describe("roboto pause / resume", () => {
   it("pause creates .roboto/PAUSE even when .roboto does not exist yet", () => {
-    const dir = tmp("roboto-pause-");
+    const dir = workspace();
     expect(existsSync(join(dir, ".roboto"))).toBe(false);
     const { out, lines } = fakeOut();
     pause(dir, out);
@@ -37,7 +42,7 @@ describe("roboto pause / resume", () => {
   });
 
   it("resume deletes the file and says resumed.", () => {
-    const dir = tmp("roboto-pause-");
+    const dir = workspace();
     pause(dir, fakeOut().out);
     const { out, lines } = fakeOut();
     resume(dir, out);
@@ -46,14 +51,14 @@ describe("roboto pause / resume", () => {
   });
 
   it("resume when not paused says so and does not throw", () => {
-    const dir = tmp("roboto-pause-");
+    const dir = workspace();
     const { out, lines } = fakeOut();
     expect(() => resume(dir, out)).not.toThrow();
     expect(lines).toEqual(["it was not paused."]);
   });
 
   it("pausing twice is harmless, and one resume lifts it", () => {
-    const dir = tmp("roboto-pause-");
+    const dir = workspace();
     pause(dir, fakeOut().out);
     expect(() => pause(dir, fakeOut().out)).not.toThrow();
     expect(existsSync(pauseFile(dir))).toBe(true);
@@ -61,6 +66,26 @@ describe("roboto pause / resume", () => {
     resume(dir, out);
     expect(existsSync(pauseFile(dir))).toBe(false);
     expect(lines).toEqual(["resumed."]);
+  });
+
+  it.each([
+    ["pause", pause],
+    ["resume", resume],
+  ])("%s in a folder without roboto.toml fails and creates nothing", (_name, command) => {
+    const dir = tmp("roboto-pause-");
+    const { out, lines } = fakeOut();
+    expect(() => command(dir, out)).toThrow(new UserError(`no roboto.toml in ${dir}. Run: roboto init ${dir}`));
+    expect(() => command(dir, out)).toThrow(UserError);
+    expect(existsSync(join(dir, ".roboto"))).toBe(false);
+    expect(lines).toEqual([]);
+  });
+
+  it("a workspace with a broken roboto.toml can still be paused", () => {
+    const dir = tmp("roboto-pause-");
+    writeFileSync(join(dir, "roboto.toml"), "this is [ not toml\n");
+    expect(() => loadConfig(dir)).toThrow(UserError);
+    pause(dir, fakeOut().out);
+    expect(existsSync(pauseFile(dir))).toBe(true);
   });
 
   it("a run loop sees PAUSE and does not start a new run", async () => {
