@@ -60,6 +60,8 @@ export class ExecChannel implements Notifier {
 }
 
 const STDERR_KEEP = 4096;
+/** How long stderr may still arrive after the shell exits. */
+const EXIT_GRACE_MS = 1000;
 
 export const realExec = (command: string, input: string, env: Record<string, string>, timeoutMs = 30_000): Promise<void> =>
   new Promise((done, fail) => {
@@ -82,8 +84,17 @@ export const realExec = (command: string, input: string, env: Record<string, str
       fail(new Error(`notify command timed out after ${Math.round(timeoutMs / 1000)}s`));
     }, timeoutMs);
     child.on("error", (e) => (clearTimeout(timer), fail(e)));
+    // `close` waits for every holder of stderr, so a background process the shell left behind would hold it back.
+    let grace: NodeJS.Timeout | undefined;
+    child.on("exit", () => {
+      clearTimeout(timer);
+      // Only the pipe is released. Unlike a check, the group is not killed: the command may start a background sender on purpose.
+      // setImmediate lets output already waiting in the pipe be read first.
+      grace = setTimeout(() => setImmediate(() => child.stderr.destroy()), EXIT_GRACE_MS);
+    });
     child.on("close", (code) => {
       clearTimeout(timer);
+      clearTimeout(grace);
       keep(dec.end());
       const tail = err.slice(-STDERR_KEEP).trim().slice(-200);
       code === 0 ? done() : fail(new Error(`notify command exited ${code}: ${tail}`));
