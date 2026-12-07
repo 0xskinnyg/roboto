@@ -72,6 +72,16 @@ describe("formatDecision and applyAnswer", () => {
   it("maps a number to its choice", () => {
     expect(applyAnswer(d, " 2 ").option.action).toBe("skip");
   });
+  it.each(["2)", "2.", " 2) "])("maps '%s' to choice 2", (input) => {
+    expect(applyAnswer(d, input)).toEqual({ option: d.options[1] });
+  });
+  it("refuses a punctuated 0 and an out-of-range number", () => {
+    expect(() => applyAnswer(d, "0)")).toThrow("Type a message after 0");
+    expect(() => applyAnswer(d, "9.")).toThrow("9 is not one of the choices");
+  });
+  it.each(["1.5", "2 retries are enough", "2.)", "2 )"])("keeps '%s' as free text", (input) => {
+    expect(applyAnswer(d, input)).toMatchObject({ option: { action: "other" }, text: input });
+  });
   it("sends free text, with or without a leading 0, to Other", () => {
     expect(applyAnswer(d, "0 do it by hand")).toMatchObject({ option: { action: "other" }, text: "do it by hand" });
     expect(applyAnswer(d, "do it by hand").text).toBe("do it by hand");

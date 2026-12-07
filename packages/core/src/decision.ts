@@ -102,18 +102,19 @@ export function formatDecision(d: Decision): string {
 }
 
 /**
- * Read what the owner typed. A number picks that choice. `0`, or any text that is not a number, is Other:
+ * Read what the owner typed. A number, alone or followed by one "." or ")", picks that choice. `0`, or any text that is not a number, is Other:
  * `0 do it by hand` and `do it by hand` both send "do it by hand" to Roboto. A bare `0` has no message and is refused.
  */
 export function applyAnswer(d: Decision, input: string): Answer {
   const raw = input.trim();
   const other = d.options.find((o) => o.action === "other");
   if (!raw) throw new AnswerError("Type a number or a message.");
-  if (/^\d+$/.test(raw)) {
-    const n = Number(raw);
+  const digits = /^(\d+)[.)]?$/.exec(raw)?.[1];
+  if (digits !== undefined) {
+    const n = Number(digits);
     if (n === 0) throw new AnswerError("Type a message after 0, for example: 0 do it by hand");
     const option = numbered(d)[n - 1];
-    if (!option) throw new AnswerError(`${raw} is not one of the choices (1 to ${numbered(d).length}, or 0 and a message).`);
+    if (!option) throw new AnswerError(`${digits} is not one of the choices (1 to ${numbered(d).length}, or 0 and a message).`);
     return { option };
   }
   if (!other) throw new AnswerError("This question takes only the numbered choices.");
