@@ -14,7 +14,11 @@ describe("checkBashCommand", () => {
     for (const c of ["git branch -D main", "git branch -d master", "git push origin --delete main", "git push origin :main"]) denied(c);
     for (const c of ["git branch -D feature", "git branch main", "git push origin --delete feature", "git push origin :feature"]) allowed(c);
   });
-  it("denies push --mirror, --prune and --delete=<base>", () => {
+  it("denies update-ref deletes and moves or force-resets of the base branch", () => {
+    for (const c of ["git update-ref -d refs/heads/main", "git update-ref --delete refs/heads/master", "git branch -M main other", "git branch -m main other", "git branch --move main x", "git branch -f main HEAD~5", "git branch --force main HEAD~5", "git -C dir branch -f main HEAD"]) denied(c);
+    for (const c of ["git branch -f feature HEAD~1", "git branch -m feature other", "git update-ref -d refs/heads/feature", "git update-ref refs/heads/main HEAD"]) allowed(c);
+  });
+  it("denies push --mirror,--prune and --delete=<base>", () => {
     for (const c of ["git push --mirror", "git push origin --mirror", "git push --prune origin", "git push --prune=x origin", "git push origin --delete=main", "git push origin --delete=refs/heads/master", "git push origin -d main", "git push origin --delete refs/heads/main", "git push origin :refs/heads/main", "git -C dir push --mirror"]) denied(c);
     for (const c of ["git push origin feature", "git push -u origin feature", "git push origin --delete feature-x", "git push origin --delete=feature-x", "git push origin -d feature-x"]) allowed(c);
   });
