@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AgentRunner } from "@roboto/core";
 import { describe, expect, it, vi } from "vitest";
 import { DemoAgent } from "../src/demo-agent.js";
-import { acquireLock, instanceView, readInstances, registerInstance } from "../src/instance.js";
+import { acquireLock, heartbeatEveryMs, instanceView, readInstances, registerInstance } from "../src/instance.js";
 import { run, type Env } from "../src/main.js";
 import { runCommand } from "../src/run.js";
 
@@ -143,17 +143,18 @@ describe("roboto run and the lock", () => {
   });
 });
 
+/** A workspace and options for a `roboto run` that keeps going and rests after each merge. */
+const start = (extra: object) => {
+  const dir = repo();
+  writeFileSync(join(dir, "roboto.toml"), "push_after_merge = false\nstep_delay_seconds = 60\n"); // a rest after each merge
+  git(dir, "commit", "-q", "-am", "chore: rest between tasks");
+  const home = mkdtempSync(join(tmpdir(), "roboto-home-"));
+  const lines: string[] = [];
+  const opts = { dir, home, once: false, fake: true, now: () => NOW, sleep: async () => {}, runner: new DemoAgent(), signal: new AbortController().signal, pid: 100, ...extra };
+  return { dir, home, lines, opts, out: { line: (l: string) => void lines.push(l) } };
+};
 describe("roboto run when another Roboto takes its lock", () => {
   const HELD = /this workspace is now held by pid 300: this instance is stopping/g;
-  const start = (extra: object) => {
-    const dir = repo();
-    writeFileSync(join(dir, "roboto.toml"), "push_after_merge = false\nstep_delay_seconds = 60\n"); // a rest after each merge
-    git(dir, "commit", "-q", "-am", "chore: rest between tasks");
-    const home = mkdtempSync(join(tmpdir(), "roboto-home-"));
-    const lines: string[] = [];
-    const opts = { dir, home, once: false, fake: true, now: () => NOW, sleep: async () => {}, runner: new DemoAgent(), signal: new AbortController().signal, pid: 100, ...extra };
-    return { dir, home, lines, opts, out: { line: (l: string) => void lines.push(l) } };
-  };
   const takeOver = (dir: string, home: string) => {
     writeFileSync(lockFile(dir), otherLock);
     registerInstance(home, { path: dir, pid: 300, started: NOW.toISOString(), heartbeat: NOW.toISOString() });
@@ -201,6 +202,66 @@ describe("roboto run when another Roboto takes its lock", () => {
       expect(woke).toBe(true);
       expect(h.lines.join("\n").match(HELD)).toHaveLength(1);
       expect(readInstances(h.home)).toMatchObject([{ pid: 300 }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("roboto run when its heartbeat cannot write the lock", () => {
+  const FAILED = /could not refresh the workspace lock/g;
+  /** A directory where the lock file should be makes the write fail. */
+  const breakLock = (dir: string) => {
+    rmSync(lockFile(dir), { force: true });
+    mkdirSync(lockFile(dir));
+  };
+  const mendLock = (dir: string) => rmSync(lockFile(dir), { recursive: true });
+
+  it("warns once, keeps trying, and warns again only after a good beat", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const stop = new AbortController();
+      const h = start({ signal: stop.signal });
+      const warnings = () => h.lines.join("\n").match(FAILED)?.length ?? 0;
+      const seen: number[] = [];
+      const sleep = async () => {
+        breakLock(h.dir);
+        vi.advanceTimersByTime(heartbeatEveryMs * 2);
+        seen.push(warnings());
+        mendLock(h.dir);
+        vi.advanceTimersByTime(heartbeatEveryMs);
+        expect(JSON.parse(readFileSync(lockFile(h.dir), "utf8")).pid).toBe(100);
+        breakLock(h.dir);
+        vi.advanceTimersByTime(heartbeatEveryMs * 2);
+        seen.push(warnings());
+        mendLock(h.dir);
+        stop.abort();
+      };
+      expect(await runCommand({ ...h.opts, sleep }, h.out)).toBe(0);
+      expect(seen).toEqual([1, 2]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not throw when the activity log cannot be written either", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const stop = new AbortController();
+      const h = start({ signal: stop.signal });
+      const events = join(h.dir, ".roboto", "events.jsonl");
+      const sleep = async () => {
+        renameSync(events, `${events}.kept`);
+        mkdirSync(events);
+        breakLock(h.dir);
+        vi.advanceTimersByTime(heartbeatEveryMs * 2);
+        mendLock(h.dir);
+        rmSync(events, { recursive: true });
+        renameSync(`${events}.kept`, events);
+        stop.abort();
+      };
+      expect(await runCommand({ ...h.opts, sleep }, h.out)).toBe(0);
+      expect(h.lines.join("\n").match(FAILED)).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }
