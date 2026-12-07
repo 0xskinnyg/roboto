@@ -189,7 +189,7 @@ export function nextImproveKey(backlog: string): string {
   let max = 0;
   // Only task lines at column 0 count; an IMP-n mentioned in prose must not move the sequence.
   for (const line of backlog.split(/\r?\n/)) {
-    const m = /^- \[[ x!]\] IMP-(\d+)\b/.exec(line);
+    const m = /^- \[[ xX!]\] IMP-(\d+)\b/.exec(line);
     if (m) max = Math.max(max, Number(m[1]));
   }
   return `IMP-${max + 1}`;

@@ -390,6 +390,9 @@ describe("keep improving", () => {
     expect(nextImproveKey("- [ ] IMP-3 a\n- [x] IMP-9 b\n- [!] IMP-5 c\n")).toBe("IMP-10");
     expect(nextImproveKey("- [!] IMP-20 c\n- [ ] IMP-3 a\n")).toBe("IMP-21");
   });
+  it("counts a done task written with an uppercase [X]", () => {
+    expect(nextImproveKey("- [X] IMP-7 a\n- [ ] IMP-3 b")).toBe("IMP-8");
+  });
   it("counts task keys in a CRLF backlog", () => {
     expect(nextImproveKey("GOAL: x\r\n- [x] IMP-4 a\r\n  IMP-99 note\r\n- [ ] IMP-6 b\r\n")).toBe("IMP-7");
   });
