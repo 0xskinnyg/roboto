@@ -106,6 +106,24 @@ describe("GitCli.ready against a real repository", () => {
   });
 });
 
+describe("a failing git status", () => {
+  // rev-parse still works with a bad index, so both calls get as far as the status.
+  const corruptIndex = () => put(".git/index", "garbage");
+
+  it("makes ready refuse, with git's error", async () => {
+    corruptIndex();
+    const r = await ready();
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toMatch(/git status failed: .*index/s);
+  });
+
+  it("makes commitAll reject instead of reporting nothing to commit", async () => {
+    put("a.txt", "changed\n");
+    corruptIndex();
+    await expect(new GitCli(repo, join(tmp, "wt")).commitAll(repo, "work")).rejects.toThrow(/git status: .*index/s);
+  });
+});
+
 describe("file names with non-ASCII or special characters", () => {
   it("changedFiles and context().tree return real, unquoted paths", async () => {
     put("café.ts", "1\n");

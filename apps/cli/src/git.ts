@@ -59,6 +59,8 @@ export class GitCli implements GitPort {
     if (branch.code !== 0) return { ok: false as const, reason: `not a git repository with commits (${branch.stderr})` };
     if (branch.stdout !== base) return { ok: false as const, reason: `the checkout is on "${branch.stdout}", not "${base}". Roboto merges into ${base}.` };
     const st = git(["status", "--porcelain"], this.root);
+    // A failed or timed-out status prints nothing, which must not pass for a clean tree.
+    if (st.code !== 0) return { ok: false as const, reason: `git status failed: ${st.stderr || st.stdout || `git exited ${st.code}`}` };
     // `roboto config set` and `roboto models set` edit roboto.toml while Roboto runs; that is not work in progress.
     const dirty = st.stdout.split("\n").filter((l) => l !== "" && !/^\s*M\s+roboto\.toml$/.test(l));
     if (dirty.length) {
@@ -96,7 +98,7 @@ export class GitCli implements GitPort {
   }
 
   async commitAll(path: string, message: string) {
-    if (git(["status", "--porcelain"], path).stdout === "") return false;
+    if (must(git(["status", "--porcelain"], path), "git status").stdout === "") return false;
     must(git(["add", "-A"], path), "git add");
     must(git(["commit", "-q", "-m", message], path), "git commit");
     return true;
