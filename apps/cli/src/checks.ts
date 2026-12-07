@@ -4,6 +4,8 @@ import type { ChecksPort } from "@roboto/core";
 
 const MAX_OUTPUT = 16 * 1024 * 1024;
 const STOPPED = "stopped: the run was aborted";
+/** How long output may still arrive after the shell has exited, before what it left running is killed. */
+const EXIT_GRACE_MS = 1000;
 
 /** Keeps the first half and the last half of the cap; what falls between is counted and dropped. */
 class OutputBuffer {
@@ -72,24 +74,42 @@ function sh(cmd: string, cwd: string, timeoutMs: number, maxOutput: number, sign
     child.stdout.on("data", (d: Buffer) => buf.add(out.write(d)));
     child.stderr.on("data", (d: Buffer) => buf.add(err.write(d)));
     const flush = () => buf.add(out.end() + err.end());
-    const kill = (why: string) => {
-      error = why;
+    const killGroup = () => {
       try {
         process.kill(-child.pid!, "SIGKILL");
       } catch {
         child.kill("SIGKILL");
       }
     };
+    const kill = (why: string) => {
+      error = why;
+      killGroup();
+    };
     const timer = setTimeout(() => kill(`timed out after ${Math.round(timeoutMs / 1000)}s`), timeoutMs);
     const abort = () => (clearTimeout(timer), kill(STOPPED));
     signal?.addEventListener("abort", abort, { once: true });
+    let grace: NodeJS.Timeout | undefined;
+    let settled = false;
     const settle = (status: number | null, failure: string | undefined) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
+      clearTimeout(grace);
       signal?.removeEventListener("abort", abort);
       flush();
       done({ status, output: buf.toString(), error: failure });
     };
     child.on("error", (e) => settle(null, e.message));
+    // `close` waits for every holder of the pipes, so a background process the shell left behind would hold it back.
+    child.on("exit", () => {
+      clearTimeout(timer);
+      grace = setTimeout(() => {
+        killGroup();
+        // A process that left the group survives the kill: drop the pipes so `close` still fires.
+        // setImmediate lets output already waiting in them be read first.
+        setImmediate(() => (child.stdout.destroy(), child.stderr.destroy()));
+      }, EXIT_GRACE_MS);
+    });
     child.on("close", (status) => settle(status, error));
   });
 }
