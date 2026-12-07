@@ -694,7 +694,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `DROP_LINE` in `packages/core/src/plan.ts` takes a bare key only. `DROP: **IMP-5** - reason` or `DROP: IMP-5: reason` does not match, so the drop is silently ignored and the [!] task stays open. IMP-137 fixed this for task keys but not for DROP keys.
   Change: reuse the `cleanKey` rules, either in the regex or by cleaning the captured word. A key that is still invalid after cleaning must stay unmatched, as today.
   Done when new tests in `packages/core/test/plan.test.ts` show that `DROP: **IMP-5** - why`, `DROP: IMP-5: why` and `DROP: IMP-5 - why` all give the drop `{ key: "IMP-5", why: "why" }`. Also `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-143 `nextImproveKey` must count only task keys, not an `IMP-n` mentioned in text
+- [x] IMP-143 `nextImproveKey` must count only task keys, not an `IMP-n` mentioned in text
   Evidence: `nextImproveKey` in `packages/core/src/plan.ts` scans the whole backlog with `/\bIMP-(\d+)\b/g`. The goal line, a task description or a "settled by..." note can mention a larger or mistyped id such as `IMP-999`. The planner is then told to number from there and the sequence jumps. A wrong number can also collide with an existing key, and a collision makes the plan `bad_plan`.
   Change: count only ids at the start of a task line (`- [ ]`, `- [x]` or `- [!]` followed by the key). Do this on lines at column 0 only.
   Done when tests in `packages/core/test/plan.test.ts` show that a backlog with tasks up to IMP-12 and an indented description or goal line that mentions IMP-999 gives `IMP-13`. An empty backlog still gives `IMP-1`. Also `pnpm typecheck && pnpm test` passes.
