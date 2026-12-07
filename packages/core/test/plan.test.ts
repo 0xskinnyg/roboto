@@ -493,6 +493,15 @@ describe("DROP: settling tasks that wait for a person", () => {
       }
     }
   });
+  it("reads DROP lines with CRLF endings and a trailing space as clean one-line reasons", () => {
+    const answer = "DROP: H1 - wrong spec \r\nDROP: H2 - only a manual check\r\nGOAL: g\r\n- [ ] IMP-1 New\r\n";
+    const p = parsePlan(answer, two);
+    expect(p).toMatchObject({ ok: true, done: false, drops: [{ key: "H1", why: "wrong spec" }, { key: "H2", why: "only a manual check" }] });
+    if (p.ok) for (const d of p.drops) {
+      expect(d.why).not.toContain("\r");
+      expect(d.why).not.toMatch(/\s$/);
+    }
+  });
   it("keeps the drop reason out of the DONE reason when other tasks are open", () => {
     const k = parseBacklog("- [!] K1 Old\n- [ ] T1 Open\n");
     expect(parsePlan("DROP: K1 - old spec\nDONE: nothing else", k)).toEqual({ ok: true, done: true, why: "nothing else", drops: [{ key: "K1", why: "old spec" }] });
