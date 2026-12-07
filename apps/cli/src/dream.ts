@@ -95,7 +95,20 @@ export interface DreamOptions {
 
 export type DreamResult = { kind: "skipped" } | { kind: "dreamed"; bytes: number; costUsd: number } | { kind: "rejected"; reason: string };
 
+/** Dreams if due. Old notes are pruned on every call, however it ends, and only after a dream has read them. */
 export async function maybeDream(o: DreamOptions): Promise<DreamResult> {
+  try {
+    return await dream(o);
+  } finally {
+    try {
+      pruneNotes(o.dir);
+    } catch {
+      // pruning is housekeeping: it must not replace the dream's result or its error
+    }
+  }
+}
+
+async function dream(o: DreamOptions): Promise<DreamResult> {
   const { dir, cfg } = o;
   if (!cfg.dream.enabled && !o.force) return { kind: "skipped" };
   const store = new FileStore(dir);
@@ -145,7 +158,6 @@ export async function maybeDream(o: DreamOptions): Promise<DreamResult> {
     return { kind: "rejected", reason: check.reason };
   }
   writeAtomic(join(stateDir(dir), MEMORY_FILE), check.text);
-  pruneNotes(dir);
   o.log?.(`  memory updated (${check.text.length} bytes)`);
   return { kind: "dreamed", bytes: check.text.length, costUsd: result.costUsd };
 }
