@@ -764,3 +764,15 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Change: in `checkSegment`, for `find`, if any starting path (the leading non-flag words) is outside the cwd per `outside()` and the args contain `-delete`, or `-exec`/`-execdir`/`-ok` followed by `rm`, deny it. A `find .` inside the cwd stays allowed.
   Done when tests in `packages/sdk-runner/test/bash-guard.test.ts` cover the denied and allowed cases, including a `find` behind `sudo`. `pnpm typecheck && pnpm test` pass.
   (after: IMP-168)
+- [ ] IMP-170 The Bash guard must deny `rm -r` outside the working directory when `-f` is not given
+  Evidence: `checkRm` in `packages/sdk-runner/src/bash-guard.ts` returns null unless both a recursive and a force flag are present. `rm -r ~/projects` and `rm -R /tmp/other` run without a prompt on writable files, so the guard misses them.
+  Change `checkRm` to deny any recursive `rm` (`-r`, `-R`, `--recursive`) with a target outside the cwd, with or without `-f`.
+  Done when new cases in `packages/sdk-runner/test/bash-guard.test.ts` pass: `rm -r ~/x` and `rm -R /etc/foo` are denied, `rm -r ./build` and plain `rm ../file` are allowed, and `pnpm typecheck && pnpm test` passes.
+- [ ] IMP-171 The Bash guard must look inside the command that `find -exec` runs when it is a shell or wrapper (after: IMP-170)
+  Evidence: `checkFind` only treats `-exec rm` as a delete, where the first word after `-exec` is the basename `rm`. `find ~ -exec sh -c 'rm -rf {}' \;`, `find / -exec env rm -rf {} +` and `find ~ -exec shred {} \;` are not denied.
+  Change `checkFind` so that, for a starting path outside the cwd, it denies `-exec`, `-execdir`, `-ok` or `-okdir` whose command, up to `;` or `+`, is a shell `-c` string or a wrapper that resolves to `rm`, or is `shred` or `unlink`.
+  Done when new cases in `packages/sdk-runner/test/bash-guard.test.ts` pass: those three commands are denied, and `find . -exec sh -c 'echo {}' \;` and `find ~ -exec grep foo {} \;` are allowed.
+- [ ] IMP-172 The Bash guard must deny `xargs rm -r` whose targets come from stdin, as in `find / | xargs rm -rf` (after: IMP-170)
+  Evidence: for `xargs rm -rf`, `checkSegment` strips the `xargs` wrapper and `checkRm` then sees no operands. The targets are unknown, so the pipeline `find / -name '*.log' | xargs rm -rf` is allowed.
+  Change the guard so that `xargs` running a recursive `rm` is denied when no operand follows the `rm` flags. Operands that are given must still go through the cwd check.
+  Done when new cases in `packages/sdk-runner/test/bash-guard.test.ts` pass: `find / | xargs rm -rf` and `ls | xargs -0 rm -r` are denied, `xargs rm -rf ./tmp` is allowed, and `pnpm typecheck && pnpm test` passes.
