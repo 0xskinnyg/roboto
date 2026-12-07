@@ -298,6 +298,7 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
   const branch = `roboto/${task.key.toLowerCase()}-${slug(task.title || task.key)}-${deps.now().toISOString().slice(5, 16).replace(/\D/g, "")}`;
   let wt = "";
   let removed = false;
+  let uncommitted = false;
   try {
     wt = await git.createWorktree(branch, cfg.baseBranch);
     if (cfg.setup.length) {
@@ -318,7 +319,10 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
       const eFail = failed(e.result, "executor", task.key);
       if (eFail) return eFail;
 
-      await git.commitAll(wt, `feat: ${task.title || task.key}`);
+      await git.commitAll(wt, `feat: ${task.title || task.key}`).catch((err: Error) => {
+        uncommitted = true;
+        throw new Error(`${err.message} (the worktree is kept at ${wt})`);
+      });
       let changed = await git.changedFiles(wt, cfg.baseBranch);
 
       // The scope guard: some files are never the executor's to change.
@@ -383,8 +387,8 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
   } catch (e) {
     return stop("crash", (e as Error).message, task.key);
   } finally {
-    // The worktree folder is always removed; a branch that was not merged stays for a human to look at.
-    if (wt && !removed) await git.removeWorktree(wt, branch, false).catch(() => {});
+    // The worktree folder is removed unless its work could not be committed; a branch that was not merged stays for a human to look at.
+    if (wt && !removed && !uncommitted) await git.removeWorktree(wt, branch, false).catch(() => {});
   }
 
   /** Mark the task [!] with the reason, so the dispatcher stops choosing it, and stop. */

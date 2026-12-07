@@ -624,6 +624,17 @@ describe("failures", () => {
     expect(stopped(await runOnce(w2.deps)).code).toBe("crash");
     expect(w2.git.calls).toContain("remove keep-branch");
   });
+
+  it("a failed commit is a crash that keeps the worktree, so the work is not lost", async () => {
+    const w = world({ dispatcher: [DISPATCH], executor: [{}] });
+    w.git.commitAll = async () => {
+      throw new Error("git status: index file corrupt");
+    };
+    const out = stopped(await runOnce(w.deps));
+    expect(out.code).toBe("crash");
+    expect(JSON.stringify(out)).toContain("index file corrupt (the worktree is kept at /wt)");
+    expect(w.git.calls.filter((c) => c.startsWith("remove"))).toEqual([]);
+  });
 });
 
 describe("reading the agents' answers", () => {
