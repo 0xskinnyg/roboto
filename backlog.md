@@ -768,7 +768,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `checkRm` in `packages/sdk-runner/src/bash-guard.ts` returns null unless both a recursive and a force flag are present. `rm -r ~/projects` and `rm -R /tmp/other` run without a prompt on writable files, so the guard misses them.
   Change `checkRm` to deny any recursive `rm` (`-r`, `-R`, `--recursive`) with a target outside the cwd, with or without `-f`.
   Done when new cases in `packages/sdk-runner/test/bash-guard.test.ts` pass: `rm -r ~/x` and `rm -R /etc/foo` are denied, `rm -r ./build` and plain `rm ../file` are allowed, and `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-171 The Bash guard must look inside the command that `find -exec` runs when it is a shell or wrapper (after: IMP-170)
+- [x] IMP-171 The Bash guard must look inside the command that `find -exec` runs when it is a shell or wrapper (after: IMP-170)
   Evidence: `checkFind` only treats `-exec rm` as a delete, where the first word after `-exec` is the basename `rm`. `find ~ -exec sh -c 'rm -rf {}' \;`, `find / -exec env rm -rf {} +` and `find ~ -exec shred {} \;` are not denied.
   Change `checkFind` so that, for a starting path outside the cwd, it denies `-exec`, `-execdir`, `-ok` or `-okdir` whose command, up to `;` or `+`, is a shell `-c` string or a wrapper that resolves to `rm`, or is `shred` or `unlink`.
   Done when new cases in `packages/sdk-runner/test/bash-guard.test.ts` pass: those three commands are denied, and `find . -exec sh -c 'echo {}' \;` and `find ~ -exec grep foo {} \;` are allowed.
