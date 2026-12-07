@@ -728,5 +728,5 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   In packages/core/test/plan.test.ts, add a test: an answer with `GOAL: x` and no task lines and no DONE is refused with a clear reason. Evidence: recent `bad_plan` stop. Done when `pnpm --filter core test` passes. If the code returns a plan with zero tasks, fix `parsePlan` in packages/core/src/plan.ts so it refuses.
 - [x] IMP-156 Test that parsePlan refuses a task line that has a bad key
   In packages/core/test/plan.test.ts, add tests that a key starting with a digit, a key longer than 16 characters, and a key with a space are each refused, and that the reason names the key. Done when `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-157 Test that the planner prompt tells the model to give a reason for each DROP
+- [x] IMP-157 Test that the planner prompt tells the model to give a reason for each DROP
   In packages/core/test/plan.test.ts, assert that `planPrompt` text mentions the DROP format with a reason, matching what `parsePlan` requires (IMP-149). If they disagree, fix the prompt in packages/core/src/plan.ts. Done when `pnpm typecheck && pnpm test` passes.
