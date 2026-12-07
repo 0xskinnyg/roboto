@@ -944,7 +944,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: in `apps/cli/src/git.ts`, `commitAll` and `ready` use `git status --porcelain` stdout without checking the exit code. A failure or timeout gives empty output. `commitAll` then returns false and leaves the executor's work uncommitted, where it can be lost when the worktree is removed. `ready` reports the checkout as clean.
   Change: `commitAll` throws with git's error (use `must`). `ready` returns `ok: false` with a reason that includes the error.
   Done when: tests make `git status` fail (for example with a corrupted index file in a temp repository) and check that `commitAll` rejects and `ready` is not ok. Existing tests still pass.
-- [ ] IMP-215 Old notes must be pruned even when dreaming is off or its answer is rejected
+- [x] IMP-215 Old notes must be pruned even when dreaming is off or its answer is rejected
   Evidence: `pruneNotes` in `apps/cli/src/dream.ts` is called only after a successful dream. With `dream.enabled = false`, a dream skipped for budget, or rejected answers, `.roboto/notes/` grows without limit, because `FileStore.note` writes a file for every long message.
   Change: prune to the newest 200 notes on every `maybeDream` call, including the disabled, not-due, budget-skipped and rejected paths. When a dream runs, read its notes before anything is removed.
   Done when: tests in `apps/cli/test/dream.test.ts` with more than 200 notes show that exactly the newest 200 remain after a call with dreaming disabled and after a rejected dream, using the fake agent.
