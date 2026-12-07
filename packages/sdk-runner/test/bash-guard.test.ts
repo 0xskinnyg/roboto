@@ -10,6 +10,10 @@ describe("checkBashCommand", () => {
     for (const c of ["find / -delete", "find ~ -name x -delete", "find ~ -exec rm -rf {} +", "find /tmp -execdir rm {} \\;", "sudo find / -delete", "find ../x -ok /bin/rm {} \\;", "find -L /tmp -delete", "find . /tmp -delete", "find $HOME -delete"]) denied(c);
     for (const c of ["find . -delete", "find src -name '*.tmp' -delete", "find -delete", "find / -name x", "find ~ -exec grep x {} +", "sudo find . -exec rm {} +", "find /tmp -exec ls {} \\;"]) allowed(c);
   });
+  it("looks inside shells and wrappers run by find -exec", () => {
+    for (const c of ["find ~ -exec sh -c 'rm -rf {}' \\;", "find / -exec env rm -rf {} +", "find ~ -exec shred {} \\;", "find ~ -execdir unlink {} \\;", "find / -okdir timeout 5 rm {} \\;", "find ~ -exec bash -c 'echo {}; rm {}' \\;", "find ~ -exec sudo sh -c 'env rm \"$1\"' _ {} \\;", "find ~ -exec grep x {} \\; -exec shred {} +"]) denied(c);
+    for (const c of ["find . -exec sh -c 'echo {}' \\;", "find ~ -exec grep foo {} \\;", "find . -exec sh -c 'rm {}' \\;", "find ~ -exec sh -c 'echo {}' \\;", "find ~ -exec env grep rm {} +", "find ~ -exec grep foo {} \\; -name rm"]) allowed(c);
+  });
   it("denies force pushes, allows plain pushes", () => {
     for (const c of ["git push --force", "git push -f origin x", "git push origin x --force-with-lease", "git push -fu origin x", "git push origin +x", "git -C sub push -f"]) denied(c);
     for (const c of ["git push", "git push origin feature", "git push -u origin feature", "git push origin HEAD:feature"]) allowed(c);
