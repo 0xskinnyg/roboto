@@ -74,6 +74,31 @@ describe("editing roboto.toml", () => {
     expect(removed).toBe("  # money limits\n  [budget]\ndaily_usd = 1\n");
     expect(parseConfig(removed).budget.daily_usd).toBe(1);
   });
+  it.each([
+    ["spaced", "[ roles.executor ]"],
+    ["indented", "  [roles.executor]"],
+    ["spaced, indented and commented", "\t[ roles.executor ]  # who writes"],
+  ])("sets and resets a %s header", (_, head) => {
+    const text = `push_after_merge = false\n\n${head}\nmodel = "old"\n\n# money limits\n[budget]\ndaily_usd = 1\n`;
+    const set = withRole(text, "executor", { provider: "claude", model: "opus" });
+    expect(set.match(/roles\.executor/g)).toHaveLength(1);
+    expect(set).not.toContain('"old"');
+    expect(set).toContain("# money limits\n[budget]");
+    expect(parseConfig(set).roles.executor?.model).toBe("opus");
+    expect(withoutRole(text, "executor")).toBe("push_after_merge = false\n\n# money limits\n[budget]\ndaily_usd = 1\n");
+  });
+  it("keeps a CRLF file CRLF only", () => {
+    const crlf = (s: string) => s.replace(/\n/g, "\r\n");
+    const rest = "# money limits\n[budget]\ndaily_usd = 1\n";
+    const text = crlf(`push_after_merge = false\n\n[roles.executor]\nmodel = "old"\n\n${rest}`);
+    const removed = withoutRole(text, "executor");
+    expect(removed).toBe(crlf(`push_after_merge = false\n\n${rest}`));
+    const table = 'provider = "claude"\nmodel = "opus"\neffort = "low"\n';
+    const set = withRole(text, "executor", { provider: "claude", model: "opus", effort: "low" });
+    expect(set).toBe(crlf(`push_after_merge = false\n\n${rest}\n[roles.executor]\n${table}`));
+    expect(withoutRole(set, "executor")).toBe(removed);
+    expect(parseConfig(set).roles.executor?.model).toBe("opus");
+  });
 });
 
 describe("roboto models", () => {
@@ -136,6 +161,16 @@ describe("roboto models", () => {
     expect(r.code).toBe(0);
     expect(c.toml()).toContain("[roles.planner]");
     expect(parseConfig(c.toml()).roles.planner).toEqual({ provider: "codex", model: "x" });
+  });
+
+  it("says a refused save was not saved, and leaves the file alone", () => {
+    const c = cli();
+    const before = c.toml();
+    const out = { line: () => {} } as unknown as Out;
+    const set = () => setModel(c.dir, "executor", 'claude/a"b', {}, {}, out);
+    expect(set).toThrow(UserError);
+    expect(set).toThrow(/^not saved: /);
+    expect(c.toml()).toBe(before);
   });
 
   it("explains mistakes in plain words and leaves the file alone", async () => {
