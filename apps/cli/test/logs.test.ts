@@ -51,10 +51,27 @@ describe("roboto logs", () => {
     expect(lines).toEqual(Array.from({ length: 20 }, (_, i) => `event ${i + 31}`));
   });
 
-  it("says so when there is no events file", async () => {
+  it("says so in a workspace with no events file", async () => {
+    const dir = project(null);
+    writeFileSync(join(dir, "roboto.toml"), "");
     const { lines, out } = collect();
-    await logsCommand({ dir: project(null), count: 30 }, out);
+    await logsCommand({ dir, count: 30 }, out);
     expect(lines).toEqual(["no events yet."]);
+  });
+
+  it.each([false, true])("rejects a folder that is not a workspace (follow: %s)", async (follow) => {
+    const dir = project(null);
+    const { lines, out } = collect();
+    const abort = new AbortController();
+    const sleep = async () => abort.abort();
+    await expect(logsCommand({ dir, count: 30, follow, signal: abort.signal, sleep }, out)).rejects.toThrow(`no roboto.toml in ${dir}. Run: roboto init ${dir}`);
+    expect(lines).toEqual([]);
+  });
+
+  it("rejects a path that does not exist", async () => {
+    const dir = join(project(null), "typo");
+    const { out } = collect();
+    await expect(logsCommand({ dir, count: 30 }, out)).rejects.toThrow(`no roboto.toml in ${dir}`);
   });
 
   it("with follow, prints a line appended after the start until aborted", async () => {
