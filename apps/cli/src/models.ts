@@ -40,9 +40,15 @@ export function withoutRole(text: string, role: string): string {
   const m = header(role).exec(text);
   if (!m) return text;
   const rest = text.slice(m.index + m[0].length);
-  const next = /^\[/m.exec(rest);
-  const tail = next ? rest.slice(next.index) : "";
-  return (text.slice(0, m.index).replace(/\n+$/, "\n") + (tail && text.slice(0, m.index).trim() ? "\n" : "") + tail).replace(/\n{3,}/g, "\n\n");
+  const end = /^[ \t]*\[/m.exec(rest)?.index ?? rest.length;
+  // The blank and comment lines that close the table introduce what comes next, so they stay.
+  const lines = rest.slice(0, end).split(/(?<=\n)/);
+  let own = lines.length;
+  while (own > 0 && /^\s*(#.*)?\s*$/.test(lines[own - 1]!)) own--;
+  const head = text.slice(0, m.index).replace(/\n+$/, "\n");
+  const tail = (lines.slice(own).join("") + rest.slice(end)).replace(/^(?:[ \t\r]*\n)+/, "");
+  if (!head.trim()) return tail;
+  return head + (tail ? "\n" : "") + tail;
 }
 
 export function withRole(text: string, role: string, set: { provider: Provider; model: string; effort?: string }): string {
