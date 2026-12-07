@@ -456,6 +456,22 @@ describe("DROP: settling tasks that wait for a person", () => {
   it("refuses a drop of an unknown task", () => {
     expect(parsePlan("DROP: Z9 - x\nDONE: x", existing)).toEqual(notWaiting("Z9"));
   });
+  it("refuses a drop of a key that is not in the backlog, with or without a plan after it", () => {
+    const ex = parseBacklog("- [!] IMP-1 Stuck\n");
+    for (const rest of ["\nDONE: x", "\nGOAL: g\n- [ ] IMP-2 New"]) {
+      const p = parsePlan(`DROP: IMP-99 - reason${rest}`, ex);
+      expect(p).toMatchObject({ ok: false });
+      if (!p.ok) expect(p.error).toContain("IMP-99");
+    }
+  });
+  it("matches a DROP key case-sensitively: imp-1 does not drop IMP-1", () => {
+    const ex = parseBacklog("- [!] IMP-1 Stuck\n");
+    for (const rest of ["\nDONE: x", "\nGOAL: g\n- [ ] IMP-2 New"]) {
+      const p = parsePlan(`DROP: imp-1 - reason${rest}`, ex);
+      expect(p).toMatchObject({ ok: false });
+      if (!p.ok) expect(p.error).toContain("imp-1");
+    }
+  });
   it("refuses a drop with no reason", () => {
     expect(parsePlan("DROP: H1\nDONE: x", existing)).toEqual({ ok: false, error: "DROP H1 has no reason" });
   });
