@@ -93,3 +93,60 @@ describe("formatDiscordDecision", () => {
     expect(t).not.toContain("roboto decide");
   });
 });
+
+describe("formatDiscordDecision, long decisions", () => {
+  const base = decisionFor(stop("guard"), ctx)!;
+  const make = (question: string, labels: string[]) => ({
+    ...base,
+    question,
+    options: [
+      ...labels.map((label, i) => ({ key: String(i + 1), label, action: "skip" as const })),
+      { key: String(labels.length + 1), label: "Other: type a message to Roboto", action: "other" as const },
+    ],
+  });
+  const reply = "Reply to this message with a number, or with any text for Other.";
+  const loneSurrogate = /\p{Surrogate}/u;
+  const check = (question: string, labels: string[]) => {
+    const t = formatDiscordDecision(make(question, labels));
+    expect(t.length).toBeLessThanOrEqual(1900);
+    labels.forEach((l, i) => expect(t).toContain(`\n${i + 1}) ${l.slice(0, 5)}`));
+    expect(t).toContain("\n0) Other: type a message to Roboto\n");
+    expect(t.endsWith(reply)).toBe(true);
+    expect(t).toContain("roboto decide d1");
+    expect(t).toContain("…");
+    expect(t).not.toMatch(loneSurrogate);
+    return t;
+  };
+
+  it("cuts a 5000-character question and keeps the choices", () => {
+    const t = check("q".repeat(5000), ["Alpha choice", "Bravo choice"]);
+    expect(t).toContain("1) Alpha choice\n2) Bravo choice\n");
+    expect(t).toContain("q…**\n");
+    expect(t.length).toBe(1900);
+  });
+  it("cuts long labels and leaves a short question and short labels whole", () => {
+    const t = check("Which one?", ["a".repeat(3000), "Short", "c".repeat(3000)]);
+    expect(t).toContain("**Which one?**");
+    expect(t).toContain("2) Short\n");
+  });
+  it("cuts a long question and long labels together, keeping some of the question", () => {
+    const t = check("q".repeat(5000), Array.from({ length: 9 }, () => "label".repeat(200)));
+    expect(t).toContain("q".repeat(500));
+  });
+  it.each(["", "x"])("splits no surrogate pair in the question or a label (offset '%s')", (pad) => {
+    check(pad + "😀".repeat(3000), ["Yes", "No"]);
+    check("Which?", [pad + "😀".repeat(2000), pad + "😀".repeat(2000)]);
+  });
+  it("closes a code fence the cut left open", () => {
+    const t = check("```\n" + "q".repeat(5000), ["Yes", "No"]);
+    expect(t).toContain("…\n```**\n");
+    expect(check("Which?", ["```" + "a".repeat(3000)])).toContain("…\n```\n0)");
+  });
+  it("leaves a message of exactly 1900 characters, and a short one, unchanged", () => {
+    const exact = (q: string) => `**${q}**\n1) Yes\n0) Other: type a message to Roboto\n\n${reply}`;
+    const q = "q".repeat(1900 - exact("").length);
+    expect(formatDiscordDecision(make(q, ["Yes"]))).toBe(exact(q));
+    expect(formatDiscordDecision(make("Go?", ["Yes"]))).toBe(exact("Go?"));
+    check(`${q}q`, ["Yes"]);
+  });
+});
