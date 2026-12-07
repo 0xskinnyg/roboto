@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLOCKED_LABEL, JiraError, JiraRestClient, adfText, toAdf, type HttpFetch } from "../src/rest-client.js";
+import { BLOCKED_LABEL, JiraError, JiraRestClient, MAX_PROJECT_PAGES, adfText, toAdf, type HttpFetch } from "../src/rest-client.js";
 import { syncOnce } from "../src/sync.js";
 import type { BacklogTask } from "../src/plan.js";
 
@@ -192,6 +192,42 @@ describe("jira rest client", () => {
     const err = await new JiraRestClient({ site: "acme.atlassian.net", email: "a@b.c", token: TOKEN, project: "ROB", fetch: down }).listTickets().then(() => "", (e: Error) => e.message);
     expect(err).toContain("could not reach");
     expect(err).not.toContain(TOKEN);
+  });
+
+  describe("listing projects", () => {
+    function paged(reply: (n: number) => unknown) {
+      const urls: string[] = [];
+      const fetch: HttpFetch = async (url) => {
+        urls.push(url);
+        const v = reply(urls.length - 1);
+        return { ok: true, status: 200, text: async () => JSON.stringify(v), json: async () => v };
+      };
+      const c = new JiraRestClient({ site: "acme.atlassian.net", email: "me@acme.com", token: TOKEN, project: "ROB", fetch });
+      const startAts = () => urls.map((u) => Number(new URL(u).searchParams.get("startAt")));
+      return { c, urls, startAts };
+    }
+
+    it("returns every page in order, moving startAt by what was received", async () => {
+      const pages = [
+        { values: [{ key: "A", name: "Alpha" }, { name: "no key" }, { key: "B" }], isLast: false },
+        { values: [{ key: "C", name: "Gamma" }], isLast: true },
+      ];
+      const p = paged((n) => pages[n]);
+      expect(await p.c.projects()).toEqual([{ key: "A", name: "Alpha" }, { key: "B", name: "B" }, { key: "C", name: "Gamma" }]);
+      expect(p.startAts()).toEqual([0, 3]);
+    });
+
+    it("ends on an empty page when the reply does not say isLast", async () => {
+      const p = paged((n) => (n === 0 ? { values: [{ key: "A", name: "Alpha" }] } : { values: [] }));
+      expect(await p.c.projects()).toEqual([{ key: "A", name: "Alpha" }]);
+      expect(p.urls).toHaveLength(2);
+    });
+
+    it("stops at the page limit when the server never ends", async () => {
+      const p = paged((n) => ({ values: [{ key: `P${n}` }], isLast: false }));
+      expect(await p.c.projects()).toHaveLength(MAX_PROJECT_PAGES);
+      expect(p.urls).toHaveLength(MAX_PROJECT_PAGES);
+    });
   });
 
   describe("odd Jira answers", () => {

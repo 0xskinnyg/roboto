@@ -17,6 +17,9 @@ export interface JiraRestOptions {
 /** Marks a ticket as blocked when the project's workflow has no Blocked status to move it to. */
 export const BLOCKED_LABEL = "blocked";
 
+/** The most pages `projects()` reads, so a server that never says it is done cannot loop it forever. */
+export const MAX_PROJECT_PAGES = 100;
+
 /** A failure in words, never carrying the token or what Jira sent back. */
 export class JiraError extends Error {
   override name = "JiraError";
@@ -79,8 +82,17 @@ export class JiraRestClient implements JiraClient {
 
   /** The projects this account can see, for choosing one in setup. */
   async projects(): Promise<{ key: string; name: string }[]> {
-    const r = await this.call<{ values?: { key?: string; name?: string }[] }>("/rest/api/3/project/search?maxResults=50&orderBy=name");
-    return (r.values ?? []).filter((p) => p.key).map((p) => ({ key: p.key!, name: p.name ?? p.key! }));
+    const out: { key: string; name: string }[] = [];
+    let startAt = 0;
+    for (let page = 0; page < MAX_PROJECT_PAGES; page++) {
+      const r = await this.call<{ values?: { key?: string; name?: string }[]; isLast?: boolean }>(`/rest/api/3/project/search?startAt=${startAt}&maxResults=50&orderBy=name`);
+      const values = r.values ?? [];
+      out.push(...values.filter((p) => p.key).map((p) => ({ key: p.key!, name: p.name ?? p.key! })));
+      // The server may send fewer than asked for, so move on by what actually came.
+      startAt += values.length;
+      if (r.isLast === true || values.length === 0) break;
+    }
+    return out;
   }
 
   /** `GET /myself` and the project: the two things setup has to know before it saves anything. */
