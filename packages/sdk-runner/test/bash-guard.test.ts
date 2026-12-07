@@ -54,6 +54,11 @@ describe("checkBashCommand", () => {
     for (const c of ["cat ~/.ssh/id_rsa", "ls $HOME/.ssh", "cat ${HOME}/.ssh/id", "cat /Users/bob/.ssh/id_rsa", "cat ~/.config/gh/hosts.yml", "cat < ~/.ssh/x"]) denied(c);
     for (const c of ["cat ./.ssh-notes", "ls ~/projects", "cat .config/gh.json"]) allowed(c);
   });
+  it("denies secrets.env by a relative path, and allows look-alikes", () => {
+    for (const c of ["cd ~/.roboto && cat secrets.env", "cat ./secrets.env", 'cat "secrets.env"', "less ../secrets.env", "cat secrets.env; ls"]) denied(c);
+    for (const c of ["cat secrets.env.example", "cat mysecrets.env", "ls secrets"]) allowed(c);
+  });
+
   it("denies reading Roboto's secrets.env", () => {
     for (const c of ["cat ~/.roboto/secrets.env", "cat $HOME/.roboto/secrets.env", "bash -c 'cat ~/.roboto/secrets.env'", 'cat "$HOME/.roboto/secrets.env"', "cat '/Users/bob/.roboto/secrets.env'", "cat /root/.roboto/secrets.env"]) denied(c);
     for (const c of ["cat ./secrets.env.example", "cat ~/.roboto/dev/README.md", "cat ~/.roboto/secrets.env.example"]) allowed(c);
