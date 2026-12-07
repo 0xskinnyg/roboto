@@ -776,7 +776,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: for `xargs rm -rf`, `checkSegment` strips the `xargs` wrapper and `checkRm` then sees no operands. The targets are unknown, so the pipeline `find / -name '*.log' | xargs rm -rf` is allowed.
   Change the guard so that `xargs` running a recursive `rm` is denied when no operand follows the `rm` flags. Operands that are given must still go through the cwd check.
   Done when new cases in `packages/sdk-runner/test/bash-guard.test.ts` pass: `find / | xargs rm -rf` and `ls | xargs -0 rm -r` are denied, `xargs rm -rf ./tmp` is allowed, and `pnpm typecheck && pnpm test` passes.
-- [ ] IMP-173 A Discord `!command` sent as a reply to a decision must run the command, not answer the decision
+- [x] IMP-173 A Discord `!command` sent as a reply to a decision must run the command, not answer the decision
   Evidence: `pollOnce` in `apps/cli/src/control.ts` sends every reply to a posted decision to `answerDecision`. `applyAnswer` takes any non-numeric text as "Other". So replying `!pause` to a question does not pause: it answers the decision and reopens the task with "the owner says: !pause".
   Fix: when the trimmed reply starts with `!` followed by a word, handle it with `handleCommand` and leave the decision open. Numbers and ordinary text still answer it, and `allowed_user_ids` is still checked first.
   Done when: tests in `apps/cli/test/discord-decisions.test.ts` show that a reply of `!pause` creates the PAUSE file, leaves the decision open and leaves the backlog unchanged, and that a plain-text reply still answers it. `pnpm typecheck && pnpm test` passes.
