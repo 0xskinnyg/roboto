@@ -4,7 +4,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command, CommanderError } from "commander";
-import { UserError, down, init, ps, up } from "./commands.js";
+import { UserError, down, init, ps, requireConfigFile, up } from "./commands.js";
 import { status } from "./status.js";
 import { LEAVE, watchCommand } from "./watch.js";
 import { shouldSupervise, type AgentRunner } from "@roboto/core";
@@ -553,7 +553,9 @@ export async function run(argv: readonly string[], io: Env): Promise<number> {
     .argument("<text...>", "what you want done")
     .option("-d, --dir <dir>", "the repository", ".")
     .action((text: string[], o: { dir: string }) => {
-      appendInbox(o.dir, text.join(" "));
+      const dir = resolve(o.dir);
+      requireConfigFile(dir);
+      appendInbox(dir, text.join(" "));
       out.line("queued. A running `roboto run` adds it to the backlog before its next run.");
     });
 

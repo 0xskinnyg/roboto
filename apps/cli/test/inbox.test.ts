@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { STATE_DIR } from "../src/commands.js";
 import { appendInbox, commitInbox, takeInbox } from "../src/inbox.js";
+import { run, type Env } from "../src/main.js";
 
 let dir: string;
 const inboxFile = () => join(dir, STATE_DIR, "inbox.md");
@@ -74,5 +75,31 @@ describe("appendInbox", () => {
     appendInbox(dir, "@reopen IMP-1");
     appendInbox(dir, "  @reopen\nIMP-2 ");
     expect(readFileSync(inboxFile(), "utf8")).toBe("@reopen IMP-1\n@reopen IMP-2\n");
+  });
+});
+
+describe("roboto ask", () => {
+  const ask = async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const io: Env = { stdout: { write: (s) => out.push(s) }, stderr: { write: (s) => err.push(s) }, env: {}, now: () => new Date("2026-11-27T12:00:00Z") };
+    const code = await run(["ask", "-d", dir, "add", "a", "README"], io);
+    return { code, out: out.join(""), err: err.join("") };
+  };
+
+  it("fails in a folder without roboto.toml and creates nothing", async () => {
+    const r = await ask();
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain(`no roboto.toml in ${dir}. Run: roboto init ${dir}`);
+    expect(r.out).not.toContain("queued");
+    expect(existsSync(join(dir, STATE_DIR))).toBe(false);
+  });
+
+  it("queues the line in a workspace", async () => {
+    writeFileSync(join(dir, "roboto.toml"), "");
+    const r = await ask();
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("queued");
+    expect(readFileSync(inboxFile(), "utf8")).toBe("add a README\n");
   });
 });
