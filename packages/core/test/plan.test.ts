@@ -56,6 +56,19 @@ describe("parsePlan", () => {
     expect(parsePlan("**DONE:** why", [])).toEqual({ ok: true, done: true, why: "why", drops: [] });
     expect(parsePlan("`DONE:` why", [])).toEqual({ ok: true, done: true, why: "why", drops: [] });
   });
+  it("reads a DROP key wrapped in bold or backticks", () => {
+    const ex = parseBacklog("- [!] IMP-5 Stuck\n");
+    for (const line of ["DROP: **IMP-5** - why", "DROP: `IMP-5` - why", "DROP: IMP-5 - why"]) {
+      expect(parsePlan(`${line}\nDONE: x`, ex)).toMatchObject({ ok: true, done: true, drops: [{ key: "IMP-5", why: "why" }] });
+    }
+  });
+
+  it("a wrapped DROP key that is still invalid stays unmatched, and IMP-5-why is not split", () => {
+    const ex = parseBacklog("- [!] IMP-5 Stuck\n");
+    expect(parsePlan("DROP: **5x** - why\nDONE: x", ex)).toMatchObject({ ok: true, done: true, drops: [] });
+    expect(parsePlan("DROP: IMP-5-why\nDONE: x", ex)).toMatchObject({ ok: false });
+  });
+
   it("a DROP label wrapped in bold still needs a [!] task", () => {
     expect(parsePlan("**DROP:** H1 - gone\n**DONE:** x", parseBacklog("- [!] H1 Stuck\n"))).toMatchObject({ ok: true, done: true, drops: [{ key: "H1", why: "gone" }] });
     expect(parsePlan("**DROP:** P9 - gone\n**DONE:** x", parseBacklog("- [ ] P9 Open\n"))).toMatchObject({ ok: false, error: expect.stringContaining("not a task waiting for a person") });

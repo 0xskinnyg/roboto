@@ -18,7 +18,7 @@ export type Plan =
   | { ok: true; done: true; why: string; drops: Drop[] }
   | { ok: false; error: string };
 
-const DROP_LINE = /^[ \t]*DROP:[ \t]*([A-Za-z][\w.-]{0,15})[ \t]*(?:[-\u2013\u2014:][ \t]*)?(.*)$/gim;
+const DROP_LINE = /^[ \t]*DROP:[ \t]*((?:\*\*|__|`)?[A-Za-z][\w.-]{0,15}:?(?:\*\*|__|`)?)[ \t]*(?:[-\u2013\u2014:][ \t]*)?(.*)$/gim;
 
 const LABEL_MARKUP = /^(?:#{1,6}[ \t]+|[-*][ \t]+)?(?:(\*\*|__|`)(GOAL|DONE|DROP)(?::\1|\1:)|(GOAL|DONE|DROP):)/gim;
 
@@ -56,7 +56,8 @@ export function parsePlan(answer: string, existing: readonly Task[], maxTasks = 
   const header = cut === undefined ? text : text.slice(0, cut);
   const drops: Drop[] = [];
   for (const m of header.matchAll(DROP_LINE)) {
-    const key = m[1]!;
+    const key = cleanKey(m[1]!);
+    if (!KEY.test(key)) continue; // still not a usable key: the line stays unmatched
     const t = existing.find((x) => x.key === key);
     const why = oneLine(m[2] ?? "");
     if (!t || t.status !== "human") return { ok: false, error: `DROP ${key}: that is not a task waiting for a person ([!])` };
