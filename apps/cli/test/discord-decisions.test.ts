@@ -1,11 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Decision } from "@roboto/shared";
 import type { Fetch } from "../src/channels.js";
 import { pollOnce, type PollDeps } from "../src/control.js";
-import { readDecision, saveDecision } from "../src/decisions.js";
+import { answerDecision, readDecision, saveDecision } from "../src/decisions.js";
 import { PAUSE_FILE } from "../src/pause.js";
 
 const decision: Decision = {
@@ -138,5 +138,44 @@ describe("decisions over Discord", () => {
     await pollOnce(t.deps);
     expect(readDecision(t.dir, "d1")!.status).toBe("open");
     expect(readFileSync(join(t.dir, "backlog.md"), "utf8")).not.toContain("skipped");
+  });
+
+  /** Runs `during` while a POST is in flight, before Discord answers it. */
+  const duringPost = (deps: PollDeps, during: () => void): PollDeps => ({
+    ...deps,
+    fetch: async (url, init) => {
+      if (init.method === "POST") during();
+      return deps.fetch(url, init);
+    },
+  });
+
+  it("an answer given while the decision is being posted is kept, with the message id", async () => {
+    const t = setup();
+    await pollOnce(duringPost(t.deps, () => answerDecision(t.dir, "d1", "2", "cli", t.deps.now())));
+    expect(readDecision(t.dir, "d1")).toMatchObject({ status: "answered", answer: { by: "cli", action: "skip" }, discordMessageId: "900" });
+  });
+
+  it("a decision file removed during the post is not recreated", async () => {
+    const t = setup();
+    const file = join(t.dir, ".roboto", "decisions", "d1.json");
+    await pollOnce(duringPost(t.deps, () => rmSync(file)));
+    expect(t.posts).toHaveLength(1);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("a decision file damaged during the post is left as it is", async () => {
+    const t = setup();
+    const file = join(t.dir, ".roboto", "decisions", "d1.json");
+    await pollOnce(duringPost(t.deps, () => writeFileSync(file, "{")));
+    expect(readFileSync(file, "utf8")).toBe("{");
+  });
+
+  it("a decision answered while an earlier one is being posted is not posted", async () => {
+    const t = setup();
+    saveDecision(t.dir, { ...decision, id: "d2", createdAt: "2026-11-27T11:00:00Z" });
+    await pollOnce(duringPost(t.deps, () => answerDecision(t.dir, "d2", "2", "cli", t.deps.now())));
+    expect(t.posts).toHaveLength(1);
+    expect(readDecision(t.dir, "d2")).toMatchObject({ status: "answered" });
+    expect(readDecision(t.dir, "d2")!.discordMessageId).toBeUndefined();
   });
 });

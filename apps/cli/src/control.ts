@@ -7,7 +7,7 @@ import { STATE_DIR, loadConfig } from "./commands.js";
 import { status } from "./status.js";
 import { appendInbox } from "./inbox.js";
 import { pause, resume } from "./pause.js";
-import { answerDecision, listAll, listOpen, saveDecision } from "./decisions.js";
+import { answerDecision, listAll, listOpen, readDecision, saveDecision } from "./decisions.js";
 
 export const HELP = [
   "`!status`  budget, last step, roles",
@@ -119,11 +119,15 @@ export async function pollOnce(d: PollDeps): Promise<number> {
   };
   const bot = new DiscordBot(d.token, d.channelId, d.fetch);
   // Each open decision is posted once; its message id is kept so a reply to it can be matched.
-  for (const dec of listOpen(d.dir)) {
-    if (dec.discordMessageId) continue;
+  for (const { id: decisionId } of listOpen(d.dir)) {
+    // Read again: it may have been answered while an earlier one was being posted.
+    const dec = readDecision(d.dir, decisionId);
+    if (!dec || dec.status !== "open" || dec.discordMessageId) continue;
     try {
       const id = await bot.say(formatDiscordDecision(dec));
-      if (id) saveDecision(d.dir, { ...dec, discordMessageId: id });
+      // And again: add the id to what is stored now, so an answer given during the post survives. A file that is gone stays gone.
+      const stored = id ? readDecision(d.dir, decisionId) : undefined;
+      if (id && stored) saveDecision(d.dir, { ...stored, discordMessageId: id });
       d.log?.("discord: posted a decision");
     } catch (e) {
       d.onError(e);
