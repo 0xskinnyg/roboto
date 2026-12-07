@@ -868,3 +868,15 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `answer_decision` in apps/cli/src/mcp-serve.ts returns only "answered <id>: <text>". `roboto decide` (`decideCommand`) and the Discord reply (IMP-191) also say what happens next, using `followUp` in apps/cli/src/decisions.ts. An MCP client cannot tell whether the task was reopened or the answer was only recorded.
   Fix: append the same `followUp` line to the tool's reply, reusing that function rather than copying it.
   Done when: a test in apps/cli/test/mcp-serve.test.ts answers a decision and checks that the reply holds both the answer and the follow-up line that `decideCommand` prints for the same decision. `pnpm typecheck && pnpm test` passes.
+- [ ] IMP-196 `roboto models set|reset` must not delete the comments that follow a role's table
+  Evidence: `withoutRole` in `apps/cli/src/models.ts` removes everything from `[roles.<role>]` up to the next line starting with `[`, or to the end of the file. A comment written above the next table (for example `# money limits` above `[budget]`), or at the end of the file, is deleted from the tracked `roboto.toml`. Both `models reset` and a repeated `models set` do this, although the function says it leaves comments alone.
+  Change: remove only the role's header and its own key lines. Keep the trailing block of blank and comment lines that comes before the next table or the end of the file.
+  Prove it in `apps/cli/test/models.test.ts`: with a comment above the following table, and with a comment at the end of the file, both `withoutRole` and `withRole` keep the comment, and the result still passes `parseConfig`. `pnpm typecheck && pnpm test` pass.
+- [ ] IMP-197 `roboto models set` must handle spaced or indented role headers and CRLF files, and explain a refused save (after: IMP-196)
+  Evidence: in `apps/cli/src/models.ts`, `header` matches only `[roles.x]` at column 0. With `[ roles.executor ]` or an indented header, `withRole` appends a second table. `save` then lets a raw `ConfigError` escape, whereas `setConfig` in `config-cmd.ts` reports "not saved: ...". `withRole` also writes LF lines into a CRLF file.
+  Change: accept the same header spellings as `setTomlValue`, keep the file's line ending, and turn a `ConfigError` in `save` into a `UserError` starting "not saved:".
+  Prove it in `apps/cli/test/models.test.ts`: set and reset work on spaced and indented headers; a CRLF file stays CRLF only; a model name containing `"` throws a `UserError` and leaves the file unchanged.
+- [ ] IMP-198 `roboto ask` with only blank text must not say "queued"
+  Evidence: the `ask` action in `apps/cli/src/main.ts` calls `appendInbox`, which silently returns for blank text (`apps/cli/src/inbox.ts`), then prints "queued. A running `roboto run` adds it...". So `roboto ask "   "`, or an empty shell variable, reports success and nothing is queued.
+  Change: refuse blank text with a `UserError` that shows the usage, as Discord's `!ask` does.
+  Prove it with a CLI test using a temp workspace: `roboto ask "  "` fails with that message and creates no `.roboto/inbox.md`, and a normal `ask` still queues.
