@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { UserError } from "../src/commands.js";
 import { loadConfig } from "../src/commands.js";
-import { setConfig, setTomlValue, toTomlValue } from "../src/config-cmd.js";
+import { setConfig, setTomlValue, showConfig, toTomlValue } from "../src/config-cmd.js";
 import { run, type Env } from "../src/main.js";
 import { runCommand } from "../src/run.js";
 import { stopCommand } from "../src/stop.js";
@@ -126,6 +126,29 @@ describe("changing roboto.toml in place", () => {
     const cfg = loadConfig(dir);
     expect(cfg.budget.daily_usd).toBe(Infinity);
     expect(cfg.budget.global_daily_usd).toBe(Infinity);
+  });
+
+  it("never shows Infinity while enforce is false, and shows the saved cap once it is on", () => {
+    const dir = project();
+    const off = sink();
+    setConfig(dir, "budget.enforce", "false", NOW(), off.out, () => false);
+    expect(off.text()).not.toContain("Infinity");
+
+    const set = sink();
+    setConfig(dir, "budget.daily_usd", "5", NOW(), set.out, () => false);
+    expect(set.text()).not.toContain("Infinity");
+    expect(set.text()).toContain("5 saved");
+    expect(set.text()).toContain("roboto config set budget.enforce true");
+
+    const shown = sink();
+    showConfig(dir, shown.out);
+    expect(shown.text()).not.toContain("Infinity");
+    expect(shown.text()).toMatch(/budget\.daily_usd +no limit /);
+
+    setConfig(dir, "budget.enforce", "true", NOW(), sink().out, () => false);
+    const on = sink();
+    showConfig(dir, on.out);
+    expect(on.text()).toMatch(/budget\.daily_usd +5 /);
   });
 
   it("the CLI sets it and says whether a Roboto will pick it up", async () => {

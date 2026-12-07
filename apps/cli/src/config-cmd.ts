@@ -86,6 +86,8 @@ export function setTomlValue(text: string, key: string, raw: string): string {
 }
 
 const valueOf = (cfg: ReturnType<typeof loadConfig>, key: string): string => {
+  // With enforcement off, parseConfig puts Infinity here.
+  if (key === "budget.daily_usd" && !cfg.budget.enforce) return "no limit";
   const v = key === "budget.daily_usd" ? cfg.budget.daily_usd : key === "budget.enforce" ? cfg.budget.enforce : (cfg as unknown as Record<string, unknown>)[key];
   return String(v);
 };
@@ -107,7 +109,8 @@ export function setConfig(dir: string, key: string, value: string, now: Date, ou
   const local = key.startsWith("budget.") || key === "step_delay_seconds" || key === "tick_seconds";
   mkdirSync(join(root, STATE_DIR), { recursive: true });
   const file = local ? join(root, STATE_DIR, LOCAL_FILE) : join(root, CONFIG_FILE);
-  const next = setTomlValue(existsSync(file) ? readFileSync(file, "utf8") : "", key, toTomlValue(key, value));
+  const raw = toTomlValue(key, value);
+  const next = setTomlValue(existsSync(file) ? readFileSync(file, "utf8") : "", key, raw);
   try {
     if (local) parseConfig(readFileSync(join(root, CONFIG_FILE), "utf8"), next);
     else parseConfig(next);
@@ -119,6 +122,13 @@ export function setConfig(dir: string, key: string, value: string, now: Date, ou
   mkdirSync(join(root, STATE_DIR), { recursive: true });
   writeFileAtomic(join(root, STATE_DIR, WAKE_FILE), `${now.toISOString()}\n`);
   const v = instanceView(root, now, alive);
-  out.line(`${key} = ${valueOf(loadConfig(root), key)}`);
+  const cfg = loadConfig(root);
+  if (key === "budget.daily_usd" && !cfg.budget.enforce) {
+    out.line(`${key}: ${raw} saved, but there is no limit now because budget.enforce is false.`);
+    out.line("It applies only after: roboto config set budget.enforce true");
+    out.line(v.running ? `Roboto (pid ${v.pid}) is running with no limit; if it was resting, it starts the next task right away.` : "Roboto is not running.");
+    return;
+  }
+  out.line(`${key} = ${valueOf(cfg, key)}`);
   out.line(v.running ? `Roboto (pid ${v.pid}) picks it up now; if it was resting, it starts the next task right away.` : "Roboto is not running; it is used the next time it starts.");
 }
