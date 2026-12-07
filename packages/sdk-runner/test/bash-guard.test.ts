@@ -30,7 +30,8 @@ describe("checkBashCommand", () => {
     for (const c of ["rm -rf node_modules", "rm -rf ./dist", "rm -rf /repo/dist", "rm file", "rm -r /tmp/x", "rm -f ../x"]) allowed(c);
   });
   it("denies git branch and git push deletion forms for the base branch", () => {
-    for (const c of ["git branch -D main", "git branch -d master", "git branch --delete main", "git branch -D -f main", "git branch -D feature main", "git push --delete origin main", "git push origin --delete master", "git push origin :main", "git -C d branch -D main"]) denied(c);
+    for (const c of ["git branch -D main", "git branch -d master", "git branch --delete main", "git branch -D -f main", "git branch -D feature main", "git push --delete origin main", "git push origin --delete master", "git push origin :main", "git -C d branch -D main", "git branch -D refs/heads/main", "git branch -d refs/heads/master"]) denied(c);
+    allowed("git branch -D feature/x");
     for (const c of ["git branch -d feature", "git branch --delete feature", "git branch -D feature", "git push --delete origin feature", "git push origin :feature"]) allowed(c);
   });
   it("handles rm flag edges: separate flags, long flags and --", () => {
