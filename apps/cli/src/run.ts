@@ -408,7 +408,8 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
         out.line(`  ${outcome.code} is recoverable: trying again after the usual wait (restart ${restarts.length}).`);
         await nap(cfg.step_delay_seconds, `${outcome.code} is recoverable: trying again after a rest`);
       } else if (outcome.code === "paused") {
-        return 1; // the owner asked for it: nothing to recover from
+        // The owner asked for it: nothing to recover from. An abort (`stop --now`) exits 0, or the supervisor would start Roboto again.
+        return opts.signal.aborted ? 0 : 1;
       } else {
         // Anything else is waited out and tried again, never the end of the loop: the cause (a person's unfinished work, a
         // stalled streak, too many restarts) often clears by itself, and a person can fix it while Roboto waits.

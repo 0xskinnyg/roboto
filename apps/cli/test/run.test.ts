@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { decisionFor, type AgentRunner, type StepEventBody, type StepRequest, type StepResult } from "@roboto/core";
+import { decisionFor, superviseDecision, type AgentRunner, type StepEventBody, type StepRequest, type StepResult } from "@roboto/core";
 import { describe, expect, it } from "vitest";
 import { answerDecision, saveDecision } from "../src/decisions.js";
 import { DemoAgent } from "../src/demo-agent.js";
@@ -297,6 +297,25 @@ describe("roboto run --once --fake, on a real repository", () => {
     expect(h.out()).toContain("stopped (paused)");
     expect(h.out()).not.toContain("stall");
     expect(h.out()).not.toContain("not giving up");
+  }, 20000);
+
+  it("an abort during an executor step (stop --now) exits 0, so the supervisor does not start Roboto again", async () => {
+    const { dir } = project();
+    const ctl = new AbortController();
+    class Stopping implements AgentRunner {
+      async *run(req: StepRequest): AsyncGenerator<Extract<StepEventBody, { type: "assistant.text" }>, StepResult> {
+        const result = (outcome: StepResult["outcome"], text: string): StepResult => ({ outcome, sessionId: "s", numTurns: 1, costUsd: 0.01, text, errors: [] });
+        if (req.role === "dispatcher") return result("success", "TASK: T1 First task");
+        ctl.abort(); // the owner runs `roboto stop --now` while the executor works
+        return result("aborted", "");
+      }
+    }
+    const out: string[] = [];
+    const code = await runCommand({ dir, once: false, fake: false, runner: new Stopping(), now: () => new Date("2026-11-27T12:00:00Z"), signal: ctl.signal, sleep: async () => { throw new Error("the loop must not rest after an abort"); } }, { line: (s = "") => void out.push(s) });
+    expect(code).toBe(0);
+    expect(out.join("\n")).toContain("stopped (paused)");
+    expect(readFileSync(join(dir, "backlog.md"), "utf8")).toContain("- [ ] T1 First task");
+    expect(superviseDecision({ code, ranMs: 1000 }, { quickCrashes: 0, unconfirmed: false, stopRequested: false }).action).toBe("stop");
   }, 20000);
 
   it("a project's own agents override Roboto's, and the budget is enforced by cost", async () => {
