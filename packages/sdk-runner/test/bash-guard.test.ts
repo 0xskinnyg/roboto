@@ -56,6 +56,8 @@ describe("checkBashCommand", () => {
   });
   it("sees the real command behind wrapper options", () => {
     for (const c of ["sudo -u root git push -f", "env -u FOO git push --force", "xargs -n1 git push -f", "xargs -n 1 git push -f", "sudo -u root rm -rf /", "env -C /tmp git push -f", "nice -n 5 git push -f", "env -S 'git push -f'", "sudo --user root git push -f", "sudo --unknown x git push -f", "sudo -r role git push -f", "xargs -E x git push -f", "sudo -T 5 rm -rf /", "sudo -r role bash -c 'git push -f'", "sudo -r role npm publish"]) denied(c);
+    for (const c of ["timeout 10 git push -f origin main", "timeout -s KILL 10 git push -f", "timeout --foreground 10 git push -f", "timeout --signal=KILL 10 git push -f", "doas git push --force", "doas -u root git push -f", "setsid rm -rf /tmp/x", "setsid -f git push -f", "stdbuf -oL git push origin +main", "stdbuf -o L git push -f", "ionice -c 2 git push -f", "ionice -c2 -n 4 git push -f", "timeout 10 sudo git push -f"]) denied(c);
+    for (const c of ["timeout 10 git status", "timeout -s KILL 10 ls", "doas ls", "setsid ls", "stdbuf -oL ls", "ionice -c 2 ls"]) allowed(c);
     for (const c of ["sudo -E ls", "xargs -0 echo", "sudo -E git push", "sudo -r role ls", "sudo -u root ls", "env -u FOO ls", "xargs -n1 echo", "xargs -I {} echo {}", "nice -n 5 ls", "sudo -u root git push", "env -u FOO git status"]) allowed(c);
   });
   it("sees through eval and shell here-strings", () => {
