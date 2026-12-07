@@ -63,6 +63,15 @@ describe("parsePlan", () => {
     }
   });
 
+  it("reads a DROP key followed by a colon, with or without a space before the reason", () => {
+    const ex = parseBacklog("- [!] IMP-5 Stuck\n");
+    for (const line of ["DROP: IMP-5: why", "DROP: IMP-5:why", "DROP: **IMP-5:** why", "DROP: **IMP-5**: why", "DROP: `IMP-5:` why"]) {
+      expect(parsePlan(`${line}\nDONE: x`, ex)).toMatchObject({ ok: true, done: true, drops: [{ key: "IMP-5", why: "why" }] });
+    }
+    expect(parsePlan("DROP: IMP-5\nDONE: x", ex)).toEqual({ ok: false, error: "DROP IMP-5 has no reason" });
+    expect(parsePlan("DROP: IMP-5:\nDONE: x", ex)).toEqual({ ok: false, error: "DROP IMP-5 has no reason" });
+  });
+
   it("a wrapped DROP key that is still invalid stays unmatched, and IMP-5-why is not split", () => {
     const ex = parseBacklog("- [!] IMP-5 Stuck\n");
     expect(parsePlan("DROP: **5x** - why\nDONE: x", ex)).toMatchObject({ ok: true, done: true, drops: [] });
