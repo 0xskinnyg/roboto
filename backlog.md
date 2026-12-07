@@ -816,7 +816,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `realSleep` in `apps/cli/src/run.ts` passes `seconds * 1000` straight to `setTimeout`. Node turns any delay above 2147483647 ms (about 24.8 days) into 1 ms. `roboto config set step_delay_seconds 30d` is accepted, so Roboto would then start tasks back to back and spend money. `tick_seconds` has the same path.
   Fix: make `realSleep` wait the full time in pieces no longer than 2147483647 ms, still ending at once when the signal aborts.
   Done when: a test with fake timers shows `realSleep` for 30 days is still pending after the first piece and resolves only after the full time, another shows an abort during a later piece resolves it, and `pnpm typecheck && pnpm test && pnpm build` passes.
-- [ ] IMP-183 A very large `step_timeout_minutes` must not abort every step at once
+- [x] IMP-183 A very large `step_timeout_minutes` must not abort every step at once
   Evidence: `packages/shared/src/index.ts` accepts any positive `step_timeout_minutes`. `apps/cli/src/run.ts` turns it into `stepTimeoutMs`, and `packages/core/src/pipeline.ts` passes that to `AbortSignal.timeout`. Above 2147483647 ms (about 35792 minutes) the timer fires almost immediately, or the call throws for still larger values. Someone who writes 100000 to mean "no limit" gets every step aborted.
   Fix: cap the value given to `AbortSignal.timeout` at 2147483647 in `pipeline.ts`.
   Done when: a pipeline test with a fake agent and a huge `stepTimeoutMs` (for example 1e12) shows a step that takes a few milliseconds completes without being aborted, the existing timeout tests still pass, and `pnpm typecheck && pnpm test` passes.
