@@ -34,8 +34,8 @@ describe("checkBashCommand", () => {
     for (const c of ["git --git-dir .git status", "git --work-tree x push origin feature", "git --namespace n push origin :feature", "git --git-dir=.git status"]) allowed(c);
   });
   it("denies rm -rf outside the working directory", () => {
-    for (const c of ["rm -rf /", "rm -rf ~/x", "rm -fr ../x", "rm -r -f /tmp/x", "rm -rf $HOME/x", "rm -rf sub/../../x", "rm -rf /repo/.. "]) denied(c);
-    for (const c of ["rm -rf node_modules", "rm -rf ./dist", "rm -rf /repo/dist", "rm file", "rm -r /tmp/x", "rm -f ../x"]) allowed(c);
+    for (const c of ["rm -rf /", "rm -rf ~/x", "rm -fr ../x", "rm -r -f /tmp/x", "rm -rf $HOME/x", "rm -rf sub/../../x", "rm -rf /repo/.. ", "rm -r ~/x", "rm -R /etc/foo", "rm -r /tmp/x", "rm --recursive ../x"]) denied(c);
+    for (const c of ["rm -rf node_modules", "rm -rf ./dist", "rm -rf /repo/dist", "rm file", "rm -r ./build", "rm ../file", "rm -f ../x"]) allowed(c);
   });
   it("denies git branch and git push deletion forms for the base branch", () => {
     for (const c of ["git branch -D main", "git branch -d master", "git branch --delete main", "git branch -D -f main", "git branch -D feature main", "git push --delete origin main", "git push origin --delete master", "git push origin :main", "git -C d branch -D main", "git branch -D refs/heads/main", "git branch -d refs/heads/master"]) denied(c);
@@ -43,8 +43,8 @@ describe("checkBashCommand", () => {
     for (const c of ["git branch -d feature", "git branch --delete feature", "git branch -D feature", "git push --delete origin feature", "git push origin :feature"]) allowed(c);
   });
   it("handles rm flag edges: separate flags, long flags and --", () => {
-    for (const c of ["rm -r -f /x", "rm -f -r /x", "rm --recursive --force /x", "rm --force --recursive /x", "rm -r --force /x", "rm -rf -- /x", "rm -rf -- ~/x", "rm -r -f -- /x", "rm --recursive --force -- ../x", "rm -rf -- $HOME/x"]) denied(c);
-    for (const c of ["rm -r -f x", "rm --recursive --force dist", "rm -rf -- dist", "rm -rf -- /repo/dist", "rm -r -- /x", "rm --force -- /x"]) allowed(c);
+    for (const c of ["rm -r -f /x", "rm -f -r /x", "rm --recursive --force /x", "rm --force --recursive /x", "rm -r --force /x", "rm -rf -- /x", "rm -rf -- ~/x", "rm -r -f -- /x", "rm --recursive --force -- ../x", "rm -rf -- $HOME/x", "rm -r -- /x"]) denied(c);
+    for (const c of ["rm -r -f x", "rm --recursive --force dist", "rm -rf -- dist", "rm -rf -- /repo/dist", "rm -r -- ./x", "rm --force -- /x"]) allowed(c);
   });
   it("denies publishing", () => {
     for (const c of ["npm publish", "pnpm -r publish", "yarn publish", "cargo publish", "twine upload dist/*"]) denied(c);
