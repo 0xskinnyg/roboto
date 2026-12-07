@@ -17,7 +17,7 @@ export function jira(o: { badToken?: boolean; noProject?: boolean; projects?: { 
     const no = (status: number) => ({ ok: false, status, text: async () => `leak ${TOKEN}`, json: async () => ({}) });
     if (o.badToken) return no(401);
     if (path === "/rest/api/3/myself") return ok({ displayName: "Ricardo" });
-    if (path === "/rest/api/3/project/search") return ok({ values: o.projects ?? [{ key: "ROB", name: "Roboto" }] });
+    if (path === "/rest/api/3/project/search") return ok({ values: o.projects ?? [{ key: "ROB", name: "Roboto" }], isLast: true });
     if (path === "/rest/api/3/project/ROB") return o.noProject ? no(404) : ok({ name: "Roboto" });
     if (path === "/rest/api/3/search/jql") return ok({ issues });
     if (path === "/rest/api/3/issue" && init.method === "POST") {
