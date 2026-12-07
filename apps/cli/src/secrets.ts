@@ -28,17 +28,29 @@ export const withSecrets = (env: NodeJS.ProcessEnv, home: string): NodeJS.Proces
   return out;
 };
 
+/** `text` with every `name=` line set to `value` (or dropped when null); all other lines stay byte for byte. */
+function editSecrets(text: string, name: string, value: string | null): string {
+  let found = false;
+  const lines = (text.match(/[^\n]*\n|[^\n]+$/g) ?? []).map((line) => {
+    if (!line.startsWith(`${name}=`)) return line;
+    found = true;
+    return value === null ? "" : `${name}=${value}${/\r?\n$/.exec(line)?.[0] ?? ""}`;
+  });
+  const body = lines.join("");
+  if (found || value === null) return body;
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const gap = body === "" || body.endsWith("\n") ? "" : eol;
+  return `${body}${gap}${name}=${value}${eol}`;
+}
+
 /** Writes one secret; the folder is private to the owner and so is the file. `value` null removes it. */
 export function saveSecret(home: string, name: string, value: string | null): void {
   if (!SECRET_NAME.test(name)) throw new Error(`"${name}" is not a valid variable name`);
   if (value !== null && /[\r\n]/.test(value)) throw new Error("a secret cannot contain a line break");
   mkdirSync(home, { recursive: true, mode: 0o700 });
   chmodSync(home, 0o700);
-  const all = loadSecrets(home);
-  if (value === null) delete all[name];
-  else all[name] = value;
-  const body = Object.entries(all).map(([k, v]) => `${k}=${v}`).join("\n") + (Object.keys(all).length ? "\n" : "");
   const file = join(home, SECRETS_FILE);
+  const body = editSecrets(existsSync(file) ? readFileSync(file, "utf8") : "", name, value);
   writeFileAtomic(file, body, 0o600);
   chmodSync(file, 0o600);
 }
