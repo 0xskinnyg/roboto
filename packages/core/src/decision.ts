@@ -121,9 +121,47 @@ export function applyAnswer(d: Decision, input: string): Answer {
   return { option: other, text };
 }
 
-/** An open question as a Discord message: numbered choices, and how to answer by replying to it. */
+/** The longest message `discordBody` posts whole, in UTF-16 units. */
+const DISCORD_LIMIT = 1900;
+/** What the question keeps, at least, when long labels compete with it for room. */
+const QUESTION_FLOOR = 600;
+
+/** `text` in at most `max` units, ending in "…" when cut. Splits no surrogate pair and leaves no code fence open. */
+function shorten(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const head = (n: number) => text.slice(0, Math.max(n, 0)).replace(/[\ud800-\udbff]$/, "");
+  const open = (s: string) => (s.split("```").length - 1) % 2 === 1;
+  const cut = head(max - 1);
+  if (!open(cut)) return `${cut}…`;
+  const shorter = head(max - 5);
+  return open(shorter) ? `${shorter}…\n\`\`\`` : `${shorter}…`;
+}
+
+/**
+ * An open question as a Discord message: numbered choices, and how to answer by replying to it.
+ * A message too long for Discord has its question, and if need be its long labels, cut so the choices survive.
+ */
 export function formatDiscordDecision(d: Decision): string {
-  const lines = [`**${d.question}**`, ...numbered(d).map((o, i) => `${i + 1}) ${o.label}`), "0) Other: type a message to Roboto"];
-  lines.push("", "Reply to this message with a number, or with any text for Other.");
-  return lines.join("\n");
+  const labels = numbered(d).map((o) => o.label);
+  const render = (question: string, shown: string[], notice: string[]) =>
+    [
+      `**${question}**`,
+      ...notice,
+      ...shown.map((label, i) => `${i + 1}) ${label}`),
+      "0) Other: type a message to Roboto",
+      "",
+      "Reply to this message with a number, or with any text for Other.",
+    ].join("\n");
+  const full = render(d.question, labels, []);
+  if (full.length <= DISCORD_LIMIT) return full;
+
+  const notice = [`(Shortened. Full text: \`roboto decide ${d.id}\`)`];
+  const room = DISCORD_LIMIT - render("", labels.map(() => ""), notice).length;
+  const forLabels = room - Math.min(d.question.length, QUESTION_FLOOR);
+  const total = (cap: number) => labels.reduce((sum, l) => sum + Math.min(l.length, cap), 0);
+  let cap = Math.max(0, ...labels.map((l) => l.length));
+  while (cap > 1 && total(cap) > forLabels) cap--;
+  const shown = labels.map((l) => shorten(l, cap));
+  const used = shown.reduce((sum, l) => sum + l.length, 0);
+  return render(shorten(d.question, room - used), shown, notice);
 }
