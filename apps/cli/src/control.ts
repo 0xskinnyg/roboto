@@ -72,6 +72,20 @@ export function handleCommand(line: string, d: ControlDeps): string | null {
   }
 }
 
+/** Cuts a long reply at a line boundary and says how many lines were left out. `fenced` keeps the code block closed. */
+export function fitReply(reply: string, fenced: boolean, limit = 1900): string {
+  if (reply.length <= limit) return reply;
+  const all = reply.split("\n");
+  const lines = fenced ? all.slice(1, -1) : all;
+  const [open, close] = fenced ? ["```\n", "\n```"] : ["", ""];
+  const note = (n: number) => `… ${n} more line${n === 1 ? "" : "s"}`;
+  // Room for kept lines, each with its newline. The note is reserved at its longest.
+  let room = limit - open.length - close.length - note(lines.length).length;
+  let kept = 0;
+  while (kept < lines.length && lines[kept]!.length + 1 <= room) room -= lines[kept++]!.length + 1;
+  return open + [...lines.slice(0, kept), note(lines.length - kept)].join("\n") + close;
+}
+
 export interface DiscordMessage {
   id: string;
   content: string;
@@ -156,6 +170,9 @@ export async function pollOnce(d: PollDeps): Promise<number> {
         continue;
       }
       reply = handleCommand(msg.content, d);
+      // Only here: MCP calls `handleCommand` too and has no length limit.
+      const name = /^!(\w+)/.exec(msg.content.trim())?.[1]?.toLowerCase();
+      if (reply !== null && (name === "status" || name === "tasks")) reply = fitReply(reply, name === "status");
     } catch (e) {
       reply = `That failed: ${e instanceof Error ? e.message : String(e)}`;
     }

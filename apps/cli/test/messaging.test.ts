@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { mergeInbox } from "@roboto/core";
 import { parseConfig } from "@roboto/shared";
 import { DiscordBot, DiscordWebhook, ExecChannel, buildNotifier, discordBody, type ExecFn, type Fetch } from "../src/channels.js";
-import { handleCommand, pollOnce, type PollDeps } from "../src/control.js";
+import { fitReply, handleCommand, pollOnce, type PollDeps } from "../src/control.js";
 import { appendInbox, commitInbox, takeInbox } from "../src/inbox.js";
 import { DemoAgent } from "../src/demo-agent.js";
 import { runCommand } from "../src/run.js";
@@ -289,6 +289,68 @@ describe("listening on Discord", () => {
     const n = net();
     n.fail(401);
     await expect(pollOnce(poll(dir, n))).rejects.toThrow("401");
+  });
+});
+
+describe("long replies on Discord", () => {
+  const now = () => new Date("2026-11-27T12:00:00Z");
+  const backlog = "# Backlog\n" + Array.from({ length: 40 }, (_, i) => `- [!] T${i + 1} ${"long title ".repeat(10)}end\n`).join("");
+
+  /** Sends one command through a poll; returns what was posted. */
+  async function ask(dir: string, command: string): Promise<string> {
+    mkdirSyncCursor(dir, "1");
+    const n = net((url) => (url.includes("after=1&") ? [{ id: "2", content: command, author: { id: "me" } }] : {}));
+    await pollOnce({ dir, now, fetch: n.fetch, token: "tok", channelId: "C1", allowed: new Set(["me"]), onError: () => {} });
+    return (JSON.parse(n.calls.find((c) => c.method === "POST")!.body!) as { content: string }).content;
+  }
+
+  /** `kept` must be whole lines from the start of `full`, and `left` the number of the rest. */
+  function expectCut(posted: string[], full: string[]) {
+    const kept = posted.slice(0, -1);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept).toEqual(full.slice(0, kept.length));
+    expect(posted.at(-1)).toBe(`… ${full.length - kept.length} more lines`);
+  }
+
+  it("cuts a long !tasks at a line boundary and says how much is left out, but not for MCP", async () => {
+    const dir = repo(backlog);
+    const full = handleCommand("!tasks", { dir, now })!;
+    expect(full).toContain("• T40 ");
+    expect(full.length).toBeGreaterThan(1900);
+    const posted = await ask(dir, "!TASKS");
+    expect(posted.length).toBeLessThanOrEqual(1900);
+    expectCut(posted.split("\n"), full.split("\n"));
+  });
+
+  it("keeps the code block of a long !status closed", async () => {
+    const dir = repo();
+    writeFileSync(join(dir, "roboto.toml"), `push_after_merge = false\n[checks]\ncommands = ["${"echo a long check line\\n".repeat(150)}true"]\n`);
+    const full = handleCommand("!status", { dir, now })!;
+    expect(full.length).toBeGreaterThan(1900);
+    const posted = await ask(dir, "!status");
+    expect(posted.length).toBeLessThanOrEqual(1900);
+    const lines = posted.split("\n");
+    expect(lines[0]).toBe("```");
+    expect(lines.at(-1)).toBe("```");
+    expectCut(lines.slice(1, -1), full.split("\n").slice(1, -1));
+  });
+
+  it("posts short replies unchanged", async () => {
+    for (const command of ["!tasks", "!status"]) {
+      const dir = repo();
+      expect(await ask(dir, command)).toBe(handleCommand(command, { dir, now }));
+    }
+  });
+
+  it("stays within the limit at every size, even when one line is too long", () => {
+    expect(fitReply("x".repeat(1900), false)).toBe("x".repeat(1900));
+    expect(fitReply("```\n" + "x".repeat(5000) + "\n```", true)).toBe("```\n… 1 more line\n```");
+    const reply = "```\n" + Array.from({ length: 30 }, () => "abcdefg").join("\n") + "\n```";
+    for (let limit = 30; limit <= reply.length; limit++) {
+      const out = fitReply(reply, true, limit);
+      expect(out.length).toBeLessThanOrEqual(limit);
+      expect(out.endsWith("\n```")).toBe(true);
+    }
   });
 });
 
