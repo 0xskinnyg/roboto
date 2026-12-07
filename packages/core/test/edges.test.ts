@@ -57,16 +57,30 @@ describe("estimateCost edges", () => {
 });
 
 describe("usageLimitText edges", () => {
-  it("finds the sentence in the middle of a longer reply", () => {
-    const t = usageLimitText("Working on it.\nYou've hit your 5-hour limit · resets 3pm\nMore text");
-    expect(t).toBe("You've hit your 5-hour limit · resets 3pm");
+  const notices = ["You've hit your 5-hour limit · resets 3pm", "5-hour limit reached · resets 3pm", "usage limit reached, try again at 3pm"];
+  it("finds the notice when it is the whole reply, with a known prefix or surrounding space", () => {
+    for (const n of notices) {
+      expect(usageLimitText(`\n  ${n}\n`)).toBe(n);
+      expect(usageLimitText(`Claude ${n}`)).toBe(n);
+      expect(usageLimitText(`Claude AI ${n}`)).toBe(n);
+      expect(usageLimitText(`Claude Code returned an error result: ${n}`)).toBe(n);
+    }
+  });
+  it("returns null for an answer that only quotes the notice", () => {
+    for (const n of notices) {
+      expect(usageLimitText(`Working on it.\n${n}\nMore text`)).toBeNull();
+      expect(usageLimitText(`${n}\nis the sentence limit.ts looks for.`)).toBeNull();
+      expect(usageLimitText(`The test now covers "${n}".`)).toBeNull();
+      expect(usageLimitText(`I changed limit.ts so that ${n} is matched only at the start. ${"More detail. ".repeat(30)}`)).toBeNull();
+      expect(usageLimitText(`${n} ${"is quoted here. ".repeat(30)}`)).toBeNull();
+    }
   });
   it("ignores case", () => {
     expect(usageLimitText("YOU'VE HIT YOUR 5-HOUR LIMIT")).toBe("YOU'VE HIT YOUR 5-HOUR LIMIT");
     expect(usageLimitText("Usage Limit Reached")).toBe("Usage Limit Reached");
   });
   it("cuts text over 200 characters", () => {
-    const t = usageLimitText(`You've hit your 5-hour limit ${"x".repeat(500)}`);
+    const t = usageLimitText(`You've hit your 5-hour limit ${"x".repeat(220)}`);
     expect(t).not.toBeNull();
     expect(t!.length).toBe(200);
   });
