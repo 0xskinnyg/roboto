@@ -7,7 +7,7 @@ import { STATE_DIR, loadConfig } from "./commands.js";
 import { status } from "./status.js";
 import { appendInbox } from "./inbox.js";
 import { pause, resume } from "./pause.js";
-import { answerDecision, listAll, listOpen, readDecision, saveDecision } from "./decisions.js";
+import { answerDecision, followUp, listAll, listOpen, readDecision, saveDecision } from "./decisions.js";
 
 export const HELP = [
   "`!status`  budget, last step, roles",
@@ -86,6 +86,15 @@ export function fitReply(reply: string, fenced: boolean, limit = 1900): string {
   return open + [...lines.slice(0, kept), note(lines.length - kept)].join("\n") + close;
 }
 
+/** The confirmation of an answer. Only the answer is cut when too long, so the follow-up always arrives. */
+function answeredReply(id: string, answer: string, after: string, limit = 1900): string {
+  const head = `Answered ${id}: `;
+  const room = limit - head.length - after.length - 1;
+  // The cut never leaves half an emoji.
+  const shown = answer.length <= room ? answer : `${answer.slice(0, room - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
+  return `${head}${shown}\n${after}`;
+}
+
 export interface DiscordMessage {
   id: string;
   content: string;
@@ -162,7 +171,8 @@ export async function pollOnce(d: PollDeps): Promise<number> {
         if (asked.status !== "open") reply = `Decision ${asked.id} is already ${asked.status}.`;
         else {
           const done = answerDecision(d.dir, asked.id, msg.content, `discord:${msg.author.id}`, d.now());
-          reply = `Answered ${done.id}: ${done.answer?.text ?? done.options.find((o) => o.key === done.answer?.choice)?.label}`;
+          const answer = done.answer?.text ?? done.options.find((o) => o.key === done.answer?.choice)?.label;
+          reply = answeredReply(done.id, String(answer), followUp(d.dir, done));
         }
         ran++;
         try {

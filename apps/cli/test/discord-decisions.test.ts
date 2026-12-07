@@ -64,6 +64,36 @@ describe("decisions over Discord", () => {
     expect(t.posts.at(-1)!.message_reference?.message_id).toBe("501");
   });
 
+  it("the confirmation of a skip says what it did", async () => {
+    const t = setup();
+    await pollOnce(t.deps);
+    t.say(t.reply("501", "2"));
+    await pollOnce(t.deps);
+    expect(t.posts.at(-1)!.content).toBe("Answered d1: Skip\nT1 skipped: marked [!] in the backlog.");
+  });
+
+  it("the confirmation says when the task was not found", async () => {
+    const t = setup();
+    await pollOnce(t.deps);
+    writeFileSync(join(t.dir, "backlog.md"), "# Backlog\n- [ ] T2 Second\n");
+    t.say(t.reply("501", "2"));
+    await pollOnce(t.deps);
+    expect(t.posts.at(-1)!.content).toBe("Answered d1: Skip\nnothing changed in the backlog: the task was not found.");
+  });
+
+  it("a long answer is cut in the confirmation, which keeps the follow-up, and is stored whole", async () => {
+    const t = setup();
+    await pollOnce(t.deps);
+    const long = "x".repeat(2500);
+    t.say(t.reply("501", long));
+    await pollOnce(t.deps);
+    const sent = t.posts.at(-1)!.content;
+    expect(sent).toHaveLength(1900);
+    expect(sent.startsWith("Answered d1: xxx")).toBe(true);
+    expect(sent.endsWith("x…\nT1 reopened: marked [ ] in the backlog, ready to run again.")).toBe(true);
+    expect(readDecision(t.dir, "d1")!.answer?.text).toBe(long);
+  });
+
   it("a plain-text reply answers it as Other", async () => {
     const t = setup();
     await pollOnce(t.deps);
