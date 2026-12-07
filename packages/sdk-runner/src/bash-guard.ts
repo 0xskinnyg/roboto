@@ -104,6 +104,13 @@ function checkGit(args: string[]): string | null {
   const sub = args[i];
   const rest = args.slice(i + 1);
   if (sub === "config") return "git config is not allowed";
+  if (sub === "filter-branch" || sub === "filter-repo") return `git ${sub} rewrites history irreversibly and is not allowed`;
+  if (sub === "reflog") {
+    const action = rest.find((a) => !isFlag(a));
+    if (action === "expire" || action === "delete") return `git reflog ${action} destroys recovery history and is not allowed`;
+  }
+  if ((sub === "gc" || sub === "prune") && rest.some((a) => a === "--prune=now" || a === "--prune=all"))
+    return `git ${sub} --prune=now deletes unreachable objects irreversibly and is not allowed`;
   if (sub === "push") {
     for (const a of rest) {
       if (a === "--force" || a === "--force-with-lease" || a.startsWith("--force-with-lease=") || a === "--force-if-includes" || hasShort(a, "f"))
