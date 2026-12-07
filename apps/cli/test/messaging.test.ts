@@ -205,6 +205,16 @@ describe("commands", () => {
     expect(handleCommand("!reopen T2; rm -rf /", d)).toContain("Name one task");
     expect(takeInbox(dir)).toBe("add a changelog\n@reopen T2\n");
   });
+  it("does not queue a reopen of a task that does not exist", () => {
+    const fresh = { ...d, dir: repo("# Backlog\n- [!] T2 Stuck\n") };
+    expect(handleCommand("!reopen NOPE", fresh)).toBe("There is no task NOPE. Nothing was queued.");
+    expect(takeInbox(fresh.dir)).toBe("");
+  });
+  it("names the right key when only the case is wrong, and queues nothing", () => {
+    const fresh = { ...d, dir: repo("# Backlog\n- [!] T2 Stuck\n") };
+    expect(handleCommand("!reopen t2", fresh)).toBe("There is no task t2. Nothing was queued. Did you mean `T2`?");
+    expect(takeInbox(fresh.dir)).toBe("");
+  });
 });
 
 describe("listening on Discord", () => {
