@@ -726,7 +726,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `parsePlan` in `packages/core/src/plan.ts` (lines 54-56) cuts the header at the first task line when there is no GOAL line, but no test covers it. Add tests in `packages/core/test/plan.test.ts`: (a) an answer `DROP: P1 - reason` followed by a `[!]` task line, with P1 a `[!]` task in the backlog, gives a drop; (b) an answer with a task line first and `DROP: P1 - reason` below it gives no drop and does not refuse the plan. Fix `parsePlan` only if a test fails. Done when the tests pass under `pnpm typecheck && pnpm test`.
 - [x] IMP-155 Test that parsePlan refuses a plan with a GOAL line but no tasks
   In packages/core/test/plan.test.ts, add a test: an answer with `GOAL: x` and no task lines and no DONE is refused with a clear reason. Evidence: recent `bad_plan` stop. Done when `pnpm --filter core test` passes. If the code returns a plan with zero tasks, fix `parsePlan` in packages/core/src/plan.ts so it refuses.
-- [ ] IMP-156 Test that parsePlan refuses a task line that has a bad key
+- [x] IMP-156 Test that parsePlan refuses a task line that has a bad key
   In packages/core/test/plan.test.ts, add tests that a key starting with a digit, a key longer than 16 characters, and a key with a space are each refused, and that the reason names the key. Done when `pnpm typecheck && pnpm test` passes.
 - [ ] IMP-157 Test that the planner prompt tells the model to give a reason for each DROP
   In packages/core/test/plan.test.ts, assert that `planPrompt` text mentions the DROP format with a reason, matching what `parsePlan` requires (IMP-149). If they disagree, fix the prompt in packages/core/src/plan.ts. Done when `pnpm typecheck && pnpm test` passes.
