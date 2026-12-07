@@ -102,8 +102,9 @@ export class GitCli implements GitPort {
     return true;
   }
 
+  // --no-renames: a rename must list the old path too, or moving a protected file gets past the scope guard.
   async changedFiles(path: string, base: string) {
-    const r = must(git(["diff", "--name-only", "-z", `${base}...HEAD`], path), "git diff");
+    const r = must(git(["diff", "--name-only", "--no-renames", "-z", `${base}...HEAD`], path), "git diff");
     return nulList(r.stdout);
   }
 
@@ -152,7 +153,7 @@ export class GitCli implements GitPort {
 
 /** Files that changed between `from` and the current HEAD of `dir`. Empty when git cannot tell. */
 export function changedFiles(dir: string, from: string): string[] {
-  const r = git(["diff", "--name-only", "-z", `${from}..HEAD`], dir);
+  const r = git(["diff", "--name-only", "--no-renames", "-z", `${from}..HEAD`], dir);
   return r.code === 0 ? nulList(r.stdout) : [];
 }
 

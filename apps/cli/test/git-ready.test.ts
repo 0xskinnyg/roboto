@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -120,5 +120,30 @@ describe("file names with non-ASCII or special characters", () => {
     expect((await g.changedFiles(repo, base)).sort()).toEqual(["café.ts", "with space.ts"]);
     expect(changedFiles(repo, base).sort()).toEqual(["café.ts", "with space.ts"]);
     expect(g.context().tree).toContain("café.ts");
+  });
+});
+
+describe("renamed files", () => {
+  it("lists both paths from both functions, and restore of both undoes the rename", async () => {
+    sh("config", "diff.renames", "true");
+    const text = "protected = true\n".repeat(20);
+    put("protected.yml", text);
+    sh("add", "-A");
+    sh("commit", "-q", "-m", "add protected file");
+    const base = sh("rev-parse", "HEAD").trim();
+    sh("checkout", "-q", "-b", "work");
+    sh("mv", "protected.yml", "moved.yml");
+    sh("commit", "-q", "-m", "rename");
+    const g = new GitCli(repo, join(tmp, "wt"));
+    const both = ["moved.yml", "protected.yml"];
+    expect((await g.changedFiles(repo, base)).sort()).toEqual(both);
+    expect(changedFiles(repo, base).sort()).toEqual(both);
+
+    await g.restore(repo, base, both, "undo rename");
+
+    expect(readFileSync(join(repo, "protected.yml"), "utf8")).toBe(text);
+    expect(existsSync(join(repo, "moved.yml"))).toBe(false);
+    expect(await g.changedFiles(repo, base)).toEqual([]);
+    expect(sh("status", "--porcelain")).toBe("");
   });
 });
