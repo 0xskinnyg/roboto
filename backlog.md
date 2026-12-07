@@ -940,7 +940,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: `GitCli.changedFiles` in `apps/cli/src/git.ts` runs `git diff --name-only -z base...HEAD`. Git detects renames by default and then lists only the new name. So `git mv` of a protected file (a CI workflow, `roboto.toml`, the backlog, a `protectedGlobs` match) to an unprotected path passes the check in `packages/core/src/pipeline.ts` (`touched`) and can be merged.
   Change: add `--no-renames` to that diff, and to the exported `changedFiles(dir, from)` in the same file, so both the old and new paths are listed.
   Done when: tests on a real temp git repository show that renaming a committed file lists both paths from both functions, and that `restore` of both paths brings the original back and removes the new one. The tests also set `diff.renames=true` in that repository. `pnpm typecheck && pnpm test && pnpm build` passes.
-- [ ] IMP-214 A failed `git status` must not be read as "nothing changed" or "clean"
+- [x] IMP-214 A failed `git status` must not be read as "nothing changed" or "clean"
   Evidence: in `apps/cli/src/git.ts`, `commitAll` and `ready` use `git status --porcelain` stdout without checking the exit code. A failure or timeout gives empty output. `commitAll` then returns false and leaves the executor's work uncommitted, where it can be lost when the worktree is removed. `ready` reports the checkout as clean.
   Change: `commitAll` throws with git's error (use `must`). `ready` returns `ok: false` with a reason that includes the error.
   Done when: tests make `git status` fail (for example with a corrupted index file in a temp repository) and check that `commitAll` rejects and `ready` is not ok. Existing tests still pass.
