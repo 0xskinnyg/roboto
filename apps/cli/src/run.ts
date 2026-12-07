@@ -340,7 +340,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
       const headBefore = headSha(dir);
       const ran = await runOnce(deps);
       // A used-up usage window is not a failure of the task: wait for it quietly (and it never counts toward a stall).
-      const limit = ran.kind === "stopped" && ran.code === "sdk_error" ? usageLimitText(ran.message) : null;
+      const limit = ran.kind === "stopped" && ran.code === "sdk_error" ? usageLimitText(ran.message.slice(STOPS.sdk_error.message.length)) : null; // the notice follows the stop's own sentence
       const outcome: RunOutcome = limit ? { kind: "idle", reason: `usage limit reached (${limit}). Waiting.` } : ran;
       currentTask = ""; // the task is over (merged, stopped or idle): `roboto ps` must not keep showing it
       listed();

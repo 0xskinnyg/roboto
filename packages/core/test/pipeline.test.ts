@@ -2,6 +2,7 @@ import { parseAgentFile, type AgentSpec } from "@roboto/shared";
 import { describe, expect, it } from "vitest";
 import {
   parseBacklog,
+  STOPS,
   parseDispatch,
   parseVerdict,
   runOnce,
@@ -311,6 +312,20 @@ describe("the sign-in's usage window", () => {
     expect(d.message).toContain("5-hour limit");
     const e = stopped(await runOnce(world({ dispatcher: [DISPATCH], executor: [LIMIT] }).deps));
     expect(e.message).toContain("resets 12:40am");
+  });
+  it("does not stop a successful answer that only quotes the notice", async () => {
+    const quoted = "The notice reads:\nYou've hit your 5-hour limit · resets 12:40am\nIt is now matched at the start only.";
+    const w = world({ dispatcher: [{ text: `${DISPATCH.text}\n${quoted}` }], executor: [{ text: quoted }], observer: [APPROVE] });
+    const out = await runOnce(w.deps);
+    expect(out.kind).toBe("merged");
+  });
+  it("is found in a failed step's errors, and stops with the bare sentence as the detail", async () => {
+    const notice = "You've hit your 5-hour limit · resets 12:40am";
+    for (const error of [notice, `Claude Code returned an error result: ${notice}`, `request failed\n${notice}`]) {
+      const out = stopped(await runOnce(world({ dispatcher: [{ outcome: "error_during_execution", errors: [error] }] }).deps));
+      expect(out.code).toBe("sdk_error");
+      expect(out.message).toBe(`${STOPS.sdk_error.message} ${notice}`);
+    }
   });
 });
 
