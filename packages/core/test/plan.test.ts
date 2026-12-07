@@ -88,6 +88,19 @@ describe("parsePlan", () => {
     expect(parsePlan("DROP: IMP-5-why\nDONE: x", ex)).toMatchObject({ ok: false });
   });
 
+  it("a DROP line whose key is 17 characters is ignored, and does not refuse the plan", () => {
+    const ex = parseBacklog("- [!] IMP-5 Stuck\n");
+    const long = "ABCDEFGHIJKLMNOPQ";
+    expect(long).toHaveLength(17);
+    expect(parsePlan(`DROP: ${long} - why\nGOAL: g\n- [ ] IMP-1 New`, ex)).toMatchObject({ ok: true, done: false, drops: [] });
+    expect(parsePlan(`DROP: ${long} - why\nDONE: nothing more`, ex)).toEqual({ ok: true, done: true, why: "nothing more", drops: [] });
+  });
+
+  it("a DROP key of 16 characters is still read, so the cut-off is at 17", () => {
+    const ex = parseBacklog("- [!] IMP-5 Stuck\n");
+    expect(parsePlan("DROP: ABCDEFGHIJKLMNOP - why\nDONE: x", ex)).toMatchObject({ ok: false, error: expect.stringContaining("not a task waiting for a person") });
+  });
+
   it("a DROP label wrapped in bold still needs a [!] task", () => {
     expect(parsePlan("**DROP:** H1 - gone\n**DONE:** x", parseBacklog("- [!] H1 Stuck\n"))).toMatchObject({ ok: true, done: true, drops: [{ key: "H1", why: "gone" }] });
     expect(parsePlan("**DROP:** P9 - gone\n**DONE:** x", parseBacklog("- [ ] P9 Open\n"))).toMatchObject({ ok: false, error: expect.stringContaining("not a task waiting for a person") });
