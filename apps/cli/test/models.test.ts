@@ -47,6 +47,33 @@ describe("editing roboto.toml", () => {
     expect(parseConfig(r).roles.observer?.model).toBe("b");
     expect(parseConfig(r).budget.daily_usd).toBe(1);
   });
+  it("keeps the comment above the following table", () => {
+    const text = 'push_after_merge = false\n\n[roles.executor]\nmodel = "old"\neffort = "low"\n\n# money limits\n[budget]\ndaily_usd = 1\n';
+    const removed = withoutRole(text, "executor");
+    expect(removed).toBe("push_after_merge = false\n\n# money limits\n[budget]\ndaily_usd = 1\n");
+    expect(parseConfig(removed).budget.daily_usd).toBe(1);
+    const replaced = withRole(text, "executor", { provider: "claude", model: "opus" });
+    expect(replaced).toContain("# money limits\n[budget]");
+    expect(replaced).not.toContain('"old"');
+    expect(replaced).not.toContain("effort");
+    expect(parseConfig(replaced).roles.executor?.model).toBe("opus");
+  });
+  it("keeps the comment at the end of the file", () => {
+    const text = '[budget]\ndaily_usd = 1\n\n[roles.executor]\nmodel = "old"\n\n# the end\n';
+    const removed = withoutRole(text, "executor");
+    expect(removed).toBe("[budget]\ndaily_usd = 1\n\n# the end\n");
+    expect(parseConfig(removed).roles.executor).toBeUndefined();
+    const replaced = withRole(text, "executor", { provider: "claude", model: "opus" });
+    expect(replaced).toContain("# the end");
+    expect(replaced).not.toContain('"old"');
+    expect(parseConfig(replaced).roles.executor?.model).toBe("opus");
+  });
+  it("keeps an indented table that follows, and adds no leading blank line", () => {
+    const text = '[roles.executor]\nmodel = "old"\n\n  # money limits\n  [budget]\ndaily_usd = 1\n';
+    const removed = withoutRole(text, "executor");
+    expect(removed).toBe("  # money limits\n  [budget]\ndaily_usd = 1\n");
+    expect(parseConfig(removed).budget.daily_usd).toBe(1);
+  });
 });
 
 describe("roboto models", () => {
