@@ -372,6 +372,18 @@ describe("planPrompt", () => {
     expect(p).toContain(`at most ${MAX_BODY} characters`);
     expect(p).toContain("only open [ ] or [!] tasks, never [x]");
   });
+  it("tells the planner to give a reason for each DROP, in the format parsePlan requires", () => {
+    const backlog = "- [!] H1 x\n";
+    const p = planPrompt({ ...base, backlog, improve: true });
+    expect(p).toContain("`DROP: KEY - the reason in one line`");
+    expect(p).toContain("on its own line, before GOAL or DONE");
+    expect(p).toContain("Only a [!] task can be dropped.");
+    // The DROP rules are shown only when there is a [!] task to settle.
+    expect(planPrompt({ ...base, improve: true })).not.toContain("DROP: KEY");
+    const ex = parseBacklog(backlog);
+    expect(parsePlan("DROP: H1 - some reason\nDONE: x", ex)).toMatchObject({ ok: true, drops: [{ key: "H1", why: "some reason" }] });
+    expect(parsePlan("DROP: H1\nDONE: x", ex)).toEqual({ ok: false, error: "DROP H1 has no reason" });
+  });
   it("puts a request first, keeps an existing goal, and says what to do without checks", () => {
     expect(planPrompt({ ...base, request: "add dark mode" })).toContain("The person asked for: add dark mode");
     expect(planPrompt({ ...base, backlog: "> Goal: Ship it.\n- [x] A1 Done" })).toContain("Keep it: Ship it.");
