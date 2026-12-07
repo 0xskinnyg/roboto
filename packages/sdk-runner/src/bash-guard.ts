@@ -87,7 +87,7 @@ function checkGit(args: string[]): string | null {
   }
   if (sub === "branch") {
     const deleting = rest.some((a) => a === "--delete" || hasShort(a, "d") || hasShort(a, "D"));
-    if (deleting && rest.some((a) => BASE_BRANCHES.has(a))) return "deleting the base branch is not allowed";
+    if (deleting && rest.some((a) => isBase(a))) return "deleting the base branch is not allowed";
   }
   return null;
 }
