@@ -880,7 +880,7 @@ The executor never edits this file; Roboto marks tasks done itself. Add tasks at
   Evidence: the `ask` action in `apps/cli/src/main.ts` calls `appendInbox`, which silently returns for blank text (`apps/cli/src/inbox.ts`), then prints "queued. A running `roboto run` adds it...". So `roboto ask "   "`, or an empty shell variable, reports success and nothing is queued.
   Change: refuse blank text with a `UserError` that shows the usage, as Discord's `!ask` does.
   Prove it with a CLI test using a temp workspace: `roboto ask "  "` fails with that message and creates no `.roboto/inbox.md`, and a normal `ask` still queues.
-- [ ] IMP-199 `roboto up` must not report "started" for a folder that is not a Roboto workspace
+- [x] IMP-199 `roboto up` must not report "started" for a folder that is not a Roboto workspace
   Evidence: the `up` action in `apps/cli/src/main.ts` calls `detachRun` without checking the folder. `detachRun` (`apps/cli/src/detach.ts`) runs `mkdirSync(<dir>/.roboto, { recursive: true })`, so `roboto up ~/code/typo` creates the missing folder, prints `started ...` and exits 0, while the child fails where only `run.log` shows it.
   Fix: in the `up` action's detach callback, call `requireConfigFile(dir)` before detaching, so `up` prints `could not start <path>: no roboto.toml ... Run: roboto init` and exits 1. The other folders still start.
   Done when: a CLI test with a fake `io.detach`, a temp `ROBOTO_HOME`, one missing path and one initialized workspace shows that only the workspace is detached, the missing path is not created, and the exit code is 1. `pnpm typecheck && pnpm test && pnpm build` passes.
