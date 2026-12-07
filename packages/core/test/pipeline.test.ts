@@ -619,6 +619,17 @@ describe("never idle behind a task that waits for a person", () => {
     expect(w.git.committed[0]?.message).toBe("chore(backlog): audit adds IMP-1; settle H1");
   });
 
+  it("a plan that only settles tasks commits \"settle <keys>\" and writes no new task", async () => {
+    const w = plannerWorld({ planner: [{ text: "DROP: H1 - the spec conflicts with the code\nDONE: x" }] });
+    const before = parseBacklog(w.backlog.text).length;
+    await runOnce(w.deps);
+    const t = parseBacklog(w.backlog.text);
+    expect(t.find((x) => x.key === "H1")?.status).toBe("done");
+    expect(w.backlog.text).toContain("Roboto: settled by the audit without a person: the spec conflicts with the code");
+    expect(t).toHaveLength(before);
+    expect(w.git.committed[0]?.message).toBe("chore(backlog): settle H1");
+  });
+
   it("when the dispatcher asks for a person, the planner settles what it can first, and the loop goes on", async () => {
     const text = "# Backlog\n- [!] H1 Old\n- [ ] A1 Manual check left\n";
     const w = plannerWorld({ dispatcher: [{ text: "TASK: human\nQUESTION: which one?" }], planner: [{ text: "DROP: H1 - only a manual check was left\nDONE: nothing else" }] }, text);
