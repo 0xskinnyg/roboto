@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { decisionFor } from "@roboto/core";
 import { describe, expect, it, vi } from "vitest";
-import { saveDecision } from "../src/decisions.js";
+import { decideCommand, saveDecision } from "../src/decisions.js";
 import { handlers, respond, serve } from "../src/mcp-serve.js";
 
 // Lets a test make the `status` tool's handler throw something that is not an Error.
@@ -146,6 +146,16 @@ describe("roboto mcp serve", () => {
     expect(text(r[1])).toContain("already");
     const saved = JSON.parse(readFileSync(join(dir, ".roboto", "decisions", "d1.json"), "utf8"));
     expect(saved.answer.by).toBe("mcp-test");
+  });
+
+  it("answer_decision says what the answer did, like decideCommand", async () => {
+    for (const answer of ["1", "2", "please reword it"]) {
+      const printed: string[] = [];
+      decideCommand(setup(true), "d1", answer, "cli-test", NOW, { line: (s = "") => printed.push(s) });
+      expect(printed).toHaveLength(2);
+      const r = await talk(setup(true), [call("answer_decision", { id: "d1", answer })]);
+      expect(text(r[0])).toBe(printed.join("\n"));
+    }
   });
 
   it("answer_decision falls back to the choice key when the option has no label", async () => {
