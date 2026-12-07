@@ -462,6 +462,21 @@ describe("DROP: settling tasks that wait for a person", () => {
   it("refuses a drop with a separator but no reason", () => {
     expect(parsePlan("DROP: H1 -\nDONE: x", existing)).toEqual({ ok: false, error: "DROP H1 has no reason" });
   });
+  it("refuses a drop with a colon but no reason", () => {
+    expect(parsePlan("DROP: H1:\nDONE: x", existing)).toEqual({ ok: false, error: "DROP H1 has no reason" });
+  });
+  it("refuses a drop with a key and no reason in every form, with or without DONE or a plan after it", () => {
+    for (const line of ["DROP: H1", "DROP: H1 ", "DROP: H1 -", "DROP: H1 - ", "DROP: H1:", "DROP: H1: "]) {
+      for (const rest of ["\nDONE: x", "", "\nGOAL: g\n- [ ] N1 New"]) {
+        const p = parsePlan(`${line}${rest}`, existing);
+        expect(p, JSON.stringify(line + rest)).toMatchObject({ ok: false });
+        if (!p.ok) {
+          expect(p.error).toContain("H1");
+          expect(p.error).toContain("no reason");
+        }
+      }
+    }
+  });
   it("keeps the drop reason out of the DONE reason when other tasks are open", () => {
     const k = parseBacklog("- [!] K1 Old\n- [ ] T1 Open\n");
     expect(parsePlan("DROP: K1 - old spec\nDONE: nothing else", k)).toEqual({ ok: true, done: true, why: "nothing else", drops: [{ key: "K1", why: "old spec" }] });
