@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { writeFileAtomic } from "./store.js";
 import { join, resolve } from "node:path";
-import { PROVIDERS, parseConfig, type Provider, type RobotoConfig } from "@roboto/shared";
+import { ConfigError, PROVIDERS, parseConfig, type Provider, type RobotoConfig } from "@roboto/shared";
 import { CONFIG_FILE, loadConfig, UserError, type Out } from "./commands.js";
 import { bundledAgentsDir, loadAgent } from "./step.js";
 
@@ -33,7 +33,9 @@ export function parseModelArg(arg: string, o: SetOptions): { provider: Provider;
   return { provider: p, model };
 }
 
-const header = (role: string) => new RegExp(`^\\[roles\\.${role}\\][^\\n]*\\n?`, "m");
+// The same spellings `setTomlValue` accepts: indented, spaces inside the brackets, a trailing comment.
+const header = (role: string) => new RegExp(`^[ \\t]*\\[[ \\t]*roles\\.${role}[ \\t]*\\][ \\t]*(?:#[^\\n]*)?\\r?(?:\\n|$)`, "m");
+const eolOf = (text: string) => (text.includes("\r\n") ? "\r\n" : "\n");
 
 /** The text of roboto.toml without the [roles.<role>] table, leaving comments and every other table alone. */
 export function withoutRole(text: string, role: string): string {
@@ -45,21 +47,28 @@ export function withoutRole(text: string, role: string): string {
   const lines = rest.slice(0, end).split(/(?<=\n)/);
   let own = lines.length;
   while (own > 0 && /^\s*(#.*)?\s*$/.test(lines[own - 1]!)) own--;
-  const head = text.slice(0, m.index).replace(/\n+$/, "\n");
+  const eol = eolOf(text);
+  const head = text.slice(0, m.index).replace(/(\r?\n)+$/, eol);
   const tail = (lines.slice(own).join("") + rest.slice(end)).replace(/^(?:[ \t\r]*\n)+/, "");
   if (!head.trim()) return tail;
-  return head + (tail ? "\n" : "") + tail;
+  return head + (tail ? eol : "") + tail;
 }
 
 export function withRole(text: string, role: string, set: { provider: Provider; model: string; effort?: string }): string {
-  const body = `[roles.${role}]\nprovider = "${set.provider}"\nmodel = "${set.model}"\n${set.effort ? `effort = "${set.effort}"\n` : ""}`;
-  const base = withoutRole(text, role).replace(/\n*$/, "\n");
-  return base + (base.trim() ? "\n" : "") + body;
+  const eol = eolOf(text);
+  const lines = [`[roles.${role}]`, `provider = "${set.provider}"`, `model = "${set.model}"`, ...(set.effort ? [`effort = "${set.effort}"`] : [])];
+  const base = withoutRole(text, role).replace(/(\r?\n)*$/, eol);
+  return base + (base.trim() ? eol : "") + lines.join(eol) + eol;
 }
 
 const read = (dir: string) => readFileSync(join(dir, CONFIG_FILE), "utf8");
 function save(dir: string, text: string) {
-  parseConfig(text); // never write a config Roboto cannot read back
+  try {
+    parseConfig(text); // never write a config Roboto cannot read back
+  } catch (e) {
+    if (e instanceof ConfigError) throw new UserError(`not saved: ${e.message}`);
+    throw e;
+  }
   writeFileAtomic(join(dir, CONFIG_FILE), text);
 }
 
