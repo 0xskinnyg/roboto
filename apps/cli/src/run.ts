@@ -186,7 +186,7 @@ export async function runCommand(opts: RunOptions, out: Out): Promise<number> {
         .map((r) => `${r.taskKey || "a run"} stopped with ${r.code} at ${r.at}`),
     runner,
     git,
-    checks: new ShellChecks(),
+    checks: new ShellChecks(undefined, undefined, opts.signal),
     backlog,
     spentToday: () => store.spentOn(dayKey(opts.now())),
     othersSpentToday,

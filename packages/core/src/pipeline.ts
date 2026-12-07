@@ -303,6 +303,7 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
     if (cfg.setup.length) {
       log("setting up the worktree");
       const s = await deps.checks.run(wt, cfg.setup);
+      if (deps.signal?.aborted) return stop("paused", "Stopped during setup.", task.key);
       if (!s.ok) return stop("sdk_error", `Setup failed: ${tail(s.output)}`, task.key);
     }
 
@@ -340,6 +341,7 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
 
       log(`round ${round}: running checks`);
       const checks = cfg.checks.length ? await deps.checks.run(wt, cfg.checks) : null;
+      if (deps.signal?.aborted) return stop("paused", "Stopped during the checks.", task.key);
       lastChecksFailed = !!checks && !checks.ok;
 
       log(`round ${round}: reviewing`);

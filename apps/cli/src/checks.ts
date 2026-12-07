@@ -3,6 +3,7 @@ import { StringDecoder } from "node:string_decoder";
 import type { ChecksPort } from "@roboto/core";
 
 const MAX_OUTPUT = 16 * 1024 * 1024;
+const STOPPED = "stopped: the run was aborted";
 
 /** Keeps the first half and the last half of the cap; what falls between is counted and dropped. */
 class OutputBuffer {
@@ -59,7 +60,7 @@ class OutputBuffer {
 }
 
 /** Runs one shell command without blocking the process: the heartbeat, the Discord listener and `--watch` keep going while it runs. */
-function sh(cmd: string, cwd: string, timeoutMs: number, maxOutput: number): Promise<{ status: number | null; output: string; error?: string }> {
+function sh(cmd: string, cwd: string, timeoutMs: number, maxOutput: number, signal?: AbortSignal): Promise<{ status: number | null; output: string; error?: string }> {
   return new Promise((done) => {
     // Its own process group, so a timeout kills the whole tree (a test runner and what it started), not just the shell.
     const child = spawn("sh", ["-c", cmd], { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -71,32 +72,45 @@ function sh(cmd: string, cwd: string, timeoutMs: number, maxOutput: number): Pro
     child.stdout.on("data", (d: Buffer) => buf.add(out.write(d)));
     child.stderr.on("data", (d: Buffer) => buf.add(err.write(d)));
     const flush = () => buf.add(out.end() + err.end());
-    const timer = setTimeout(() => {
-      error = `timed out after ${Math.round(timeoutMs / 1000)}s`;
+    const kill = (why: string) => {
+      error = why;
       try {
         process.kill(-child.pid!, "SIGKILL");
       } catch {
         child.kill("SIGKILL");
       }
-    }, timeoutMs);
-    child.on("error", (e) => (clearTimeout(timer), flush(), done({ status: null, output: buf.toString(), error: e.message })));
-    child.on("close", (status) => (clearTimeout(timer), flush(), done({ status, output: buf.toString(), error })));
+    };
+    const timer = setTimeout(() => kill(`timed out after ${Math.round(timeoutMs / 1000)}s`), timeoutMs);
+    const abort = () => (clearTimeout(timer), kill(STOPPED));
+    signal?.addEventListener("abort", abort, { once: true });
+    const settle = (status: number | null, failure: string | undefined) => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      flush();
+      done({ status, output: buf.toString(), error: failure });
+    };
+    child.on("error", (e) => settle(null, e.message));
+    child.on("close", (status) => settle(status, error));
   });
 }
 
-/** Runs the project's own commands through the shell, in order, and stops at the first failure. */
+/** Runs the project's own commands through the shell, in order, and stops at the first failure or when the signal aborts. */
 export class ShellChecks implements ChecksPort {
   constructor(
     private readonly timeoutMs = 15 * 60_000,
     private readonly maxOutput = MAX_OUTPUT,
+    private readonly signal?: AbortSignal,
   ) {}
 
   async run(cwd: string, commands: readonly string[]): Promise<{ ok: boolean; output: string }> {
     let output = "";
     for (const cmd of commands) {
-      const r = await sh(cmd, cwd, this.timeoutMs, this.maxOutput);
+      if (this.signal?.aborted) return { ok: false, output: output + `\n(${STOPPED})\n` };
+      const r = await sh(cmd, cwd, this.timeoutMs, this.maxOutput, this.signal);
       output += `$ ${cmd}\n${r.output}`;
       if (r.error) output += `\n(${r.error})\n`;
+      // A shell that had already exited 0 (something it started still held the output) was stopped all the same.
+      if (this.signal?.aborted) return { ok: false, output: r.error === STOPPED ? output : output + `\n(${STOPPED})\n` };
       if (r.status !== 0) return { ok: false, output: output + `\nexit code ${r.status ?? "none (timed out or killed)"}\n` };
     }
     return { ok: true, output };
