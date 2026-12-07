@@ -9,13 +9,24 @@ import { bundledAgentsDir, loadAgent } from "./step.js";
 export interface ExecResult {
   code: number;
   stdout: string;
+  stderr?: string;
+  /** Why there is no exit status. Unset when the program ran and exited by itself. */
+  failure?: "missing" | "timeout" | "signal";
 }
 /** Runs a program. Injected so tests never touch the real machine. */
-export type Exec = (cmd: string, args: string[], cwd: string) => ExecResult;
+export type Exec = (cmd: string, args: string[], cwd: string, opts?: { timeoutMs?: number }) => ExecResult;
 
-export const realExec: Exec = (cmd, args, cwd) => {
-  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", timeout: 20_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
-  return { code: r.status ?? 127, stdout: (r.stdout ?? "").trim() };
+export const realExec: Exec = (cmd, args, cwd, opts) => {
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", timeout: opts?.timeoutMs ?? 20_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  const error = (r.error as NodeJS.ErrnoException | undefined)?.code;
+  // A timeout also sets a signal, so the error code is read first.
+  const failure = error === "ENOENT" ? "missing" : error === "ETIMEDOUT" ? "timeout" : r.signal ? "signal" : undefined;
+  return {
+    code: r.status ?? 127,
+    stdout: (r.stdout ?? "").trim(),
+    stderr: (r.stderr ?? "").trim() || (r.error?.message ?? ""),
+    ...(failure ? { failure } : {}),
+  };
 };
 
 export interface Check {
