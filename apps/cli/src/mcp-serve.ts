@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { parseBacklog } from "@roboto/core";
 import { UserError, loadConfig } from "./commands.js";
 import { handleCommand } from "./control.js";
-import { answerDecision, listOpen } from "./decisions.js";
+import { answerDecision, followUp, listOpen } from "./decisions.js";
 import { appendInbox } from "./inbox.js";
 
 export interface McpDeps {
@@ -60,7 +60,7 @@ export function handlers(d: McpDeps): Tool[] {
         const done = answerDecision(d.dir, str(a, "id"), str(a, "answer"), d.who, d.now());
         const choice = done.answer?.choice;
         const said = done.answer?.text ?? done.options.find((o) => o.key === choice)?.label ?? choice ?? "(no text)";
-        return `answered ${done.id}: ${said}`;
+        return `answered ${done.id}: ${said}\n${followUp(d.dir, done)}`;
       },
     },
   ];
