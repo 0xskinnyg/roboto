@@ -153,6 +153,28 @@ function checkRm(args: string[], cwd: string): string | null {
   return bad === undefined ? null : `rm -rf ${bad} is outside the working directory`;
 }
 
+/** Denies `find` that deletes (`-delete`, `-exec rm`) from a starting path outside the working directory. */
+function checkFind(args: string[], cwd: string): string | null {
+  // Leading words that do not start an expression are starting paths; `-H`, `-L`, `-P` and `-D x` come first.
+  let i = 0;
+  while (i < args.length && /^-[HLPO]/.test(args[i] as string)) i++;
+  if (args[i] === "-D") i += 2;
+  const paths: string[] = [];
+  for (; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a.startsWith("-") || a.startsWith("(") || a.startsWith("!") || a.startsWith(")")) break;
+    paths.push(a);
+  }
+  const bad = (paths.length === 0 ? ["."] : paths).find((p) => outside(p, cwd));
+  if (bad === undefined) return null;
+  const deletes = args.some((a, k) => {
+    if (a === "-delete") return true;
+    if (a !== "-exec" && a !== "-execdir" && a !== "-ok" && a !== "-okdir") return false;
+    return (args[k + 1] ?? "").split("/").pop() === "rm";
+  });
+  return deletes ? `find ${bad} with -delete or -exec rm is outside the working directory` : null;
+}
+
 /** Wrapper options known to take no value. */
 const WRAPPER_PLAIN_FLAGS: Record<string, Set<string>> = {
   sudo: new Set(["-E", "-H", "-n", "-S", "-i", "-s", "-b", "-k", "-A"]),
@@ -240,6 +262,7 @@ function checkSegment(words: string[], cwd: string, depth: number): string | nul
   if (cmd === "eval") return args.length > 0 && depth < 4 ? checkBashCommand(args.join(" "), cwd, depth + 1) : null;
   if (cmd === "git") return checkGit(args);
   if (cmd === "rm") return checkRm(args, cwd);
+  if (cmd === "find") return checkFind(args, cwd);
   if (["npm", "pnpm", "yarn", "cargo"].includes(cmd) && args.some((a, k) => a === "publish" && args[k - 1] !== "run")) return "publishing packages is not allowed";
   if (cmd === "twine" && args.includes("upload")) return "publishing packages is not allowed";
   return null;
