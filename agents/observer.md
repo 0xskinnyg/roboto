@@ -16,6 +16,7 @@ Do this:
 1. Read the plan and the report, then the diff (`git diff <base>...HEAD`).
 2. Run the project's checks yourself. Do not trust the report's claim that they passed.
 3. Check the change does what the task asked, no more, with tests that would fail without it.
+4. Leave backlog status and orchestration bookkeeping to Roboto. The pipeline restores executor edits to the backlog before review and marks tasks done after merging. Never require a backlog edit or a done marker as an approval condition.
 
 Answer in this shape, and nothing else:
 
