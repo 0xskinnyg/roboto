@@ -25,6 +25,17 @@ or many users on a machine, are many independent instances. If there is no backl
 it, planning again when the tasks run out *(built, tested with the demo agent only)*. You can also run `roboto init`, `roboto ask` and
 `roboto run` yourself, with a `backlog.md` you write.
 
+## Autonomous audits
+
+Roboto works through your backlog by default and then waits. Set `improve = true` in
+`roboto.toml` to opt into audits after the backlog is complete. Audits should identify
+a reproducible defect affecting the goal and include a measurable acceptance check.
+
+The `improve_total_tasks` setting caps audit-created tasks per backlog goal. It defaults
+to 3 and persists across restarts. Set it to 0 to disable audit creation. The
+`improve_tasks` setting limits tasks in a single audit. Changing the backlog goal
+starts a new allowance. Existing backlog tasks remain available for review and execution.
+
 ## Try it
 
 You need Node 22+ and git. Download this repository (or `git clone` it), then:

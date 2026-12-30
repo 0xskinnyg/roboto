@@ -798,3 +798,49 @@ describe("never idle behind a task that waits for a person", () => {
     expect(w.backlog.text).toBe(before);
   });
 });
+
+describe("bounded autonomous audits", () => {
+  const goal = "Ship the product";
+  const backlog = `# Backlog\n> Goal: ${goal}\n- [x] IMP-1 Earlier fix\n- [x] IMP-2 Earlier fix\n- [x] IMP-3 Earlier fix\n`;
+  const specs = { dispatcher: spec("dispatcher"), executor: spec("executor"), observer: spec("observer"), planner: spec("planner") };
+
+  it("does not call the planner after the per-goal limit, even when HEAD changes", async () => {
+    const saved = { head: "old", done: false, auditGoal: goal, auditTasks: 3 };
+    const w = world({}, { specs, repoContext: () => ({ readme: "", tree: [], commits: [] }),
+      config: { ...CFG, improve: true, improveTotalTasks: 3 },
+      plans: { last: () => saved, save: () => {} } });
+    w.backlog.text = backlog;
+    expect(await runOnce(w.deps)).toMatchObject({ kind: "idle", reason: expect.stringContaining("audit limit reached") });
+    expect(w.records).toHaveLength(0);
+  });
+
+  it("counts legacy improvement tasks on upgrade", async () => {
+    const w = world({}, { specs, repoContext: () => ({ readme: "", tree: [], commits: [] }),
+      config: { ...CFG, improve: true, improveTotalTasks: 3 } });
+    w.backlog.text = backlog;
+    expect(await runOnce(w.deps)).toMatchObject({ kind: "idle", reason: expect.stringContaining("3/3") });
+    expect(w.records).toHaveLength(0);
+  });
+
+  it("stops after a completed backlog when audits are disabled", async () => {
+    const w = world({}, { specs, repoContext: () => ({ readme: "", tree: [], commits: [] }),
+      config: { ...CFG, improve: false } });
+    w.backlog.text = backlog;
+    expect(await runOnce(w.deps)).toMatchObject({ kind: "idle", reason: expect.stringContaining("backlog completed") });
+    expect(w.records).toHaveLength(0);
+  });
+
+  it("allows a new goal and persists the count of planned audit tasks", async () => {
+    let saved = { head: "old", done: false, auditGoal: "Old goal", auditTasks: 3 };
+    const w = world({ planner: [{ text: "GOAL: Ship the product\n- [ ] IMP-4 Fix a reproduced error" }],
+      dispatcher: [{ text: "TASK: none" }], observer: [APPROVE] }, {
+      specs, repoContext: () => ({ readme: "", tree: [], commits: [] }),
+      config: { ...CFG, improve: true, improveTotalTasks: 1 },
+      plans: { last: () => saved, save: p => { saved = { ...saved, ...p }; } },
+    });
+    w.backlog.text = backlog;
+    expect(await runOnce(w.deps)).toMatchObject({ kind: "merged" });
+    expect(saved).toMatchObject({ auditGoal: goal, auditTasks: 1 });
+    expect(await runOnce(w.deps)).toMatchObject({ kind: "idle", reason: expect.stringContaining("audit limit reached") });
+  });
+});

@@ -1,7 +1,7 @@
 import type { AgentSpec, StopCode } from "@roboto/shared";
 import { usageLimitText } from "./limit.js";
 import { describeStuck, duplicateKeys, findTask, parseBacklog, ready, setStatus, stuckDeps, type Task } from "./backlog.js";
-import { MAX_PLAN_TASKS, applyDrops, parsePlan, planPrompt, renderPlan, type PlanContext } from "./plan.js";
+import { MAX_PLAN_TASKS, applyDrops, goalOf, parsePlan, planPrompt, renderPlan, type PlanContext } from "./plan.js";
 import { checkBudgets, dayKey } from "./budget.js";
 import { matchesAny } from "./glob.js";
 import { dispatchPrompt, executePrompt, parseDispatch, parseVerdict, reviewPrompt, slug } from "./prompts.js";
@@ -63,6 +63,8 @@ export interface PipelineConfig {
   improve?: boolean;
   /** The shortest wait between two audits that found nothing, in milliseconds. Default 30 minutes. */
   improveEveryMs?: number;
+  /** Maximum number of autonomous audit tasks per goal. */
+  improveTotalTasks?: number;
   /** The longest one step may run, in milliseconds. Default 30 minutes. */
   stepTimeoutMs?: number;
 }
@@ -92,8 +94,8 @@ export interface PipelineDeps {
   request?(): string | undefined;
   /** Remembers the last plan, so an empty backlog is not planned again at the same commit. */
   plans?: {
-    last(): { head: string; done: boolean; at?: string } | null;
-    save(p: { head: string; done: boolean; at?: string }): void;
+    last(): { head: string; done: boolean; at?: string; auditGoal?: string; auditTasks?: number } | null;
+    save(p: { head: string; done: boolean; at?: string; auditGoal?: string; auditTasks?: number }): void;
     /** Why the last planner answer was refused, if it was; fed to the next planner step. */
     lastError?(): string | null;
     /** Keep the reason a planner answer was refused; `null` clears it. */
@@ -196,6 +198,18 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
   const planRound = async (triage?: string): Promise<{ stop: RunOutcome } | { changed: boolean; why: string }> => {
     const head = (await git.head?.()) ?? "";
     const last = deps.plans?.last();
+    const goal = goalOf(backlogText) ?? "";
+    // Existing projects may predate the counter. Count their IMP tasks on
+    // migration so upgrading cannot restart an exhausted audit cycle.
+    const auditTasks = last?.auditGoal === goal ? (last.auditTasks ?? 0)
+      : last?.auditGoal !== undefined ? 0 : tasks.filter(t => /^IMP-\d+$/i.test(t.key)).length;
+    const auditLimit = cfg.improveTotalTasks ?? 3;
+    if (improve && auditTasks >= auditLimit && !triage) {
+      return { changed: false, why: `autonomous audit limit reached (${auditTasks}/${auditLimit}); waiting for a new goal or owner tasks` };
+    }
+    if (!improve && goal && tasks.length && !tasks.some(t => t.status === "open") && !deps.request?.()) {
+      return { changed: false, why: "backlog completed; waiting for owner tasks" };
+    }
     const everyMs = cfg.improveEveryMs ?? 30 * 60_000;
     // Without improving, an empty backlog is planned once per commit. When improving, a round that found nothing waits a while instead.
     const quiet = improve
@@ -203,7 +217,7 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
       : Boolean(last?.done && head && last.head === head);
     if (quiet) return { changed: false, why: improve ? "audited the project and found nothing worth changing; it looks again later" : "" };
     log(triage ? "nothing it can start: settling the tasks that wait for a person" : improve ? "no ready task: auditing the project for what to improve" : "no open task: planning");
-    const max = cfg.maxPlanTasks ?? MAX_PLAN_TASKS;
+    const max = improve ? Math.max(1, Math.min(cfg.maxPlanTasks ?? MAX_PLAN_TASKS, auditLimit - auditTasks)) : (cfg.maxPlanTasks ?? MAX_PLAN_TASKS);
     const previousError = deps.plans?.lastError?.() ?? undefined;
     const p = await stepAs("planner", deps.specs.planner!, planPrompt({ ...deps.repoContext!(), ...(previousError ? { previousError } : {}), request: deps.request?.(), checks: cfg.checks, backlog: backlogText, maxTasks: max, improve, ...(triage ? { triage } : {}), ...(improve ? { signals: deps.signals?.() ?? [] } : {}) }), cfg.cwd ?? ".");
     if (p.blocked) return { stop: stop("budget_day", "") };
@@ -219,14 +233,17 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
     deps.plans?.saveRefused?.(null);
     const dropped = plan.drops.map((d) => d.key);
     if (plan.done && dropped.length === 0) {
-      deps.plans?.save({ head, done: true, at: deps.now().toISOString() });
+      deps.plans?.save({ head, done: true, at: deps.now().toISOString(), auditGoal: goal, auditTasks });
       return { changed: false, why: improve ? `the audit found nothing worth changing: ${plan.why}` : `the planner found nothing left to do: ${plan.why}` };
+    }
+    if (improve && !plan.done && plan.tasks.length > Math.max(0, auditLimit - auditTasks)) {
+      return { changed: false, why: "autonomous audit limit reached; waiting for owner tasks" };
     }
     const settled = applyDrops(backlogText, plan.drops);
     backlog.write(plan.done ? settled : renderPlan(settled, plan));
     const added = plan.done ? [] : plan.tasks.map((t) => t.key);
     await git.commitFiles([backlog.path], `chore(backlog): ${[added.length ? `${improve ? "audit adds" : "plan"} ${added.join(", ")}` : "", dropped.length ? `settle ${dropped.join(", ")}` : ""].filter(Boolean).join("; ")}`);
-    deps.plans?.save({ head, done: false, at: deps.now().toISOString() });
+    deps.plans?.save({ head, done: false, at: deps.now().toISOString(), auditGoal: goal, auditTasks: auditTasks + (improve ? added.length : 0) });
     if (dropped.length) log(`settled without a person: ${plan.drops.map((d) => `${d.key} (${d.why})`).join("; ")}`);
     if (added.length && !plan.done) log(`${improve ? "audit found" : "planned"} ${added.length} task${added.length > 1 ? "s" : ""} toward: ${plan.goal}`);
     backlogText = backlog.read();

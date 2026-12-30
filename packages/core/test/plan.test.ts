@@ -432,14 +432,14 @@ describe("keep improving", () => {
   });
   it("asks for an audit, never repeating tasks, with the recent problems", () => {
     const p = planPrompt({ ...ctx, improve: true, signals: ["T3 stopped with guard at 10:00"] });
-    expect(p).toContain("KEEP IMPROVING");
+    expect(p).toContain("BOUNDED AUDIT");
     expect(p).toContain("IMP-8");
     expect(p).toContain("Never repeat or reopen a task");
     expect(p).toContain("T3 stopped with guard at 10:00");
     expect(p).toContain("Answer DONE only when a real audit");
   });
   it("is silent about all this when not improving", () => {
-    expect(planPrompt(ctx)).not.toContain("KEEP IMPROVING");
+    expect(planPrompt(ctx)).not.toContain("BOUNDED AUDIT");
   });
 });
 

@@ -244,7 +244,7 @@ describe("roboto run --once --fake, on a real repository", () => {
   });
 
   it("a task that waits on a [!] one does not keep Roboto idle: nothing is ready, so it plans", async () => {
-    const waiting = project({ backlog: "# Backlog\n- [ ] T1 Blocked (after: H1)\n- [!] H1 Needs a decision\n" });
+    const waiting = project({ config: "push_after_merge = false\nimprove = true\n", backlog: "# Backlog\n- [ ] T1 Blocked (after: H1)\n- [!] H1 Needs a decision\n" });
     const h = harness();
     await run(["run", waiting.dir, "--once", "--fake"], h.io);
     expect(h.out()).toContain("no ready task: auditing the project");
@@ -332,7 +332,7 @@ describe("keep improving", () => {
   const plannerSteps = (dir: string) => lines(join(dir, ".roboto", "ledger.jsonl")).filter((l) => l.role === "planner").length;
 
   it("with nothing open it audits the project and adds tasks, committed, then builds them", async () => {
-    const { dir } = project({ backlog: "# Backlog\n- [x] T1 Done\n" });
+    const { dir } = project({ config: "push_after_merge = false\nimprove = true\n", backlog: "# Backlog\n- [x] T1 Done\n" });
     const h = harness();
     expect(await run(["run", dir, "--once", "--fake"], h.io)).toBe(0);
     expect(h.out()).toContain("auditing the project for what to improve");
@@ -341,7 +341,7 @@ describe("keep improving", () => {
   });
 
   it("an audit that finds nothing is not repeated until the pause is over, even at a new commit", async () => {
-    const { dir } = project({ config: "push_after_merge = false\nimprove_pause_minutes = 30\n", backlog: "# Backlog\n- [x] D1 Already done\n" });
+    const { dir } = project({ config: "push_after_merge = false\nimprove = true\nimprove_pause_minutes = 30\n", backlog: "# Backlog\n- [x] D1 Already done\n" });
     const first = harness();
     await run(["run", dir, "--once", "--fake"], first.io);
     expect(first.out()).toContain("idle: the audit found nothing worth changing: the demo plan has been carried out");
@@ -362,14 +362,14 @@ describe("keep improving", () => {
   });
 
   it("recent stops are handed to the audit as problems to look into", async () => {
-    const { dir } = project({ backlog: "# Backlog\n- [x] T1 Done\n" });
+    const { dir } = project({ config: "push_after_merge = false\nimprove = true\n", backlog: "# Backlog\n- [x] T1 Done\n" });
     mkdirSync(join(dir, ".roboto"), { recursive: true });
     writeFileSync(join(dir, ".roboto", "runs.jsonl"), JSON.stringify({ at: "2026-11-27T10:00:00Z", taskKey: "T9", merged: false, kind: "stopped", code: "guard" }) + "\n");
     const prompts: string[] = [];
     const { DemoAgent } = await import("../src/demo-agent.js");
     const spy = { run: (req: Parameters<InstanceType<typeof DemoAgent>["run"]>[0]) => (req.role === "planner" && prompts.push(req.prompt), new DemoAgent().run(req)) };
     await run(["run", dir, "--once", "--fake"], harness({ runner: spy as never }).io);
-    expect(prompts[0]).toContain("KEEP IMPROVING");
+    expect(prompts[0]).toContain("BOUNDED AUDIT");
     expect(prompts[0]).toContain("T9 stopped with guard");
     expect(prompts[0]).toContain("IMP-1");
   });
@@ -400,7 +400,7 @@ describe("the loop", () => {
     expect(out.join("\n")).toContain("✓ merged T1");
     expect(out.join("\n")).toContain("✓ merged T2");
     expect(out.join("\n")).toContain("✓ merged D1"); // the planner added it when the backlog ran out
-    expect(out.join("\n")).toContain("idle: the planner found nothing left to do");
+    expect(out.join("\n")).toContain("idle: backlog completed; waiting for owner tasks");
     expect(readFileSync(join(dir, "backlog.md"), "utf8")).toMatch(/- \[x\] T1 First task\n- \[x\] T2 Second task\n[\s\S]*- \[x\] D1 /);
     expect(out[out.length - 1]).toBe("stopped.");
   });

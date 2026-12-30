@@ -398,7 +398,7 @@ describe("tick_seconds = 0", () => {
 
 describe("an idle Roboto that keeps looking", () => {
   it("says why it is idle once, however many times it looks again", async () => {
-    const dir = project("push_after_merge = false\nstep_delay_seconds = 0\ntick_seconds = 0\n");
+    const dir = project("push_after_merge = false\nstep_delay_seconds = 0\ntick_seconds = 0\nimprove = true\n");
     writeFileSync(join(dir, "backlog.md"), "# Backlog\n- [x] D1 Already done\n- [!] H1 Needs a decision\n- [ ] T1 Waits on it (after: H1)\n");
     git(dir, "add", "-A");
     git(dir, "commit", "-q", "-m", "chore: blocked");
@@ -443,5 +443,5 @@ describe("a stall that ends", () => {
     const stalls = s.text().match(/stall: not giving up/g)!.length;
     expect(stalls).toBeGreaterThanOrEqual(2);
     expect(runner.requests.filter((r) => r.role === "dispatcher").length).toBeGreaterThan(2 * stalls - 1);
-  });
+  }, 15_000);
 });

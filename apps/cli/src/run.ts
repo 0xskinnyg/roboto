@@ -110,6 +110,7 @@ function pipelineConfig(cfg: ReturnType<typeof loadConfig>, dir: string): Pipeli
     stallRuns: cfg.stall_runs,
     improve: cfg.improve,
     improveEveryMs: Math.round(cfg.improve_pause_minutes * 60_000),
+    improveTotalTasks: cfg.improve_total_tasks,
     maxPlanTasks: cfg.improve ? cfg.improve_tasks : undefined,
     dailyUsd: cfg.budget.daily_usd,
     globalDailyUsd: cfg.budget.global_daily_usd,
