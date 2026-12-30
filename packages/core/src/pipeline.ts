@@ -278,7 +278,12 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
     if (attempt === 2) return stop("sdk_error", `Attempt 1: ${dispatchErrors[0]} Attempt 2: ${dispatchErrors[1]}`);
     log(`the dispatcher's answer was not usable (${error}); asking once more`);
   }
-  if (dispatch.kind === "none") return { kind: "idle", reason: `the dispatcher found nothing to do: ${dispatch.why}`.trim() };
+  if (dispatch.kind === "none") {
+    // Candidates are already dependency-ready. Let the executor attempt the
+    // first one instead of idling the entire queue on a vague dispatcher answer.
+    log(`dispatcher found nothing to do; trying ready task ${candidates[0]!.key}`);
+    dispatch = { kind: "task", key: candidates[0]!.key };
+  }
   if (dispatch.kind === "human") {
     // The dispatcher can start nothing and wants a person. Before waiting, let the planner settle what it can: rewrite what was
     // specified wrongly, split what is too big, and gather what only the owner can do. Only if that changes nothing does a person get asked.
@@ -287,7 +292,11 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
       if ("stop" in r) return r.stop;
       if (r.changed) return { kind: "idle", reason: "settled the tasks that waited for a person; looking again" };
     }
-    return stop("human", dispatch.question);
+    // A dispatcher question must not stall every independent ready task.
+    // Scope the block to the named task, or the first ready task when unnamed.
+    const mentioned = new Set(dispatch.question.toLowerCase().match(/[a-z0-9_.-]+/g) ?? []);
+    const named = candidates.find(t => mentioned.has(t.key.toLowerCase()));
+    return await needsHuman(named ?? candidates[0]!, `Dispatcher needs a decision: ${dispatch.question}`);
   }
   const task = findTask(candidates, dispatch.key);
   if (!task) return stop("sdk_error", `The dispatcher chose ${dispatch.key}, which is not one of the ready tasks.`);
@@ -392,8 +401,8 @@ export async function runOnce(deps: PipelineDeps): Promise<RunOutcome> {
   }
 
   /** Mark the task [!] with the reason, so the dispatcher stops choosing it, and stop. */
-  async function needsHuman(t: Task, why: string, keptBranch: string, code: StopCode = "human"): Promise<RunOutcome> {
-    backlog.write(setStatus(backlog.read(), t.key, "human", `${why} (branch ${keptBranch})`));
+  async function needsHuman(t: Task, why: string, keptBranch?: string, code: StopCode = "human"): Promise<RunOutcome> {
+    backlog.write(setStatus(backlog.read(), t.key, "human", why + (keptBranch ? ` (branch ${keptBranch})` : "")));
     await git.commitFiles([backlog.path], `chore(backlog): ${t.key} needs a human`);
     return stop(code, why, t.key);
   }

@@ -439,16 +439,17 @@ describe("budget inside a run", () => {
 });
 
 describe("the dispatcher's choice", () => {
-  it("is idle when it finds nothing", async () => {
-    const out = await runOnce(world({ dispatcher: [{ text: "TASK: none\nEverything depends on A9." }] }).deps);
-    expect(out).toMatchObject({ kind: "idle" });
-    expect(out.kind === "idle" && out.reason).toContain("Everything depends on A9");
+  it("tries a ready task when the dispatcher says nothing is ready", async () => {
+    const out = await runOnce(world({ dispatcher: [{ text: "TASK: none\nEverything depends on A9." }], observer: [APPROVE] }).deps);
+    expect(out).toMatchObject({ kind: "merged" });
   });
 
-  it("stops for a human question", async () => {
-    const out = stopped(await runOnce(world({ dispatcher: [{ text: "TASK: human\nShould the API be REST or GraphQL?" }] }).deps));
-    expect(out.code).toBe("human");
+  it("blocks only the task that needs a human decision", async () => {
+    const w = world({ dispatcher: [{ text: "TASK: human\nShould the API be REST or GraphQL?" }] });
+    const out = stopped(await runOnce(w.deps));
+    expect(out).toMatchObject({ code: "human", task: "A1" });
     expect(out.message).toContain("REST or GraphQL");
+    expect(parseBacklog(w.backlog.text).find(t => t.key === "A1")?.status).toBe("human");
   });
 
   it("refuses a task that is not ready, or no TASK line", async () => {
@@ -715,10 +716,10 @@ describe("never idle behind a task that waits for a person", () => {
     expect(parseBacklog(w.backlog.text).find((x) => x.key === "H1")?.status).toBe("done");
   });
 
-  it("if the planner can settle nothing, a person is asked, as before", async () => {
+  it("if the planner can settle nothing, only the ready task is blocked", async () => {
     const text = "# Backlog\n- [!] H1 Real decision\n- [ ] A1 Needs it\n";
     const w = plannerWorld({ dispatcher: [{ text: "TASK: human\nQUESTION: which one?" }], planner: [{ text: "DONE: nothing I can settle" }] }, text);
-    expect(stopped(await runOnce(w.deps)).code).toBe("human");
+    expect(stopped(await runOnce(w.deps))).toMatchObject({ code: "human", task: "A1" });
     expect(parseBacklog(w.backlog.text).find((x) => x.key === "H1")?.status).toBe("human");
   });
 

@@ -18,7 +18,7 @@ export function jira(o: { badToken?: boolean; noProject?: boolean; projects?: { 
     if (o.badToken) return no(401);
     if (path === "/rest/api/3/myself") return ok({ displayName: "Ricardo" });
     if (path === "/rest/api/3/project/search") return ok({ values: o.projects ?? [{ key: "ROB", name: "Roboto" }], isLast: true });
-    if (path === "/rest/api/3/project/ROB") return o.noProject ? no(404) : ok({ name: "Roboto" });
+    if (path === "/rest/api/3/project/ROB") return o.noProject ? no(404) : ok({ name: "Roboto", issueTypes: [{ id: "2", name: "Task", hierarchyLevel: 0 }] });
     if (path === "/rest/api/3/search/jql") return ok({ issues });
     if (path === "/rest/api/3/issue" && init.method === "POST") {
       issues.push({ key: `ROB-${issues.length + 1}`, fields: { summary: body.fields.summary, description: body.fields.description ?? null, labels: body.fields.labels, status: { name: "To Do", statusCategory: { key: "new" } } } });
