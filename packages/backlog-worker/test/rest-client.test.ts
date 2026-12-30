@@ -23,7 +23,7 @@ function jira(o: { blockedStatus?: boolean; status?: number; noInProgress?: bool
     if (o.status) return { ok: false, status: o.status, text: async () => `secret ${TOKEN}`, json: async () => ({}) };
     const p = path.split("?")[0]!;
     if (p === "/rest/api/3/myself") return ok({ displayName: "Ricardo" });
-    if (p === "/rest/api/3/project/ROB") return ok({ name: "Roboto" });
+    if (p === "/rest/api/3/project/ROB") return ok({ name: "Roboto", issueTypes: [{ id: "1", name: "Epic", hierarchyLevel: 1 }, { id: "2", name: "Tarefa", hierarchyLevel: 0 }] });
     if (p === "/rest/api/3/search/jql") {
       const all = issues.filter((i) => i.labels.includes("roboto"));
       const from = body.nextPageToken ? Number(body.nextPageToken) : 0;
@@ -69,7 +69,7 @@ describe("jira rest client", () => {
     const c = client(j);
     const t = await c.createTicket(NEW);
     expect(t.id).toBe("ROB-1");
-    expect(j.calls.at(-1)!.body.fields).toMatchObject({ project: { key: "ROB" }, issuetype: { name: "Task" }, labels: NEW.labels });
+    expect(j.calls.at(-1)!.body.fields).toMatchObject({ project: { key: "ROB" }, issuetype: { id: "2" }, labels: NEW.labels });
     expect(await c.listTickets()).toEqual([{ id: "ROB-1", summary: "A", description: "line one\nline two", labels: NEW.labels, status: "todo" }]);
   });
 

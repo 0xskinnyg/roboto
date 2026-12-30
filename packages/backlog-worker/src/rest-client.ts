@@ -68,6 +68,7 @@ const summaryOf = fitSummary;
 export class JiraRestClient implements JiraClient {
   private readonly base: string;
   private readonly auth: string;
+  private issueTypeId?: string;
 
   constructor(private readonly o: JiraRestOptions) {
     this.base = `https://${o.site}`;
@@ -157,11 +158,21 @@ export class JiraRestClient implements JiraClient {
     return out;
   }
 
+  /** Resolve a standard task type from the project, including localized Jira projects. */
+  private async taskType(): Promise<string> {
+    if (this.issueTypeId) return this.issueTypeId;
+    const project = await this.call<{ issueTypes?: { id: string; name: string; subtask?: boolean; hierarchyLevel?: number }[] }>(`/rest/api/3/project/${encodeURIComponent(this.o.project)}`);
+    const standard = (project.issueTypes ?? []).filter(t => !t.subtask && (t.hierarchyLevel === undefined || t.hierarchyLevel === 0));
+    const type = standard.find(t => /^(task|tarefa)$/i.test(t.name)) ?? standard[0];
+    if (!type) throw new JiraError("This project has no standard issue type available for Roboto tasks.");
+    return this.issueTypeId = type.id;
+  }
+
   async createTicket(input: NewTicket): Promise<Ticket> {
     const made = await this.call<{ key: string }>("/rest/api/3/issue", "POST", {
       fields: {
         project: { key: this.o.project },
-        issuetype: { name: "Task" },
+        issuetype: { id: await this.taskType() },
         summary: summaryOf(input.summary),
         labels: input.labels,
         ...(input.description ? { description: toAdf(input.description) } : {}),
